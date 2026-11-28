@@ -5,7 +5,6 @@
 import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import {
   getAuth,
-  initializeAuth,
   signInWithEmailAndPassword,
   onAuthStateChanged,
   createUserWithEmailAndPassword,
@@ -13,7 +12,6 @@ import {
   signOut,
   setPersistence,
   browserLocalPersistence,
-  indexedDBLocalPersistence,
   EmailAuthProvider,
   reauthenticateWithCredential,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
@@ -94,7 +92,7 @@ if (!_isLocalhost) {
   }
 }
 
-export let auth = getAuth(_app);
+export const auth = getAuth(_app);
 export const db = getFirestore(_app);
 
 // Helper: persist a short diagnostic object to localStorage (if available)
@@ -102,34 +100,18 @@ function _saveClientDiagnostic(key, obj) {
   try { localStorage.setItem(key, JSON.stringify(obj)); } catch { /* ignore */ }
 }
 
-// Try to ensure robust persistence for Capacitor / Android System WebView.
-// Preferred: `browserLocalPersistence`. If that fails, try initializing
-// auth with `indexedDBLocalPersistence` which works better in some WebView
-// implementations. Fall back to in-memory if neither works.
-async function _ensureAuthPersistence() {
-  try {
-    await setPersistence(auth, browserLocalPersistence);
-    _saveClientDiagnostic('dt-last-auth-diagnostic', { time: new Date().toISOString(), persistence: 'browserLocalPersistence' });
-    return;
-  } catch (e) {
-    console.warn('[Firebase] setPersistence(browserLocalPersistence) failed:', e?.message || e);
-  }
+// Persistence is an enhancement, never a prerequisite for authentication.
+// Some WebViews and sandboxed browsers never settle setPersistence().
+// Start it without awaiting it so Auth listeners and sign-in remain usable.
+setPersistence(auth, browserLocalPersistence)
+  .then(() => _saveClientDiagnostic('dt-last-auth-diagnostic', {
+    time: new Date().toISOString(),
+    persistence: 'browserLocalPersistence',
+  }))
+  .catch((e) => console.warn('[Firebase] persistence unavailable (non-fatal):', e?.message || e));
 
-  try {
-    // Re-initialize auth tied to this app with IndexedDB persistence
-    auth = initializeAuth(_app, { persistence: indexedDBLocalPersistence });
-    _saveClientDiagnostic('dt-last-auth-diagnostic', { time: new Date().toISOString(), persistence: 'indexedDBLocalPersistence', note: 'reinitialized via initializeAuth' });
-    return;
-  } catch (e) {
-    console.warn('[Firebase] initializeAuth(indexedDBLocalPersistence) failed:', e?.message || e);
-  }
-
-  _saveClientDiagnostic('dt-last-auth-diagnostic', { time: new Date().toISOString(), persistence: 'none', note: 'falling back to default getAuth' });
-}
-
-// Kick off persistence resolution and expose it so auth actions can wait for
-// the browser's best available storage before signing users in.
-export const authReady = _ensureAuthPersistence().catch(() => {});
+// Kept for backward compatibility with older modules; never gates app startup.
+export const authReady = Promise.resolve();
 
 export async function getAppCheckToken() {
   // If App Check is disabled or not initialized, return null immediately.

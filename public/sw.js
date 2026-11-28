@@ -1,7 +1,7 @@
 // Bedtalez Service Worker
 // Offline shell caching, push notifications, keepsake offline storage.
 
-const SW_VERSION   = '20260521b';
+const SW_VERSION   = '20260611a';
 const OFFLINE_URL  = '/offline.html';
 const INDEX_URL    = '/index.html';
 const OFFLINE_SCRIPT = '/offline.js';

@@ -8,9 +8,9 @@ import {
   doc,
   updateDoc,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
-import { db } from "../firebase-init.js?v=20260531b";
+import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20260521b";
+import { t } from "./i18n.js?v=20260611a";
 import { showToast } from "./toast.js";
 
 // Injected callback — triggers keepsake story generation (wired in app.js)

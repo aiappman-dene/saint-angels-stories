@@ -13,14 +13,22 @@ import {
   doc,
   setDoc,
   auth,
-  authReady,
   db,
-} from "../firebase-init.js?v=20260531b";
+} from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20260521b";
+import { t } from "./i18n.js?v=20260611a";
 import { showToast } from "./toast.js";
 
 const DIALECT_BRITISH = "en-GB";
+const AUTH_OPERATION_TIMEOUT_MS = 15000;
+
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 export async function signup() {
   const email = (document.getElementById("email")?.value || "").trim();
@@ -44,9 +52,12 @@ export async function signup() {
   }
 
   try {
-    await authReady;
-    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-    await setDoc(doc(db, "users", userCredential.user.uid), {
+    const userCredential = await withTimeout(
+      createUserWithEmailAndPassword(auth, email, password),
+      AUTH_OPERATION_TIMEOUT_MS,
+      "Signup timed out. Please check your connection and try again."
+    );
+    setDoc(doc(db, "users", userCredential.user.uid), {
       email,
       subscribed: false,
       children: [],
@@ -55,7 +66,7 @@ export async function signup() {
       language: null,
       createdAt: new Date().toISOString(),
       welcomeShown: false,
-    });
+    }).catch(err => console.warn("Profile write failed (non-blocking):", err));
   } catch (error) {
     console.error("Signup failed:", error);
     const message =
@@ -94,8 +105,11 @@ export async function login() {
 
   while (attempt <= MAX_RETRIES) {
     try {
-      await authReady;
-      await signInWithEmailAndPassword(auth, email, password);
+      await withTimeout(
+        signInWithEmailAndPassword(auth, email, password),
+        AUTH_OPERATION_TIMEOUT_MS,
+        "Login timed out. Please check your connection and try again."
+      );
       
       // Success!
       try {
@@ -107,7 +121,11 @@ export async function login() {
         };
         localStorage.setItem('dt-last-auth-success', JSON.stringify(successDiag));
       } catch (e) {}
-      
+
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
       return; // Exit function on success
     } catch (error) {
       lastError = error;
@@ -164,8 +182,7 @@ export async function login() {
 
 export async function logout() {
   try {
-    await authReady;
-    await signOut(auth);
+    await withTimeout(signOut(auth), AUTH_OPERATION_TIMEOUT_MS, "Logout timed out.");
   } catch (error) {
     console.error("Logout failed:", error);
   }
@@ -179,8 +196,11 @@ export async function resetPassword() {
   }
 
   try {
-    await authReady;
-    await sendPasswordResetEmail(auth, email);
+    await withTimeout(
+      sendPasswordResetEmail(auth, email),
+      AUTH_OPERATION_TIMEOUT_MS,
+      "Password reset timed out. Please try again."
+    );
     showToast("Password reset email sent ✉️", "success");
   } catch (err) {
     console.error("Password reset failed:", err.code, err.message);
@@ -229,10 +249,13 @@ export async function confirmDeleteAccount() {
   if (errEl) errEl.classList.add("hidden");
 
   try {
-    await authReady;
     // Re-authenticate (Firebase requires this before sensitive operations)
     const credential = EmailAuthProvider.credential(state.currentUser.email, password);
-    await reauthenticateWithCredential(state.currentUser, credential);
+    await withTimeout(
+      reauthenticateWithCredential(state.currentUser, credential),
+      AUTH_OPERATION_TIMEOUT_MS,
+      "Account verification timed out. Please try again."
+    );
 
     const idToken = await state.currentUser.getIdToken();
 

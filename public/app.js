@@ -23,7 +23,7 @@ import {
   serverTimestamp,
   getAppCheckToken,
   collectAuthDiagnostics,
-} from "./firebase-init.js?v=20260531b";
+} from "./firebase-init.js?v=20260611a";
 
 // Magical loading experience — owns its DOM/CSS/timers. See public/components/loading.js
 import { start as dtLoadingStart, stop as dtLoadingStop } from "./components/loading.js";
@@ -34,22 +34,22 @@ import {
   getActiveReveal as dtGetActiveReveal
 } from "./components/story-reveal.js";
 
-import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20260522c';
+import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20260611a';
 import { pick, formatName } from './modules/utils.js';
-import { isInputSafe } from './modules/safety.js?v=20260522c';
+import { isInputSafe } from './modules/safety.js?v=20260611a';
 import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js';
 import { state } from './modules/app-state.js';
 import { showToast } from './modules/toast.js';
-import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20260522c';
-import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20260522c';
+import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20260611a';
+import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20260611a';
 import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js';
-import { getSelectedChild, selectChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, configure as configureChildren } from './modules/children.js?v=20260522c';
+import { getSelectedChild, selectChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, configure as configureChildren } from './modules/children.js?v=20260611a';
 
 // =============================================================================
 // APP CONFIGURATION
 // =============================================================================
 
-const APP_VERSION = "2026.05.14";
+const APP_VERSION = "2026.06.11";
 
 let isGenerating = false;
 let loadingInterval = null;
@@ -3361,10 +3361,16 @@ window.beginFromIntro = beginFromIntro;
 onAuthStateChanged(auth, async (user) => {
   if (user) {
     state.currentUser = user;
+    // Auth success must never wait on Firestore or onboarding data.
+    // Show the app immediately, then refine the destination when profile data arrives.
+    navigateTo("home");
     try {
       // Unified startup fetch: get the user document once and pass it around
       const userDocRef = doc(db, "users", user.uid);
-      const userSnap = await getDoc(userDocRef);
+      const firestoreTimeout = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Firestore profile read timed out")), 5000)
+      );
+      const userSnap = await Promise.race([getDoc(userDocRef), firestoreTimeout]);
 
       // Show welcome screen if needed (returns true if shown)
       if (await showWelcomeScreenIfNeeded(user, userSnap)) return;
@@ -3380,8 +3386,6 @@ onAuthStateChanged(auth, async (user) => {
         }
         return;
       }
-      // Navigate home immediately after profile load so user isn't stuck on login screen
-      navigateTo("home");
       // Load children in background using the existing snapshot
       await loadChildren(userSnap);
     } catch (err) {

@@ -41,3 +41,6 @@ GoogleService-Info.plist
 dist/
 build/
 firebase-service-account.json
+
+# Firebase service-account variants — never commit
+firebase-service-account-*.json

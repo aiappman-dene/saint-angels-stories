@@ -99,7 +99,7 @@ export const SAFETY_CONFIG = {
     emotionalConsistency: 0.85,
     contentSuitability: 0.95,
     bedtimeSuitability: 0.90,
-    prose quality: 0.80
+    proseQuality: 0.80
   }
 };
 

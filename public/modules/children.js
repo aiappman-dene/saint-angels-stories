@@ -14,13 +14,13 @@ import {
   arrayUnion,
   deleteField,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
-import { db } from "../firebase-init.js?v=20260531b";
+import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20260521b";
+import { t } from "./i18n.js?v=20260611a";
 import { showToast } from "./toast.js";
 import { formatName } from "./utils.js";
 import { siblingRelation } from "./story-engine.js";
-import { isInputSafe } from "./safety.js?v=20260521a";
+import { isInputSafe } from "./safety.js?v=20260611a";
 
 // Callbacks wired up after all modules load
 let _updateHomeChildCard = null;
