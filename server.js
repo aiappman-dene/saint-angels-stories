@@ -71,7 +71,7 @@ function isRateLimited(userId) {
 // never deploy production with cors({ origin: "*" }) — a wildcard CORS would
 // let any website on the internet trigger story generation against this
 // server using a victim's stored Firebase token, spending the configured AI budget.
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "")
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "https://localhost,capacitor://localhost")
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
@@ -176,7 +176,6 @@ app.use(helmet({
         "https://www.gstatic.com", 
         "https://apis.google.com",
         "https://www.google.com",
-        "https://*.firebaseapp.com",
         "https://*.googleapis.com",
         "https://recaptchaenterprise.googleapis.com"
       ],
@@ -187,14 +186,13 @@ app.use(helmet({
         "'self'", 
         "https://*.googleapis.com", 
         "https://*.firebaseio.com", 
-        "https://*.firebaseapp.com",
         "https://*.firebasestorage.app",
         "https://www.gstatic.com",
         "https://fonts.gstatic.com",
         "https://www.google.com",
         "https://content-firebaseappcheck.googleapis.com"
       ],
-      frameSrc: ["'self'", "https://*.stripe.com", "https://*.firebaseapp.com"],
+      frameSrc: ["'self'", "https://*.stripe.com"],
     },
   },
   crossOriginEmbedderPolicy: false,
@@ -1612,7 +1610,6 @@ app.use(
           "'self'",
           "https://*.googleapis.com",
           "https://*.firebaseio.com",
-          "https://*.firebaseapp.com",
           "https://*.firebasestorage.app",
           "https://www.gstatic.com",
           "https://www.google.com",
@@ -1623,7 +1620,7 @@ app.use(
           "https://recaptchaenterprise.googleapis.com",
           "https://firebaseappcheck.googleapis.com",
         ],
-        frameSrc: ["'self'", "https://*.firebaseapp.com", "https://*.firebaseauth.com", "https://www.google.com", "https://recaptcha.net"],
+        frameSrc: ["'self'", "https://*.firebaseauth.com", "https://www.google.com", "https://recaptcha.net"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         imgSrc: ["'self'", "data:", "https:"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
@@ -1903,6 +1900,41 @@ app.post("/api/checkout", corsMiddleware, express.json({ limit: "4kb" }), (req, 
   return requireAiAuth(req, res, () => createCheckoutSession(req, res));
 });
 
+// Google Play Billing verification contract for the native Android app.
+// A Play Billing plugin calls this endpoint after purchase and supplies the
+// purchase token. Entitlements must not be granted until this endpoint is
+// connected to the Google Play Developer API using Cloud Run ADC.
+app.post(
+  "/api/google-play/verify",
+  corsMiddleware,
+  express.json({ limit: "8kb" }),
+  requireAiAuth,
+  [
+    body("productId").isString().isLength({ min: 1, max: 200 }).trim(),
+    body("purchaseToken").isString().isLength({ min: 20, max: 4096 }).trim(),
+    body("packageName").equals(process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.bedtalez.app"),
+    body("purchaseType").isIn(["subscription", "oneoff", "pack"]),
+  ],
+  async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: "Invalid Google Play purchase data." });
+
+    if (process.env.GOOGLE_PLAY_BILLING_ENABLED !== "true") {
+      return res.status(501).json({
+        error: "Google Play purchase verification is not configured on this Cloud Run service.",
+        code: "google_play_verification_unconfigured",
+      });
+    }
+
+    // Deliberately fail closed until a Google Play Developer API verifier is
+    // configured. Never trust client-provided purchase state as entitlement.
+    return res.status(501).json({
+      error: "Google Play purchase verification is pending server configuration.",
+      code: "google_play_verification_pending",
+    });
+  },
+);
+
 app.options("/api/guest/generate-oneoff", corsMiddleware);
 app.post(
   "/api/guest/generate-oneoff",
@@ -2179,7 +2211,7 @@ http://localhost:${PORT}
 ========================================
 `);
 
-  // Keep-warm ping: hit /health every 14 minutes so Firebase Hosting/Cloud Run never spins the
+  // Keep-warm ping: hit /health every 14 minutes so Cloud Run instances stay responsive.
   // server down mid-session. Only runs in production to avoid noise locally.
   if (process.env.NODE_ENV === "production") {
     const SELF_URL = process.env.BASE_URL || `http://localhost:${PORT}`;

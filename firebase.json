@@ -1,18 +1,3 @@
 {
-  "firestore": { "rules": "firestore.rules" },
-  "hosting": {
-    "public": "public",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "cleanUrls": true,
-    "headers": [
-      { "source": "**/*.@(js|css)", "headers": [{ "key": "Cache-Control", "value": "public,max-age=86400,must-revalidate" }] },
-      { "source": "index.html", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
-    ],
-    "rewrites": [
-      { "source": "/api/**", "run": { "serviceId": "bedtalez-api", "region": "europe-west1" } },
-      { "source": "/generate", "run": { "serviceId": "bedtalez-api", "region": "europe-west1" } },
-      { "source": "/polish", "run": { "serviceId": "bedtalez-api", "region": "europe-west1" } },
-      { "source": "/health", "run": { "serviceId": "bedtalez-api", "region": "europe-west1" } }
-    ]
-  }
+  "firestore": { "rules": "firestore.rules" }
 }

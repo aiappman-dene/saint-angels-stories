@@ -6,7 +6,7 @@
 - [ ] Download google-services.json from Firebase Console → android/app/
 - [x] Place icon-192.png and icon-512.png in public/images/
 
-> Repo validation note: Android release signing, Firebase Android wiring, Firebase Hosting/Cloud Run deployment config, and Crashlytics integration wiring have been reviewed in the repo. External secret values and device-level validation are still required.
+> Repo validation note: Android release signing, Firebase Android wiring, Cloud Run deployment config, and Crashlytics integration wiring have been reviewed in the repo. External secret values and device-level validation are still required.
 >
 > Verified in code:
 > - `android/app/build.gradle` conditionally applies Firebase and Crashlytics only when `google-services.json` exists.
@@ -31,9 +31,9 @@
 7. [ ] Confirm uncaught JS errors surface as non-fatal events (check error-boundary.js path)
 8. [ ] Confirm unhandled promise rejections are captured and deduplicated
 
-## Firebase Hosting/Cloud Run Deployment (in order)
+## Cloud Run Deployment (in order)
 1. [ ] Push branch to GitHub (main)
-2. [ ] Create Firebase Hosting/Cloud Run web service — connect to GitHub repo, branch=main
+2. [ ] Create Cloud Run web service — connect to GitHub repo, branch=main
 3. [x] Set build command: `npm install --omit=dev` (verified in firebase.json)
 4. [x] Set start command: `node server.js` (verified in firebase.json)
 5. [x] Set health check path: `/health` (verified in firebase.json and server.js)
@@ -43,12 +43,12 @@
    - Google Gemini_API_KEY=sk-ant-...
    - FIREBASE_PROJECT_ID, FIREBASE_PROJECT_ID, Application Default Credentials
    - STRIPE_SECRET=sk_live_..., STRIPE_WEBHOOK_SECRET=whsec_...
-   - ALLOWED_ORIGINS=https://bedtalez.web.app,https://bedtalez.com
+   - ALLOWED_ORIGINS=https://<cloud-run-service-url>,https://bedtalez.com
    - ANDROID_SHA256_FINGERPRINT (from release keystore)
-     (firebase.json verified; secret values still required in Firebase Hosting/Cloud Run dashboard)
+     (firebase.json verified; secret values still required in Cloud Run dashboard)
 7. [ ] Deploy — watch logs for boot validation output (should show ✅ AI configured, ✅ CORS origins)
 8. [ ] Hit GET /health — should return `{"status":"ok","aiEnabled":true}` (verified in server.js code, live deployment still required)
-9. [ ] Update Stripe webhook URL to Firebase Hosting/Cloud Run domain + /stripe/webhook
+9. [ ] Update Stripe webhook URL to Cloud Run domain + /stripe/webhook
 10. [ ] Test one full story generation end-to-end in production
 
 ## Phase 2 — Remaining Code Work

@@ -53,12 +53,13 @@ android {
         }
     }
 
-    // Upload ProGuard mapping file to Firebase so Crashlytics can deobfuscate
-    // release stack traces in the Firebase Console.
-    // iOS equivalent: automatic via Xcode run script added by Firebase iOS SDK.
-    firebaseCrashlytics {
-        mappingFileUploadEnabled true
-        nativeSymbolUploadEnabled false
+    // Upload ProGuard mapping files only when the operator supplies the
+    // optional Google services configuration for a release build.
+    if (file('google-services.json').exists()) {
+        firebaseCrashlytics {
+            mappingFileUploadEnabled true
+            nativeSymbolUploadEnabled false
+        }
     }
 }
 

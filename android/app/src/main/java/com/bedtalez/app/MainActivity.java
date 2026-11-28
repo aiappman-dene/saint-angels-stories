@@ -14,7 +14,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        // Clear stale WebView cache on every resume so Firebase Hosting/Cloud Run deploys
+        // Clear stale WebView cache on every resume so Cloud Run deploys
         // reflect immediately without requiring a manual cache clear.
         WebView webView = getBridge().getWebView();
         if (webView != null) {

@@ -5,7 +5,7 @@ This document summarizes required environment variables, production readiness ch
 
 ## Environment Templates
 - `local.env.example` — local development defaults and safe test values.
-- `deploy.env.example` — production-ready structure for Firebase Hosting/Cloud Run or other cloud deployments.
+- `deploy.env.example` — production-ready structure for Cloud Run or other cloud deployments.
 - `.env.example` — legacy general template for reference.
 
 ## Key Production Requirements
@@ -56,7 +56,7 @@ The private key value must be stored with literal `\n` escapes if placed in an e
 
 ## Deployment Notes
 - `firebase.json` already marks secret env vars as `sync: false`, which is correct.
-- `BASE_URL` should match your Firebase Hosting/Cloud Run service URL or custom domain.
+- `BASE_URL` should match your Cloud Run service URL or custom domain.
 - `ALLOWED_ORIGINS` must include the exact HTTPS origins used by the frontend.
 
 ## Security Audit

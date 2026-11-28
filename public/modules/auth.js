@@ -260,7 +260,8 @@ export async function confirmDeleteAccount() {
     const idToken = await state.currentUser.getIdToken();
 
     // Server handles: Stripe cancellation, Firestore wipe, Auth deletion
-    const resp = await fetch("/api/account", {
+    const apiBase = String(window.API_BASE_URL || "").replace(/\/$/, "");
+    const resp = await fetch(`${apiBase}/api/account`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${idToken}` },
     });

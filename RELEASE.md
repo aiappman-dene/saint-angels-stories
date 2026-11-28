@@ -37,15 +37,15 @@ keytool -genkeypair -v \
 - Upload `google-services.json` to `android/app/google-services.json` (do not commit).
 - Register the SHA-256 fingerprint in Firebase project settings for that Android app.
 
-5) Firebase Hosting/Cloud Run deployment — secrets & env vars
-- Required secrets (copy into Firebase Hosting/Cloud Run / host):
+5) Cloud Run deployment — secrets & env vars
+- Required secrets (copy into Cloud Run / host):
 
 ```
 NODE_ENV=production
 PORT=3001
-BASE_URL=https://bedtalez.web.app
-BASE_URL=https://bedtalez.web.app
-ALLOWED_ORIGINS=https://bedtalez.web.app,https://www.bedtalez.com
+BASE_URL=https://<cloud-run-service-url>
+BASE_URL=https://<cloud-run-service-url>
+ALLOWED_ORIGINS=https://<cloud-run-service-url>,https://localhost
 Google Gemini_API_KEY (or Gemini_API_KEY)
 FIREBASE_PROJECT_ID
 FIREBASE_PROJECT_ID
@@ -55,21 +55,21 @@ STRIPE_WEBHOOK_SECRET
 ANDROID_SHA256_FINGERPRINT
 ```
 
-- Set Firebase Hosting/Cloud Run `build` to `npm install --omit=dev` and `start` to `node server.js` (already in `firebase.json`).
-- Set the Firebase Hosting/Cloud Run health check to `/health`.
+- Set Cloud Run `build` to `npm install --omit=dev` and `start` to `node server.js` (already in `firebase.json`).
+- Set the Cloud Run health check to `/health`.
 
 6) Stripe webhook setup
 - Add webhook in Stripe: `https://<BASE_URL>/stripe/webhook` and copy the signing secret to `STRIPE_WEBHOOK_SECRET`.
 
 7) Deploy flow
-- Push `main` to GitHub, trigger Firebase Hosting/Cloud Run deploy.
-- Monitor logs from Firebase Hosting/Cloud Run for startup lines: CORS origins, AI configured, Firebase credentials present.
+- Push `main` to GitHub, trigger Cloud Run deploy.
+- Monitor logs from Cloud Run for startup lines: CORS origins, AI configured, Firebase credentials present.
 
 8) Post-deploy verification
 - Check health endpoint:
 
 ```bash
-curl -sS https://bedtalez.web.app/health | jq .
+curl -sS https://<cloud-run-service-url>/health | jq .
 ```
 
 - Expected: `{"status":"ok", ...}` and `aiEnabled` `true` if AI key present.
@@ -97,11 +97,11 @@ curl -sS https://bedtalez.web.app/health | jq .
 12) Rollout & monitoring
 - Promote from internal to open testing / staged rollout.
 - Monitor Crashlytics, logs, and Stripe for 24–72 hours.
-- Keep rollback plan ready (Firebase Hosting/Cloud Run rollback or Play Console deactivation).
+- Keep rollback plan ready (Cloud Run rollback or Play Console deactivation).
 
 Appendix — quick command references
 - Build release (Android): `./gradlew bundleRelease`
 - Compute SHA256: `./scripts/compute_sha256.sh path/to/jks alias`
-- Health check: `curl -sS https://bedtalez.web.app/health`
+- Health check: `curl -sS https://<cloud-run-service-url>/health`
 
 Keep this runbook as the canonical cutover checklist. Avoid making app code changes during the cutover; perform configuration and secret updates only.

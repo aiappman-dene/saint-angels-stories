@@ -3,7 +3,7 @@
   "appName": "Saint Angels Stories",
   "webDir": "public",
   "server": {
-    "url": "https://bedtalez.web.app",
+    "androidScheme": "https",
     "cleartext": false
   },
   "android": {
@@ -11,18 +11,18 @@
     "captureInput": true,
     "webContentsDebuggingEnabled": false
   },
-  "ios": {
-    "scheme": "Saint Angels Stories",
-    "contentInset": "always",
-    "allowsLinkPreview": false,
-    "handleApplicationNotifications": false,
-    "webContentsDebuggingEnabled": false
-  },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 2000,
+      "launchAutoHide": true,
       "backgroundColor": "#0b1f3a",
-      "showSpinner": false
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0b1f3a",
+      "overlaysWebView": false
     }
   }
 }

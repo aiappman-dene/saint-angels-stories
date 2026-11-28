@@ -67,7 +67,7 @@ window.logout = () => authLogout();
   const _origFetch = window.fetch.bind(window);
   window.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
-    // Only instrument same-origin API calls and Firebase Hosting/Cloud Run-hosted endpoints
+    // Instrument local API calls and the configured Cloud Run API endpoint.
     const shouldInstrument = url.startsWith('/') || url.includes(window.location.hostname) || url.includes('/api');
     if (!shouldInstrument) return _origFetch(input, init);
 
@@ -661,8 +661,10 @@ window.addEventListener("unhandledrejection", () => {
 // API
 // =============================================================================
 
-// Same-origin in all environments — the page and API always share the host.
-const API_BASE = "";
+// Native Android builds inject the Cloud Run URL through runtime-config.js.
+// Empty is retained for local same-origin development only.
+const API_BASE = String(window.API_BASE_URL || "").replace(/\/$/, "");
+const IS_NATIVE_ANDROID = window.Capacitor?.getPlatform?.() === "android";
 
 // =============================================================================
 // App State — all mutable session state lives in the shared state object.
@@ -1079,6 +1081,38 @@ async function handleSubscribe(type = "subscription") {
 
   try {
     const token = state.currentUser ? await state.currentUser.getIdToken() : null;
+
+    if (IS_NATIVE_ANDROID) {
+      const billing = window.SaintAngelsBilling;
+      if (typeof billing?.purchase !== "function") {
+        showToast("Google Play billing is not available yet. Please try again shortly.", "info");
+        return;
+      }
+      if (!token) {
+        showToast("Please log in or sign up first to purchase.", "info");
+        return;
+      }
+      const purchase = await billing.purchase(type);
+      const verifyResponse = await fetch(`${API_BASE}/api/google-play/verify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          productId: purchase.productId,
+          purchaseToken: purchase.purchaseToken,
+          packageName: "com.bedtalez.app",
+          purchaseType: type,
+        }),
+      });
+      const verification = await verifyResponse.json().catch(() => ({}));
+      if (!verifyResponse.ok) throw new Error(verification.error || "Google Play purchase verification failed.");
+      trackEvent("google_play_purchase_verified", { type });
+      showToast("Purchase complete. Your stories are ready.", "success");
+      return;
+    }
+
     const headers = { "Content-Type": "application/json" };
     if (token) headers["Authorization"] = `Bearer ${token}`;
 

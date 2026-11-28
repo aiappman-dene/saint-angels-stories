@@ -278,7 +278,7 @@
 
       let pollRes;
       try {
-        pollRes = await fetch(`/api/job/${jobId}`, {
+        pollRes = await fetch(`${String(window.API_BASE_URL || "").replace(/\/$/, "")}/api/job/${jobId}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
       } catch {
@@ -347,7 +347,7 @@
                   const acToken = await getAppCheckToken().catch(() => null);
                   if (acToken) bgHeaders["X-Firebase-AppCheck"] = acToken;
                 }
-                const res = await fetch("/generate", {
+                const res = await fetch(`${String(window.API_BASE_URL || "").replace(/\/$/, "")}/generate`, {
                   method: "POST",
                   headers: bgHeaders,
                   body: JSON.stringify(payload),

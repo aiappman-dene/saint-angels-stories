@@ -43,7 +43,10 @@ export async function createCheckoutSession(req, res) {
   }
 
   try {
-    const base = process.env.BASE_URL || "https://bedtalez.web.app";
+    const base = String(process.env.BASE_URL || "").trim().replace(/\/$/, "");
+    if (!base) {
+      return res.status(503).json({ disabled: true, message: "Payments are not configured for this Cloud Run service." });
+    }
     const metadata = { type };
     if (uid) metadata.uid = uid;
 

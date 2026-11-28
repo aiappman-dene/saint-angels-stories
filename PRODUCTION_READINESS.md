@@ -33,7 +33,7 @@ This checklist captures the final production wiring, deployment readiness, Andro
 - [ ] Confirm `public/crashlytics.js` remains web-safe no-op when plugin is unavailable.
 - [ ] Confirm `public/error-boundary.js` sanitizes errors and does not log sensitive data.
 
-## 4. Firebase Hosting/Cloud Run deployment readiness
+## 4. Cloud Run deployment readiness
 - [x] Confirm `firebase.json` contains production wiring and secret env vars.
 - [x] Confirm `/health` endpoint is implemented and returned healthy JSON.
 - [x] Confirm production preflight checks in `server.js` cover:
@@ -42,10 +42,10 @@ This checklist captures the final production wiring, deployment readiness, Andro
   - explicit `ALLOWED_ORIGINS`
   - `REQUIRE_AUTH_FOR_AI_ROUTES=true`
   - Stripe webhook secret when Stripe is enabled
-- [ ] Deploy to Firebase Hosting/Cloud Run and verify logs show:
+- [ ] Deploy to Cloud Run and verify logs show:
   - `✅ AI configured`
   - `✅ CORS origins:`
-- [ ] Confirm `BASE_URL` and `BASE_URL` are set correctly for the Firebase Hosting/Cloud Run deployment URL.
+- [ ] Confirm `BASE_URL` and `BASE_URL` are set correctly for the Cloud Run deployment URL.
 
 ## 5. Android verification + Digital Asset Links
 - [x] Confirm `/.well-known/assetlinks.json` is served by `server.js`.
@@ -70,7 +70,7 @@ This checklist captures the final production wiring, deployment readiness, Andro
 ## 8. Production startup safety
 - [x] Confirm production boot refuses unsafe states.
 - [x] Confirm missing critical secrets fail fast.
-- [ ] Confirm logs do not expose secret values in Firebase Hosting/Cloud Run or production logs.
+- [ ] Confirm logs do not expose secret values in Cloud Run or production logs.
 
 ## 9. Runtime sanity review
 - [ ] Confirm service worker registration works and updates cleanly.

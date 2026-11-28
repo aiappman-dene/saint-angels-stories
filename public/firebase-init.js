@@ -41,7 +41,6 @@ import {
 
 const firebaseConfig = {
   apiKey: "AIzaSyAoNxcJTiqah_Ig_1THapgWIYY3Y-nPWj8",
-  authDomain: "bedtalez.firebaseapp.com",
   projectId: "bedtalez",
   storageBucket: "bedtalez.appspot.com",
   messagingSenderId: "219771634733",
