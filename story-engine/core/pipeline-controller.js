@@ -3,8 +3,8 @@
  * 
  * Orchestrates the story generation pipeline:
  * 1. Framework Injection
- * 2. Story Planning (Claude Opus)
- * 3. Scene Generation (Claude Sonnet)
+ * 2. Story Planning (Gemini Opus)
+ * 3. Scene Generation (Gemini Sonnet)
  * 4. Multi-pass Refinement
  * 5. Quality Validation
  * 6. Output
@@ -247,7 +247,7 @@ export class PipelineController {
   }
 
   async stageStoryPlanning(contextPayload) {
-    // PHASE 2: Use Claude Opus to create story blueprint
+    // PHASE 2: Use Gemini Opus to create story blueprint
     return {
       blueprint: {
         overview: "gentle bedtime story structure",

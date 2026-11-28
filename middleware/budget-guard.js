@@ -3,7 +3,7 @@
  *
  * Tracks estimated monthly AI spend in memory and blocks generation
  * if the emergency threshold is reached. Resets on server restart —
- * set a proper billing alert in Anthropic dashboard as the primary guard.
+ * set a proper billing alert in Google Gemini dashboard as the primary guard.
  *
  * addSpend(amount) is called by the AI service after each generation.
  */

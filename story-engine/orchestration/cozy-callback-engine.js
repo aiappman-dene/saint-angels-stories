@@ -3,7 +3,7 @@
  *
  * Converts comfort items from a FamilyMagicMemory instance into
  * natural-language instructions for the story renderer.
- * Each callback tells Claude *when* and *how* to surface a comfort item —
+ * Each callback tells Gemini *when* and *how* to surface a comfort item —
  * not that it must mention it by name every time.
  */
 

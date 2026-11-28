@@ -37,39 +37,39 @@ keytool -genkeypair -v \
 - Upload `google-services.json` to `android/app/google-services.json` (do not commit).
 - Register the SHA-256 fingerprint in Firebase project settings for that Android app.
 
-5) Render deployment — secrets & env vars
-- Required secrets (copy into Render / host):
+5) Firebase Hosting/Cloud Run deployment — secrets & env vars
+- Required secrets (copy into Firebase Hosting/Cloud Run / host):
 
 ```
 NODE_ENV=production
 PORT=3001
-BASE_URL=https://bedtalez.onrender.com
-RENDER_EXTERNAL_URL=https://bedtalez.onrender.com
-ALLOWED_ORIGINS=https://bedtalez.onrender.com,https://www.bedtalez.com
-ANTHROPIC_API_KEY (or CLAUDE_API_KEY)
+BASE_URL=https://bedtalez.web.app
+BASE_URL=https://bedtalez.web.app
+ALLOWED_ORIGINS=https://bedtalez.web.app,https://www.bedtalez.com
+Google Gemini_API_KEY (or Gemini_API_KEY)
 FIREBASE_PROJECT_ID
-FIREBASE_CLIENT_EMAIL
-FIREBASE_PRIVATE_KEY  # newlines escaped per deploy.env.example
+FIREBASE_PROJECT_ID
+Application Default Credentials  # newlines escaped per deploy.env.example
 STRIPE_SECRET
 STRIPE_WEBHOOK_SECRET
 ANDROID_SHA256_FINGERPRINT
 ```
 
-- Set Render `build` to `npm install --omit=dev` and `start` to `node server.js` (already in `render.yaml`).
-- Set the Render health check to `/health`.
+- Set Firebase Hosting/Cloud Run `build` to `npm install --omit=dev` and `start` to `node server.js` (already in `firebase.json`).
+- Set the Firebase Hosting/Cloud Run health check to `/health`.
 
 6) Stripe webhook setup
-- Add webhook in Stripe: `https://<RENDER_EXTERNAL_URL>/stripe/webhook` and copy the signing secret to `STRIPE_WEBHOOK_SECRET`.
+- Add webhook in Stripe: `https://<BASE_URL>/stripe/webhook` and copy the signing secret to `STRIPE_WEBHOOK_SECRET`.
 
 7) Deploy flow
-- Push `main` to GitHub, trigger Render deploy.
-- Monitor logs from Render for startup lines: CORS origins, AI configured, Firebase credentials present.
+- Push `main` to GitHub, trigger Firebase Hosting/Cloud Run deploy.
+- Monitor logs from Firebase Hosting/Cloud Run for startup lines: CORS origins, AI configured, Firebase credentials present.
 
 8) Post-deploy verification
 - Check health endpoint:
 
 ```bash
-curl -sS https://bedtalez.onrender.com/health | jq .
+curl -sS https://bedtalez.web.app/health | jq .
 ```
 
 - Expected: `{"status":"ok", ...}` and `aiEnabled` `true` if AI key present.
@@ -97,11 +97,11 @@ curl -sS https://bedtalez.onrender.com/health | jq .
 12) Rollout & monitoring
 - Promote from internal to open testing / staged rollout.
 - Monitor Crashlytics, logs, and Stripe for 24–72 hours.
-- Keep rollback plan ready (Render rollback or Play Console deactivation).
+- Keep rollback plan ready (Firebase Hosting/Cloud Run rollback or Play Console deactivation).
 
 Appendix — quick command references
 - Build release (Android): `./gradlew bundleRelease`
 - Compute SHA256: `./scripts/compute_sha256.sh path/to/jks alias`
-- Health check: `curl -sS https://bedtalez.onrender.com/health`
+- Health check: `curl -sS https://bedtalez.web.app/health`
 
 Keep this runbook as the canonical cutover checklist. Avoid making app code changes during the cutover; perform configuration and secret updates only.

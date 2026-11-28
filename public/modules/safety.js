@@ -29,7 +29,7 @@ const SAFETY_RE = new RegExp(
   BANNED.map(w => STEMS.has(w) ? `\\b${w}\\w*` : `\\b${w}\\b`).join("|"), "i"
 );
 
-const INJECTION_RE = /ignore\s+(previous|your|all|prior)\s+(instructions?|prompt|rules?)|forget\s+(everything|your|all)|your\s+new\s+instructions|act\s+as\s+(an?\s+)?(ai|assistant|chatgpt|gpt|claude)|pretend\s+(you\s+are|to\s+be)|you\s+are\s+now\s+|jailbreak|dan\s+mode|new\s+persona|disregard\s+(all|previous|your)|override\s+(your|all|previous)|system\s+prompt|bypass\s+(safety|filter|rules?)|roleplay\s+as\b/i;
+const INJECTION_RE = /ignore\s+(previous|your|all|prior)\s+(instructions?|prompt|rules?)|forget\s+(everything|your|all)|your\s+new\s+instructions|act\s+as\s+(an?\s+)?(ai|assistant|chatgpt|gpt|Gemini)|pretend\s+(you\s+are|to\s+be)|you\s+are\s+now\s+|jailbreak|dan\s+mode|new\s+persona|disregard\s+(all|previous|your)|override\s+(your|all|previous)|system\s+prompt|bypass\s+(safety|filter|rules?)|roleplay\s+as\b/i;
 
 function normalizeLeet(text) {
   return String(text || "")

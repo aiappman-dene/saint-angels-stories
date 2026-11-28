@@ -5,24 +5,24 @@ This document summarizes required environment variables, production readiness ch
 
 ## Environment Templates
 - `local.env.example` — local development defaults and safe test values.
-- `deploy.env.example` — production-ready structure for Render or other cloud deployments.
+- `deploy.env.example` — production-ready structure for Firebase Hosting/Cloud Run or other cloud deployments.
 - `.env.example` — legacy general template for reference.
 
 ## Key Production Requirements
 The server already includes a preflight guard that refuses to start in production unless:
 - `NODE_ENV=production`
-- `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` is set and looks like a Claude key
+- `Google Gemini_API_KEY` or `Gemini_API_KEY` is set and looks like a Gemini key
 - `ALLOWED_ORIGINS` is non-empty and explicitly lists production origins
 - `REQUIRE_AUTH_FOR_AI_ROUTES=true`
 - Firebase Admin credentials are configured via one of:
-  - `GOOGLE_APPLICATION_CREDENTIALS`, or
-  - `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`
+  - `Application Default Credentials`, or
+  - `FIREBASE_PROJECT_ID` + `FIREBASE_PROJECT_ID` + `Application Default Credentials`
 - If `STRIPE_SECRET` is set, `STRIPE_WEBHOOK_SECRET` must also be set
 
 ## Required Variables
 - `NODE_ENV` — should be `production` in production deploys
 - `PORT` — defaults to `3001`
-- `ANTHROPIC_API_KEY` / `CLAUDE_API_KEY` — backend AI key
+- `Google Gemini_API_KEY` / `Gemini_API_KEY` — backend AI key
 - `ALLOWED_ORIGINS` — comma-separated allowed app origins
 - `REQUIRE_AUTH_FOR_AI_ROUTES` — production must be `true`
 - `FIREBASE_PROJECT_ID` — project ID for token verification and Firestore
@@ -30,8 +30,8 @@ The server already includes a preflight guard that refuses to start in productio
 
 ## Firebase Admin Configuration
 Production supports either:
-- `GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json`, or
-- `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`
+- `Application Default Credentials=/path/to/runtime credentials`, or
+- `FIREBASE_PROJECT_ID`, `FIREBASE_PROJECT_ID`, `Application Default Credentials`
 
 The private key value must be stored with literal `\n` escapes if placed in an env var.
 
@@ -55,8 +55,8 @@ The private key value must be stored with literal `\n` escapes if placed in an e
 - `STRIPE_PRICE_SUBSCRIPTION`, `STRIPE_PRICE_ONEOFF`, `STRIPE_PRICE_PACK` — price IDs used by checkout
 
 ## Deployment Notes
-- `render.yaml` already marks secret env vars as `sync: false`, which is correct.
-- `RENDER_EXTERNAL_URL` should match your Render service URL or custom domain.
+- `firebase.json` already marks secret env vars as `sync: false`, which is correct.
+- `BASE_URL` should match your Firebase Hosting/Cloud Run service URL or custom domain.
 - `ALLOWED_ORIGINS` must include the exact HTTPS origins used by the frontend.
 
 ## Security Audit

@@ -26,7 +26,7 @@ Only the ${atmosphere} and the warm ${lightSource} remained.
 
 /**
  * Returns a prompt instruction block for breathing space placement.
- * Teaches Claude when and how to create decompression moments.
+ * Teaches Gemini when and how to create decompression moments.
  */
 export function buildBreathingSpacePromptBlock() {
   return `EMOTIONAL BREATHING SPACE (mandatory — at least once):

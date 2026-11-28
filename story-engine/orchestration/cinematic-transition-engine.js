@@ -2,7 +2,7 @@
  * Cinematic Transition Engine
  *
  * Provides natural-language transition templates and a prompt instruction
- * block that teaches Claude to write fluid scene transitions rather than
+ * block that teaches Gemini to write fluid scene transitions rather than
  * abrupt location jumps.
  *
  * Note: the template is generic (uses `childName` param) so it works for
@@ -23,7 +23,7 @@ export function buildTransition({ childName = "the child", location, atmosphere 
 }
 
 /**
- * Returns a prompt instruction block that teaches Claude to write
+ * Returns a prompt instruction block that teaches Gemini to write
  * cinematic transitions rather than blunt scene jumps.
  */
 export function buildTransitionPromptBlock() {

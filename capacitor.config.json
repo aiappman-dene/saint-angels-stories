@@ -3,7 +3,7 @@
   "appName": "Bedtalez",
   "webDir": "public",
   "server": {
-    "url": "https://bedtalez.onrender.com",
+    "url": "https://bedtalez.web.app",
     "cleartext": false
   },
   "android": {

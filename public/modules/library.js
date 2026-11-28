@@ -213,7 +213,7 @@ export function renderLibrary() {
 // Save / delete
 // =============================================================================
 
-export async function saveStoryToLibrary({ childName, title, text, mode, ageBand, interests, isKeepsake }) {
+export async function saveStoryToLibrary({ childName, title, text, mode, ageBand, interests, isKeepsake, usedSeed }) {
   if (!state.currentUser || !childName || !text) return false;
 
   if (state.cachedLibrary.some((s) => s.childName === childName && s.text === text)) return false;
@@ -228,6 +228,7 @@ export async function saveStoryToLibrary({ childName, title, text, mode, ageBand
     interests: interests || [],
     isKeepsake: !!isKeepsake,
     savedAt: new Date().toISOString(),
+    usedSeed: usedSeed && typeof usedSeed === "object" ? usedSeed : null,
   };
 
   state.cachedLibrary = [entry, ...state.cachedLibrary];
@@ -270,6 +271,7 @@ export async function saveCurrentStoryToLibrary() {
     mode: state.currentStoryMode || "random",
     ageBand: state.currentStoryAgeBand || "",
     interests: Array.isArray(child.interests) ? child.interests : [],
+    usedSeed: state.currentStoryUsedSeed,
   });
 
   if (ok) {

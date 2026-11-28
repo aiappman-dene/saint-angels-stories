@@ -4,7 +4,7 @@
  * Orchestrates story creation: validates usage limits, builds the runtime
  * context, calls the AI service, and returns the generated story.
  *
- * server.js hands off to this service — no Anthropic calls in the route handler.
+ * server.js hands off to this service — no Google Gemini calls in the route handler.
  */
 
 import { generateStory }       from "./ai-service.js";
@@ -19,7 +19,7 @@ import { buildRuntimeContext }  from "../story-engine/runtime/runtime-context.js
  *   storyCount:    number,
  *   systemPrompt:  string,
  * }} opts
- * @returns {Promise<string>} Generated story text
+ * @returns {Promise<{title: string, sections: string[], continuitySummary: string, usedSeed: object}>} Structured generated story
  * @throws {Error} On limit breach or generation failure
  */
 export async function createStory({
@@ -40,7 +40,7 @@ export async function createStory({
   const story = await generateStory({
     systemPrompt,
     runtimeContext,
-    mode: storyRequest.mode,
+    recentSeeds: storyRequest.recentSeeds || [],
   });
 
   return story;

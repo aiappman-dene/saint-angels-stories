@@ -1,6 +1,6 @@
 # MASTER STORY CONSTITUTION
 ## Bedtalez — Permanent Locked Standard
-### Authored by Claude Opus | Locked for Sonnet Runtime
+### Authored by Gemini Opus | Locked for Sonnet Runtime
 
 ---
 

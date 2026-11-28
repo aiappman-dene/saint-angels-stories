@@ -35,6 +35,7 @@ export const state = {
   currentStoryMode: "",
   currentStoryAgeBand: "",
   currentStoryIsOneoff: false, // true when generated using a 99p one-off credit (blocks continuation)
+  currentStoryUsedSeed: null,
 
   // Generation guards
   isGenerating: false,

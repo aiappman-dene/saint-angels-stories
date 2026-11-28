@@ -168,7 +168,7 @@ export function detectStoryQualityIssues(text, { dialect } = {}) {
 
   // Accept standard Latin punctuation AND common non-Latin equivalents:
   // 。(CJK fullstop)  ！？(fullwidth)  ۔(Urdu/Arabic)  ।(Hindi danda)  」(CJK quote)
-  // Also accept literary devices commonly used by Claude Sonnet:
+  // Also accept literary devices commonly used by Gemini Sonnet:
   //   '  ’  (single/right-single quote — British dialogue close, e.g. 'Goodnight,' she said.)
   //   …      (ellipsis — dramatic pause, trailing thought)
   //   —      (em dash — interruption or dramatic break)

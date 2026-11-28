@@ -37,7 +37,7 @@ import rateLimit from "express-rate-limit";
 import cors from "cors";
 import helmet from "helmet";
 import compression from "compression";
-import { applicationDefault, cert, getApps, initializeApp as initializeAdminApp } from "firebase-admin/app";
+import { applicationDefault, getApps, initializeApp as initializeAdminApp } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAppCheck } from "firebase-admin/app-check";
@@ -70,7 +70,7 @@ function isRateLimited(userId) {
 // Allowed origins are sourced from ALLOWED_ORIGINS (comma-separated) so we
 // never deploy production with cors({ origin: "*" }) — a wildcard CORS would
 // let any website on the internet trigger story generation against this
-// server using a victim's stored Firebase token, draining Claude credits.
+// server using a victim's stored Firebase token, spending the configured AI budget.
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "")
   .split(",")
   .map((o) => o.trim())
@@ -149,29 +149,17 @@ import {
   logAutonomousAction 
 } from "./middleware/autonomous-recovery.js";
 import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, cancelSubscription } from "./stripe.js";
+import { generateStory as generateGeminiStory, createLocalFallback } from "./services/ai-service.js";
 
 // =============================================================================
 // Environment / config
 // =============================================================================
-// Accept either ANTHROPIC_API_KEY (canonical) or CLAUDE_API_KEY (alias),
-// matching what .env.example documents. Trim whitespace because copy/paste
-// from dashboards often appends a stray newline that silently breaks auth.
-const API_KEY = (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY || "").trim();
-const AI_ENABLED = API_KEY.startsWith("sk-ant-");
+const API_KEY = (process.env.GEMINI_API_KEY || "").trim();
+const AI_ENABLED = Boolean(API_KEY);
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "";
-const FIREBASE_CLIENT_EMAIL = process.env.FIREBASE_CLIENT_EMAIL || "";
-const FIREBASE_PRIVATE_KEY = (process.env.FIREBASE_PRIVATE_KEY || "").replace(/\\n/g, "\n");
 const REQUIRE_AUTH_FOR_AI_ROUTES = process.env.REQUIRE_AUTH_FOR_AI_ROUTES !== "false";
-const REQUIRE_APP_CHECK = process.env.REQUIRE_APP_CHECK === "true";
-// Force full AI pipeline for Disney-quality stories (8-10 rating)
-const USE_FULL_AI_PIPELINE = true;
-
-// Developer accounts — credit gate is always bypassed for these emails
-const DEVELOPER_EMAILS = new Set([
-  "dene2012@hotmail.co.uk",
-]);
-
-
+const REQUIRE_APP_CHECK = true;
+const USE_FULL_AI_PIPELINE = false;
 // =============================
 // App init
 // =============================
@@ -202,7 +190,6 @@ app.use(helmet({
         "https://*.firebaseapp.com",
         "https://*.firebasestorage.app",
         "https://www.gstatic.com",
-        "https://api.anthropic.com",
         "https://fonts.gstatic.com",
         "https://www.google.com",
         "https://content-firebaseappcheck.googleapis.com"
@@ -535,7 +522,6 @@ async function refundStory(uid, consumed, db) {
           return res.status(401).json({ error: "Please log in to generate stories." });
         }
 
-        const isDevAccount = req.authUser?.email && DEVELOPER_EMAILS.has(req.authUser.email);
         const isAnonDev = uid === "dev-anon";
 
         // Duplicate request guard — one active generation per user at a time
@@ -544,18 +530,13 @@ async function refundStory(uid, consumed, db) {
         }
 
         // Per-user rate limit — max 3 requests per 10s window (skipped for devs)
-        if (!isDevAccount && !isAnonDev && isRateLimited(uid)) {
+        if (!isAnonDev && isRateLimited(uid)) {
           return res.status(429).json({ error: "🌙 Let the story settle before creating another" });
         }
 
         activeRequests.add(uid);
-        // Bypass the paid-credit check ONLY for:
-        //   1. The anonymous local dev user (no Firebase, no real account)
-        //   2. Explicitly listed developer emails (DEVELOPER_EMAILS)
-        // We deliberately do NOT bypass for "any signed-in user when NODE_ENV
-        // is not production" — that previously handed free stories to anyone
-        // testing against a dev server, which contradicts the paywall promise.
-        const bypassPayment = isAnonDev || isDevAccount;
+        // Only the explicit anonymous local-development identity bypasses credits.
+        const bypassPayment = isAnonDev;
 
         // Skip Firestore entirely for the anonymous dev user — Firebase Admin
         // may not even be configured in pure-local development, so the lookup
@@ -565,8 +546,7 @@ async function refundStory(uid, consumed, db) {
           db = getFirestoreDb();
 
           // Persisted per-user throttle (survives restarts and scales across instances).
-          // Skipped for developer accounts — unlimited generation.
-          if (!isDevAccount) {
+          {
             const persistentRate = await enforcePersistentUserRateLimit(uid, db);
             if (persistentRate.limited) {
               activeRequests.delete(uid);
@@ -722,9 +702,9 @@ async function refundStory(uid, consumed, db) {
               activeRequests.delete(uid);
             });
         } else {
-          runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length })
-            .then(async ({ story, title }) => {
-              await resolveJob(jobId, story, title, db);
+          runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
+            .then(async ({ story, title, usedSeed, continuitySummary }) => {
+              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
             .catch(async (err) => {
@@ -759,40 +739,14 @@ async function refundStory(uid, consumed, db) {
 
 function getFirebaseAdminInstance() {
   if (!getApps().length) {
-    const hasServiceAccount = FIREBASE_PROJECT_ID && FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY;
-    const hasApplicationDefault = !!process.env.GOOGLE_APPLICATION_CREDENTIALS;
-
-    const SERVICE_ACCOUNT_PATH = path.join(__dirname, "firebase-service-account.json");
-    if (fs.existsSync(SERVICE_ACCOUNT_PATH)) {
-      initializeAdminApp({
-        credential: cert(SERVICE_ACCOUNT_PATH),
-      });
-      logEvent("[FIREBASE] Initialized using service account JSON");
-    } else if (hasServiceAccount) {
-      initializeAdminApp({
-        credential: cert({
-          projectId: FIREBASE_PROJECT_ID,
-          clientEmail: FIREBASE_CLIENT_EMAIL,
-          privateKey: FIREBASE_PRIVATE_KEY,
-        }),
-      });
-    } else if (hasApplicationDefault) {
-      initializeAdminApp({
-        credential: applicationDefault(),
-        projectId: FIREBASE_PROJECT_ID || undefined,
-      });
-    } else if (FIREBASE_PROJECT_ID) {
-      initializeAdminApp({
-        projectId: FIREBASE_PROJECT_ID,
-      });
-    } else {
-      throw new Error("Firebase Admin configuration is missing.");
-    }
+    initializeAdminApp({
+      credential: applicationDefault(),
+      projectId: FIREBASE_PROJECT_ID || undefined,
+    });
+    logEvent("[FIREBASE] Initialized with Application Default Credentials");
   }
-
   return getAdminAuth();
 }
-
 async function requireAiAuth(req, res, next) {
   if (!REQUIRE_AUTH_FOR_AI_ROUTES) {
     req.authUser = null;
@@ -817,49 +771,16 @@ async function requireAiAuth(req, res, next) {
 }
 
 async function requireAppCheck(req, res, next) {
-  if (!REQUIRE_APP_CHECK) return next();
   const token = req.headers["x-firebase-appcheck"];
-  const ua = req.headers['user-agent'] || '';
-
-  // If token present: verify normally and proceed
-  if (token) {
-    try {
-      // Ensure Firebase Admin is initialized before calling getAppCheck()
-      getFirebaseAdminInstance();
-      await getAppCheck().verifyToken(token);
-      const masked = String(token).slice(0, 8) + '...';
-      logEvent(`[AppCheck] Valid token on ${req.path} from ${req.ip} ua=${ua} token_prefix=${masked}`);
-      return next();
-    } catch (err) {
-      logEvent(`[AppCheck] Invalid token on ${req.path}: ${err.message} ua=${ua}`);
-      // fall through to fallback below
-    }
-  } else {
-    logEvent(`[AppCheck] Missing token on ${req.path} from ${req.ip} ua=${ua}`);
+  if (!token) return res.status(401).json({ error: "App integrity check failed. Please refresh and try again." });
+  try {
+    getFirebaseAdminInstance();
+    await getAppCheck().verifyToken(token);
+    return next();
+  } catch (error) {
+    logEvent(`[AppCheck] invalid token on ${req.path}: ${error.message}`);
+    return res.status(401).json({ error: "App integrity check failed. Please refresh and try again." });
   }
-
-  // FALLBACK: Some native WebViews (Capacitor/Android System WebView) do not
-  // attach App Check tokens reliably. If a valid Firebase ID token is present
-  // in Authorization header we accept the request after verifying it. This
-  // preserves security (must be an authenticated user) while avoiding a hard
-  // outage for mobile clients. App Check remains the preferred protection.
-  const authHeader = req.headers.authorization || "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (match) {
-    try {
-      const decoded = await getFirebaseAdminInstance().verifyIdToken(match[1]);
-      logEvent(`[AppCheck] Fallback allowed on ${req.path} for uid=${decoded.uid} from ${req.ip} ua=${ua}`);
-      // attach the verified auth info for downstream middleware
-      req.authUser = decoded;
-      return next();
-    } catch (e) {
-      logEvent(`[AppCheck] Fallback idToken verify failed on ${req.path}: ${e.message} ua=${ua}`);
-      return res.status(401).json({ error: "App integrity check failed. Please refresh and try again." });
-    }
-  }
-
-  // No token and no valid id token — enforce App Check
-  return res.status(401).json({ error: "App integrity check failed. Please refresh and try again." });
 }
 
 function buildAiLimiter({ windowMs, max, routeLabel }) {
@@ -943,7 +864,7 @@ const SAFETY_PATTERN = new RegExp(
 );
 
 // Prompt injection patterns — prevents users trying to hijack the AI system prompt.
-const INJECTION_PATTERN = /ignore\s+(previous|your|all|prior)\s+(instructions?|prompt|rules?|guidelines?)|forget\s+(everything|your|all)|your\s+new\s+instructions|act\s+as\s+(an?\s+)?(ai|assistant|chatgpt|gpt|claude)|pretend\s+(you\s+are|to\s+be)|you\s+are\s+now\s+|jailbreak|dan\s+mode|new\s+persona|disregard\s+(all|previous|your)|override\s+(your|all|previous)|system\s+prompt|bypass\s+(safety|filter|rules?)|roleplay\s+as\b/i;
+const INJECTION_PATTERN = /ignore\s+(previous|your|all|prior)\s+(instructions?|prompt|rules?|guidelines?)|forget\s+(everything|your|all)|your\s+new\s+instructions|act\s+as\s+(an?\s+)?(ai|assistant|chatgpt|gpt|language model)|pretend\s+(you\s+are|to\s+be)|you\s+are\s+now\s+|jailbreak|dan\s+mode|new\s+persona|disregard\s+(all|previous|your)|override\s+(your|all|previous)|system\s+prompt|bypass\s+(safety|filter|rules?)|roleplay\s+as\b/i;
 
 function isUnsafeForChildren(text) {
   if (!text) return false;
@@ -1188,139 +1109,12 @@ function finalizeStoryLocally(storyText, dialect, label) {
   }
 }
 
-async function runDeliveryQaPass(storyText, dialect) {
-  let currentStory = normalizeStoryOutput(storyText);
-  const deliveryBudget = getStoryTokenBudget(currentStory.split(/\s+/).length >= 950 ? "long" : "medium", "delivery", dialect);
-
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const issues = detectStoryQualityIssues(currentStory, { dialect });
-    if (!issues.length) {
-      return currentStory;
-    }
-
-    const qaPrompt = buildDeliveryQaPrompt(currentStory, {
-      issues,
-      dialect,
-    });
-
-    currentStory = normalizeStoryOutput(
-      await callClaudeWithRetry({
-        system: DELIVERY_QA_SYSTEM_PROMPT,
-        prompt: qaPrompt,
-        maxTokens: deliveryBudget,
-        temperature: 0.1,
-        model: CLAUDE_MODEL_SONNET,
-      })
-    );
-  }
-
-  return assertStoryQuality(currentStory, {
-    dialect,
-    label: "Delivery QA output",
-  });
-}
-
 // =============================================================================
-// Claude API
+// Gemini generation helpers
 // =============================================================================
-
-const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL_OPUS   = "claude-opus-4-7";
-const CLAUDE_MODEL_SONNET = "claude-sonnet-4-6";
-const CLAUDE_MODEL_HAIKU  = "claude-haiku-4-5-20251001";
-const CLAUDE_MODEL_DEFAULT = CLAUDE_MODEL_SONNET;
-const API_VERSION = "2023-06-01";
-
-// USE_OPUS_BLUEPRINT=true → Opus designs the story structure, Sonnet writes the prose.
-// This gives Opus-quality narrative architecture at a fraction of full-Opus generation cost.
-// Set to false to skip the blueprint stage entirely (pure Sonnet/Haiku generation).
-// Force Opus blueprinting for superior narrative architecture
-const USE_OPUS_BLUEPRINT = true;
-
-// Tiered model selection (HYBRID 1 — Cost Optimized):
-//   Blueprint mode: Sonnet designs → Sonnet writes (cost-optimized, quality-maintained)
-//   Validation: Flash for quick checks, Sonnet for final gate
-//   All stories MUST achieve 8/10+ score or be regenerated
-// Locked for Production: Hybrid 1 Sonnet Configuration
-//   Blueprint mode: Sonnet designs → Sonnet writes (cost-optimized, quality-maintained)
-//   Validation: Sonnet for strict 8/10 quality gate
-function getModelConfig({ mode, length } = {}) {
-  return { model: CLAUDE_MODEL_SONNET, temperature: 0.85 };
-}
-
-async function callClaude({ system, prompt, maxTokens = 1200, temperature = 0.5, model, timeoutMs }) {
-  if (!AI_ENABLED) {
-    throw new Error("AI provider is not configured.");
-  }
-
-  // Scale timeout to token budget: long stories need 120s, short 60s
-  const resolvedTimeout = timeoutMs || (maxTokens >= 4000 ? 120000 : maxTokens >= 2500 ? 90000 : 60000);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), resolvedTimeout);
-
-  try {
-    // Build request body — system prompt is separate from messages
-    const requestBody = {
-      model: model || CLAUDE_MODEL_DEFAULT,
-      max_tokens: maxTokens,
-      temperature,
-      messages: [{ role: "user", content: prompt }],
-    };
-
-    // Only include system parameter when provided
-    if (system) {
-      requestBody.system = system;
-    }
-
-    const response = await fetch(CLAUDE_API_URL, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "x-api-key": API_KEY,
-        "Content-Type": "application/json",
-        "anthropic-version": API_VERSION,
-      },
-      body: JSON.stringify(requestBody),
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`Claude API ${response.status}: ${errorBody}`);
-    }
-
-    const data = await response.json();
-
-    if (!data.content?.[0]?.text) {
-      throw new Error("Empty response from Claude API");
-    }
-
-    return data.content[0].text;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function callClaudeWithRetry(options, retries = 2) {
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await callClaude(options);
-    } catch (error) {
-      if (attempt === retries) throw error;
-      const delay = Math.pow(2, attempt) * 1000;
-      logEvent(`Claude API attempt ${attempt + 1} failed, retrying in ${delay}ms: ${error.message}`);
-      await new Promise((r) => setTimeout(r, delay));
-    }
-  }
-}
-
-// Outer pipeline timeout — wraps any promise and rejects after ms with SERVER_TIMEOUT.
-// This is separate from the per-call AbortController inside callClaude so we can
-// cap the total pipeline time (all stages combined) independently of each call.
 async function generateWithTimeout(promise, ms = 85000) {
   let timeout;
-  const timeoutPromise = new Promise((_, reject) => {
-    timeout = setTimeout(() => reject(new Error("SERVER_TIMEOUT")), ms);
-  });
+  const timeoutPromise = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("SERVER_TIMEOUT")), ms); });
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timeout));
 }
 
@@ -1378,8 +1172,8 @@ async function createJob({ uid, db, consumed, ctx, jobId: providedJobId }) {
   return jobId;
 }
 
-async function resolveJob(jobId, story, title, db) {
-  const update = { status: "done", story, title, completedAt: Date.now() };
+async function resolveJob(jobId, story, title, db, metadata = {}) {
+  const update = { status: "done", story, title, ...metadata, completedAt: Date.now() };
   if (db) {
     try {
       await db.collection(JOBS_COLLECTION).doc(jobId).update(update);
@@ -1599,8 +1393,9 @@ async function processFirestoreJob(jobId, db) {
 
     logEvent(`[JOBS] processing job=${jobId} uid=${uid || "unknown"}`);
     const _jobStart = Date.now();
-    const { story, title } = await runStoryPipeline(payload.storyInputs, payload.pipeline);
-    await resolveJob(jobId, story, title, db);
+    const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
+    const { story, title, usedSeed, continuitySummary } = result;
+    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
   } catch (err) {
     logEvent(`[JOBS] failed job=${jobId}: ${err.message}`);
@@ -1700,8 +1495,6 @@ async function loadJob(jobId, requestingUid) {
 
 function hasFirebaseAdminConfigured() {
   return !!(
-    (FIREBASE_PROJECT_ID && FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY) ||
-    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
     FIREBASE_PROJECT_ID
   );
 }
@@ -1767,20 +1560,6 @@ async function sweepStalePendingJobs() {
       logEvent(`[SWEEPER] Marked job ${doc.id} failed (no credit consumed; nothing to refund)`);
     }
   }
-}
-
-// Retry wrapper: calls callClaudeWithRetry up to (retries+1) times, validates each
-// result, and falls back to a safe story if all attempts fail or time out.
-async function generateStorySafe(options, name, retries = 2) {
-  for (let i = 0; i <= retries; i++) {
-    try {
-      const story = await generateWithTimeout(callClaudeWithRetry(options), 85000);
-      if (isStoryValid(story)) return story;
-    } catch (e) {
-      logEvent(`generateStorySafe retry ${i}: ${e.message}`);
-    }
-  }
-  return getSafeFallbackStory(name);
 }
 
 function isAiProviderUnavailableError(error) {
@@ -1990,17 +1769,13 @@ app.post(
       const polishTemperature = polishMode === "rewrite" ? 1.0 : 0.2;
       const polishMaxTokens = polishMode === "rewrite" ? 2000 : 1200;
 
-      const polished = await callClaudeWithRetry({
-        system: polishSystem,
-        prompt: polishPrompt,
-        maxTokens: polishMaxTokens,
-        temperature: polishTemperature,
-        model: CLAUDE_MODEL_SONNET,
+      const polishedResult = await generateGeminiStory({
+        systemPrompt: polishSystem,
+        runtimeContext: { name: "Little Star", age: "7", interests: "kindness", language: cleanDialect, customIdea: polishPrompt },
+        recentSeeds: [],
       });
-
-      const finalStory = USE_FULL_AI_PIPELINE
-        ? await runDeliveryQaPass(polished, cleanDialect)
-        : finalizeStoryLocally(polished, cleanDialect, "Polish endpoint output");
+      const polished = polishedResult.sections.join("\n\n");
+      const finalStory = finalizeStoryLocally(polished, cleanDialect, "Polish endpoint output");
 
       logEvent("Polish endpoint: complete");
       res.json({ story: finalStory });
@@ -2026,22 +1801,17 @@ app.post(
 app.options("/api/teddy-topup", corsMiddleware);
 app.get("/api/teddy-topup", corsMiddleware, requireAiAuth, async (req, res) => {
   const uid = req.authUser?.uid;
-  const email = req.authUser?.email || "";
-  const isDevAccount = DEVELOPER_EMAILS.has(email);
   // Anonymous local dev (REQUIRE_AUTH_FOR_AI_ROUTES=false) — no Firestore lookup.
   // Treat as premium so the local UI works, but never apply this branch in prod
   // (preflightCheck refuses to boot in prod when REQUIRE_AUTH_FOR_AI_ROUTES=false).
-  if (!uid) return res.json({ teddies_remaining: 999, teddies_last_reset: null, is_premium: true });
+  if (!uid) return res.status(401).json({ error: "Please log in to view story credits." });
 
   try {
     const db = getFirestoreDb();
     const userSnap = await db.collection("users").doc(uid).get();
     const userData = userSnap.exists ? userSnap.data() : {};
     const remaining = getTotalCredits(userData);
-    // Premium = active subscription OR an explicitly listed developer account.
-    // We deliberately do NOT trust NODE_ENV here — that bypass would let any
-    // signed-in user against a dev server appear premium client-side.
-    const isPremium = !!(userData.isSubscribed || userData.isPremium || isDevAccount);
+    const isPremium = !!(userData.isSubscribed || userData.isPremium);
     return res.json({
       teddies_remaining: remaining,
       teddies_last_reset: userData.subscriptionStartDate || null,
@@ -2049,7 +1819,7 @@ app.get("/api/teddy-topup", corsMiddleware, requireAiAuth, async (req, res) => {
     });
   } catch (e) {
     logEvent(`teddy-topup error: ${e.message}`);
-    return res.json({ teddies_remaining: null, teddies_last_reset: null, is_premium: isDevAccount });
+    return res.json({ teddies_remaining: null, teddies_last_reset: null, is_premium: false });
   }
 });
 
@@ -2203,7 +1973,7 @@ app.post(
         last_story_summary: undefined,
       };
 
-      const { story, title } = await runStoryPipeline(storyInputs, {
+      const result = await runStoryPipeline(storyInputs, {
         mode: "random",
         rawMode: "medium-surprise",
         cleanName,
@@ -2218,7 +1988,7 @@ app.post(
         maxAttempts: 2,
       });
 
-      return res.json({ story, title: title || `${cleanName}'s Bedtime Story` });
+      return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary });
     } catch (error) {
       logEvent(`Guest one-off generation error: ${error.message}`);
       return res.status(500).json({ error: "Something went wrong. Please try again." });
@@ -2249,332 +2019,40 @@ app.options("/generate", corsMiddleware);
 // Valid raw modes for story identity — anything outside this set falls back to "adventure"
 const VALID_STORY_MODES = ["sleepy", "adventure", "therapeutic", "hero", "custom", "create", "today", "random", "medium-surprise", "long-surprise", "family-magic", "keepsake"];
 
-async function runStoryPipeline(storyInputs, { mode, rawMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, useFullPipeline, maxAttempts }) {
-  const runFullPipeline = typeof useFullPipeline === "boolean" ? useFullPipeline : USE_FULL_AI_PIPELINE;
-  // Lean = single generate call, scored locally. The strong system prompt is
-  // the substitute for the old editor pass — burning a second 10-15s call on
-  // grammar adds latency without measurable quality lift on Haiku output.
-  const maxTries = Number.isInteger(maxAttempts) && maxAttempts > 0 ? maxAttempts : (runFullPipeline ? 3 : 1);
-  const safeRawMode = rawMode && VALID_STORY_MODES.includes(rawMode) ? rawMode : "adventure";
-  if (!rawMode || !VALID_STORY_MODES.includes(rawMode)) {
-    logEvent(`[WARN] Invalid story mode received: "${rawMode}" — falling back to "adventure"`);
-  }
-  const modelConfig = getModelConfig({ mode, length });
-  logEvent(`Model config for "${cleanName}": ${modelConfig.model} @ temp ${modelConfig.temperature}`);
-
-  const _st = storyInputs.storyType;
-  const storyMaxTokens    = getStoryTokenBudget(length, "story",     storyInputs.language, _st);
-  const editorMaxTokens   = getStoryTokenBudget(length, "editor",    storyInputs.language, _st);
-  const validatorMaxTokens = getStoryTokenBudget(length, "validator", storyInputs.language, _st);
-  const titleMaxTokens    = getStoryTokenBudget(length, "title",     storyInputs.language, _st);
-
-  let finalStory = null;
-  let cleanTitle = null;
-
-  // Phase 4: build adaptive intelligence block once per pipeline run
-  const { promptBlock: adaptivePromptBlock } = buildAdaptiveStoryflow({
-    bedtimeHour:             storyInputs.bedtimeHour,
-    ageRange:                parseInt(storyInputs.age, 10) || 5,
-    previousStoryIntensity:  storyInputs.previousStoryIntensity,
-    continuityMemory:        storyInputs.familyMagic?.enabled ? storyInputs.familyMagic : undefined,
-  });
-  logEvent(`[ADAPTIVE] bedtimeHour=${storyInputs.bedtimeHour} age=${storyInputs.age} intensity=${storyInputs.previousStoryIntensity}`);
-
-  // Opus Blueprint Stage — runs once before the generation loop.
-  // Opus designs the emotional structure; Sonnet executes it as full prose.
-  // Skipped when USE_OPUS_BLUEPRINT is false (env-controlled, default off).
-  let storyBlueprint = null;
-  if (USE_OPUS_BLUEPRINT) {
-    try {
-      const blueprintPrompt = buildBlueprintPrompt({
-        name:           cleanName,
-        age:            storyInputs.age,
-        interests:      cleanInterests,
-        mode:           safeRawMode,
-        customIdea:     cleanIdea,
-        dayBeats:       cleanBeats,
-        familyMagic:    storyInputs.familyMagic,
-        bedtimeHour:    storyInputs.bedtimeHour,
-        adaptivePromptBlock,
-      });
-      // Use Sonnet for blueprint (Hybrid 1) instead of Opus to save 60% on costs
-      // Sonnet is highly capable at planning and maintains quality standards
-      storyBlueprint = await callClaudeWithRetry({
-        system:    BLUEPRINT_SYSTEM_PROMPT,
-        prompt:    blueprintPrompt,
-        maxTokens: 300,
-        temperature: 0.7,
-        model:     CLAUDE_MODEL_SONNET,  // Changed from OPUS to SONNET for cost optimization
-      });
-      logEvent(`[BLUEPRINT] Opus blueprint complete for "${cleanName}" (${storyBlueprint.split("\n").length} directives)`);
-    } catch (blueprintErr) {
-      // Blueprint failure is non-fatal — fall through to prose without it
-      logEvent(`[BLUEPRINT] Opus blueprint failed for "${cleanName}": ${blueprintErr.message} — continuing without blueprint`);
-      storyBlueprint = null;
-    }
-  }
-
-  for (let attempt = 1; attempt <= maxTries; attempt++) {
-    if (attempt > 1) logEvent(`Regeneration triggered for "${cleanName}" (attempt ${attempt})`);
-
-    const storyPrompt = buildStoryPrompt({
-      ...storyInputs,
-      mode: safeRawMode,
-      customIdea: cleanIdea,
-      childWish: cleanWish,
-      dayBeats: cleanBeats,
-      adaptivePromptBlock,
-      storyBlueprint,
-    });
-    // Use Opus-authored locked system prompt when available; fall back to static
-    const activeSystemPrompt = LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT;
-    const _t1 = Date.now();
-    const rawStory = await callClaudeWithRetry({
-      system: activeSystemPrompt, prompt: storyPrompt,
-      maxTokens: storyMaxTokens, temperature: modelConfig.temperature, model: modelConfig.model,
-    });
-    
-    // Track cost of the main story generation attempt
-    // Sonnet cost: $3/1M in, $15/1M out
-    const inputTokens = storyPrompt.length / 4;
-    const outputTokens = rawStory.length / 4;
-    const attemptCost = (inputTokens * 3 / 1000000) + (outputTokens * 15 / 1000000);
-    trackGenerationCost(attemptCost, userId, cleanName);
-    // Track estimated spend: ~$15/1M output tokens for Sonnet 4.6
-    addSpend((rawStory.split(/\s+/).length / 0.75) * 0.000015);
-    logEvent(`Stage 1 complete (generate) for "${cleanName}" [attempt ${attempt}] ms=${Date.now() - _t1} [system=${LOCKED_SYSTEM_PROMPT ? "locked" : "static"}]`);
-
-    if (!runFullPipeline) {
-      // Lean: single generate call → local clean → score → return. No retry
-      // loop. The strong STORY_SYSTEM_PROMPT enforces structure, tone, and
-      // emotional arc, replacing the editor API pass.
-      let candidate = finalizeStoryLocally(rawStory, cleanDialect, `Final story for ${cleanName}`);
-      candidate = polishStory(candidate);
-      candidate = enhanceStoryFlow(candidate);
-      let score = estimateQuality(candidate);
-      if (score < 7) {
-        // Borderline — one local re-polish (no API cost) and re-score.
-        candidate = polishStory(candidate);
-        candidate = strengthenEnding(candidate);
-        candidate = enhanceStoryFlow(candidate);
-        score = estimateQuality(candidate);
-      }
-      if (score < 4) {
-        logEvent(`[WARN] Low quality score for "${cleanName}": ${score}/11 — serving anyway, no retry`);
-      }
-      logEvent(`story_generated ${JSON.stringify({ qualityScore: score, length: candidate.length, mode: "lean", child: cleanName })}`);
-      finalStory = candidate;
-      cleanTitle = `${cleanName}'s Bedtime Story`;
-      break;
-    }
-
-    const _t2 = Date.now();
-    const grammarPrompt = buildGrammarPrompt(rawStory, cleanDialect);
-    const editedStory = await callClaudeWithRetry({
-      system: EDITOR_SYSTEM_PROMPT, prompt: grammarPrompt,
-      maxTokens: editorMaxTokens, temperature: 0.2, model: modelConfig.model,
-    });
-
-    const titlePrompt = buildTitlePrompt(rawStory, cleanName, cleanDialect);
-    const title = await callClaudeWithRetry({
-      prompt: titlePrompt, maxTokens: titleMaxTokens, temperature: 0.4, model: modelConfig.model,
-    });
-    logEvent(`Stage 2 complete (edit + title) for "${cleanName}" [attempt ${attempt}] ms=${Date.now() - _t2}`);
-
-    const _t3 = Date.now();
-    const validationPrompt = buildValidationPrompt(editedStory, {
-      mode, dialect: cleanDialect, interests: cleanInterests, customIdea: cleanIdea,
-      childWish: cleanWish, seriesContext: cleanSeriesContext, dayBeats: cleanBeats,
-    });
-    const validatorOutput = await callClaudeWithRetry({
-      system: VALIDATOR_SYSTEM_PROMPT, prompt: validationPrompt,
-      maxTokens: validatorMaxTokens, temperature: 0.1, model: modelConfig.model,
-    });
-    logEvent(`Stage 3 complete (validate) for "${cleanName}" [attempt ${attempt}] ms=${Date.now() - _t3}`);
-
-    if (validatorOutput.trim() === "REGENERATE") {
-      logEvent(`Validator triggered REGENERATE for "${cleanName}" [attempt ${attempt}]`);
-      continue;
-    }
-    const validatorIssues = detectStoryQualityIssues(validatorOutput, { dialect: cleanDialect });
-    if (validatorIssues.length) {
-      logEvent(`Validator issues for "${cleanName}" [attempt ${attempt}]: ${validatorIssues.join(" | ")}`);
-      continue;
-    }
-
-    // Premium gate: reject short/incomplete outputs even if validator text looked clean.
-    if (!validateStoryQuality(validatorOutput, storyInputs.age)) {
-      logEvent(`[QUALITY_GATE_FAILED] Validator output failed Disney quality bar for "${cleanName}" [attempt ${attempt}] — regenerating with stricter prompt`);
-      // Inject stricter quality feedback into next attempt
-      continue;
-    }
-
-    const premiumWordFloor = getPremiumWordFloor(length);
-    const validatorWordCount = countWords(validatorOutput);
-    if (validatorWordCount < premiumWordFloor) {
-      logEvent(`Validator output too short for premium bar (got ${validatorWordCount}, need ${premiumWordFloor}) for "${cleanName}" [attempt ${attempt}]`);
-      continue;
-    }
-
-    finalStory = validatorOutput;
-    cleanTitle = title.replace(/["']/g, "").trim();
-    break;
-  }
-
-  if (!finalStory) {
-    logEvent(`[PIPELINE_EXHAUSTED] All generation attempts failed Disney quality gate for "${cleanName}" — attempting emergency premium recovery`);
-    try {
-      const emergencyPrompt = `${buildStoryPrompt({
-        ...storyInputs,
-        mode: safeRawMode,
-        customIdea: cleanIdea,
-        childWish: cleanWish,
-        dayBeats: cleanBeats,
-        adaptivePromptBlock,
-        storyBlueprint,
-      })}\n\nEMERGENCY QUALITY BAR (STRICT):\n- Complete, emotionally satisfying bedtime arc (beginning, middle, end).\n- No markdown dividers, no section headings, no abrupt cut-offs.\n- 900 to 1300 words.\n- Child is clearly safe and settled by the final sentence.`;
-
-      const emergencyRaw = await callClaudeWithRetry({
-        system: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
-        prompt: emergencyPrompt,
-        maxTokens: storyMaxTokens,
-        temperature: modelConfig.temperature,
-        model: modelConfig.model,
-      });
-
-      const emergencyEdited = await callClaudeWithRetry({
-        system: EDITOR_SYSTEM_PROMPT,
-        prompt: buildGrammarPrompt(emergencyRaw, cleanDialect),
-        maxTokens: editorMaxTokens,
-        temperature: 0.2,
-        model: modelConfig.model,
-      });
-
-      const emergencyCandidate = polishStory(finalizeStoryLocally(emergencyEdited, cleanDialect, `Emergency story for ${cleanName}`));
-      if (!validateStoryQuality(emergencyCandidate, storyInputs.age)) {
-        throw new Error(`Emergency premium story did not meet Disney quality bar (8-10 standard) for ${cleanName}`);
-      }
-      if (countWords(emergencyCandidate) < getPremiumWordFloor(length)) {
-        throw new Error("Emergency premium story was below premium word floor");
-      }
-
-      finalStory = emergencyCandidate;
-      cleanTitle = `${cleanName}'s Bedtime Story`;
-      logEvent(`Emergency premium recovery succeeded for "${cleanName}"`);
-    } catch (e) {
-      logEvent(`Emergency premium recovery failed for "${cleanName}": ${e.message}`);
-      finalStory = getSafeFallbackStory(cleanName);
-      cleanTitle = `${cleanName}'s Bedtime Story`;
-    }
-  }
-
-  finalStory = runFullPipeline
-    ? await runDeliveryQaPass(finalStory, cleanDialect)
-    : finalizeStoryLocally(finalStory, cleanDialect, `Final story for ${cleanName}`);
-
-  if (runFullPipeline) {
-    finalStory = assertStoryQuality(finalStory, { dialect: cleanDialect, label: `Final story for ${cleanName}` });
-  }
-
-  // Enforce word limit and polish whitespace
-  finalStory = enforceLength(finalStory, storyInputs.age);
-  finalStory = polishStory(finalStory);
-
-  // Phase 3: prose rhythm pass — adds lullaby cadence to common patterns (all stories)
-  finalStory = applyRhythm(finalStory);
-
-  // Phase 2: Family Magic softness pass — catches residual sharp language
-  if (storyInputs.familyMagic?.enabled) {
-    finalStory = applyBedtimeSoftness(finalStory);
-  }
-
-  if (!cleanTitle) cleanTitle = `${cleanName}'s Bedtime Story`;
-
-  if (!isStoryOutputSafe(finalStory)) {
-    logEvent(`UNSAFE output detected for "${cleanName}" — using safe fallback`);
-    finalStory = getSafeFallbackStory(cleanName);
-    cleanTitle = `${cleanName}'s Peaceful Night`;
-  }
-
-  // Post-processing: deterministic fixes (no LLM) — prose breathing, child clarity,
-  // word-cap trim, ending descent. Non-fatal: if it throws we keep the unmodified story.
+async function getRecentUsedSeeds(uid, db) {
+  if (!uid || !db) return [];
   try {
-    const storyMode = safeRawMode === "family-magic" ? "familyMagic"
-                    : safeRawMode === "sleepy"        ? "sleepy"
-                    : safeRawMode === "hero"           ? "hero"
-                    : "default";
-    const { story: postStory, structuralValidation } = await applyPostProcessing({
-      story:     finalStory,
-      childName: cleanName,
-      mode:      storyMode,
-    });
-    finalStory = postStory;
-    const ppPassed = structuralValidation.passed;
-    logEvent(`[POST_PROCESS] "${cleanName}" structural=${ppPassed ? "pass" : "fail"} overall=${structuralValidation.overall}`);
-  } catch (ppErr) {
-    logEvent(`[POST_PROCESS] non-fatal error for "${cleanName}": ${ppErr.message}`);
+    const snap = await db.collection("users").doc(uid).get();
+    const library = snap.exists && Array.isArray(snap.data()?.library) ? snap.data().library : [];
+    return library.map((entry) => entry.usedSeed).filter((seed) => seed && typeof seed === "object").slice(-5);
+  } catch (error) {
+    logEvent(`[REPEAT] recent seed lookup failed: ${error.message}`);
+    return [];
   }
-
-  // Phase 5: quality scoring + validation (async analytics — never blocks delivery)
-  setImmediate(() => {
-    try {
-      const comfortItems = storyInputs.familyMagic?.comfortItems || [];
-      const hasFamilyMagic = Boolean(storyInputs.familyMagic?.enabled);
-
-      // Quality score — logged for monitoring and A/B tuning
-      const qualityResult = calculateStoryQuality(finalStory, { comfortItems, familyMagic: hasFamilyMagic });
-      logEvent(`[QUALITY] "${cleanName}" overall=${qualityResult.overall} warmth=${qualityResult.scores.emotionalWarmth} softness=${qualityResult.scores.bedtimeSoftness} flow=${qualityResult.scores.cinematicFlow} flags=${qualityResult.flags.join(",") || "none"}`);
-
-      // Section-level validation pipeline — granular quality report
-      const familyMagicEnabled = hasFamilyMagic;
-      const familyMembers = storyInputs.familyMagic?.familyMembers || [];
-      const validationReport = runValidationPipeline(finalStory, {
-        childName: cleanName, comfortItems, familyMembers, familyMagicEnabled,
-      });
-      const failedLog = validationReport.failedSections.length
-        ? `failed=[${validationReport.failedSections.join(",")}]`
-        : "all-passed";
-      logEvent(`[VALIDATION] "${cleanName}" passed=${validationReport.passed} overall=${validationReport.overall.toFixed(1)} ${failedLog}`);
-
-      // Premium quality validator — logs warnings, does not block
-      const premiumValidator = new PremiumQualityValidator();
-      const premiumResult = premiumValidator.validate(finalStory, { hasFamilyMagic, childName: cleanName });
-      if (!premiumResult.passed) {
-        logEvent(`[PREMIUM_QUALITY] score=${premiumResult.score} warnings=${premiumResult.warnings.map(w => w.type).join(",")}`);
-      }
-
-      // Localization validator — warns on English leak in non-English stories
-      const locValidator = new GlobalLocalizationValidator();
-      const locResult = locValidator.validate(finalStory, { language: storyInputs.language });
-      if (!locResult.passed) {
-        logEvent(`[LOCALIZATION] warnings=${locResult.warnings.map(w => w.type).join(",")}`);
-      }
-
-      // Retention analytics event
-      const usedAnchors = extractUsedComfortAnchors(finalStory, comfortItems);
-      const completionEvent = buildStoryCompletionEvent({
-        childName:           cleanName,
-        mode:                rawMode,
-        ageGroup:            parseInt(storyInputs.age, 10) || 5,
-        lengthType:          length,
-        qualityScores:       qualityResult,
-        hasFamilyMagic,
-        comfortAnchorsUsed:  usedAnchors,
-        bedtimeHour:         storyInputs.bedtimeHour,
-        generationMs:        null,
-        language:            storyInputs.language,
-      });
-      logEvent(`[RETENTION] ${JSON.stringify(completionEvent)}`);
-    } catch (analyticsErr) {
-      // Analytics must never crash story delivery
-      logEvent(`[ANALYTICS_ERROR] ${analyticsErr.message}`);
-    }
-  });
-
-  logEvent(`Pipeline complete for "${cleanName}": "${cleanTitle}"`);
-  return { story: finalStory, title: cleanTitle };
 }
 
+async function runStoryPipeline(storyInputs, options = {}) {
+  const cleanName = options.cleanName || storyInputs.name || "Little Star";
+  const db = options.db || null;
+  const uid = options.uid || null;
+  const recentSeeds = await getRecentUsedSeeds(uid, db);
+  const runtimeContext = { storyInputs: { ...storyInputs, mode: options.rawMode || options.mode, length: options.length } };
+  const structured = await generateWithTimeout(generateGeminiStory({
+    systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
+    runtimeContext,
+    recentSeeds,
+  }), 85000);
+  let story = structured.sections.join("\n\n");
+  story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));
+  story = enforceLength(story, storyInputs.age);
+  if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
+  if (!isStoryOutputSafe(story)) {
+    const fallback = createLocalFallback({ ...storyInputs, name: cleanName });
+    story = fallback.sections.join("\n\n");
+  }
+  try { story = (await applyPostProcessing({ story, childName: cleanName, mode: options.rawMode || options.mode || "default" })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
+  return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary };
+}
 // =============================================================================
 // Job polling endpoint — client calls this after phone wakes to collect result
 // =============================================================================
@@ -2597,7 +2075,7 @@ app.get("/api/job/:jobId", corsMiddleware, requireAiAuth, async (req, res) => {
 // =============================
 
 // Pre-flight: refuse to boot in production without the things that would
-// silently break the product — Claude key, Firebase Admin credentials,
+// silently break the product — Gemini key, Firebase Admin credentials,
 // allowed origins, and (if Stripe is wired) the webhook secret. Each of
 // these has a "looks fine, fails for users" mode that's worse than crashing.
 function preflightCheck() {
@@ -2605,29 +2083,20 @@ function preflightCheck() {
   const fatal = [];
   const warn = [];
 
-  // Claude key — required everywhere; in dev we warn instead of exit so the
+  // Gemini key — required everywhere; in dev we warn instead of exit so the
   // rest of the app still boots for UI work.
   if (!AI_ENABLED) {
     const reason = !API_KEY
-      ? "ANTHROPIC_API_KEY (or CLAUDE_API_KEY) is missing from the environment"
-      : "ANTHROPIC_API_KEY does not look like a valid Claude key (expected sk-ant-…)";
+      ? "GEMINI_API_KEY is missing from the environment"
+      : "GEMINI_API_KEY is empty";
     (isProd ? fatal : warn).push(`AI: ${reason}`);
   }
 
-  // Firebase Admin — needed for token verification and credit accounting.
-  // Production must have one of: full service-account triple, GOOGLE_APPLICATION_CREDENTIALS,
-  // or at minimum FIREBASE_PROJECT_ID. Without any of these, /generate cannot
-  // verify tokens and consumeStory cannot read user docs.
-  const hasFirebaseAdmin =
-    (FIREBASE_PROJECT_ID && FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY) ||
-    !!process.env.GOOGLE_APPLICATION_CREDENTIALS ||
-    !!FIREBASE_PROJECT_ID;
-  if (isProd && !hasFirebaseAdmin) {
-    fatal.push("Firebase Admin: set FIREBASE_PROJECT_ID (+ FIREBASE_CLIENT_EMAIL/FIREBASE_PRIVATE_KEY) or GOOGLE_APPLICATION_CREDENTIALS");
-  }
+  // Cloud Run supplies ADC through its attached runtime service account.
+  if (isProd && !FIREBASE_PROJECT_ID) fatal.push("Firebase Admin: FIREBASE_PROJECT_ID is required");
 
   // CORS — production must restrict origins. Wide-open CORS lets any site
-  // burn your Claude credits using a victim's stored Firebase token.
+  // spend a victim's configured AI budget using a stored Firebase token.
   if (isProd && ALLOWED_ORIGINS.length === 0) {
     fatal.push("CORS: ALLOWED_ORIGINS is empty — production must list explicit HTTPS origins");
   }
@@ -2635,10 +2104,10 @@ function preflightCheck() {
   // Stripe webhook — if Stripe secret is set we MUST also have the webhook
   // signing secret, otherwise anyone can POST a forged checkout.session.completed
   // and grant themselves credits.
-  if (process.env.STRIPE_SECRET && !process.env.STRIPE_WEBHOOK_SECRET) {
-    (isProd ? fatal : warn).push("Stripe: STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET is set");
-  } else if (!process.env.STRIPE_SECRET) {
-    warn.push("Stripe: STRIPE_SECRET not set — payments disabled");
+  if ((process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET) && !process.env.STRIPE_WEBHOOK_SECRET) {
+    (isProd ? fatal : warn).push("Stripe: STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET_KEY is set");
+  } else if (!(process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET)) {
+    warn.push("Stripe: STRIPE_SECRET_KEY not set — payments disabled");
   }
 
   // Auth — production must require authenticated requests on AI routes.
@@ -2646,11 +2115,8 @@ function preflightCheck() {
     fatal.push("Auth: REQUIRE_AUTH_FOR_AI_ROUTES is false in production — every request would be treated as anonymous dev");
   }
 
-  // App Check — warn if not enabled in production; not fatal since it requires
-  // reCAPTCHA Enterprise domain registration before it can be safely enforced.
-  if (isProd && !REQUIRE_APP_CHECK) {
-    warn.push("AppCheck: REQUIRE_APP_CHECK is not enabled — set to true after registering bedtalez.onrender.com in reCAPTCHA Enterprise console");
-  }
+  // App Check is mandatory on every story-generation route.
+  if (isProd && !REQUIRE_APP_CHECK) fatal.push("App Check must remain enabled");
 
   if (warn.length) {
     for (const w of warn) console.warn(`⚠️  ${w}`);
@@ -2713,10 +2179,10 @@ http://localhost:${PORT}
 ========================================
 `);
 
-  // Keep-warm ping: hit /health every 14 minutes so Render never spins the
+  // Keep-warm ping: hit /health every 14 minutes so Firebase Hosting/Cloud Run never spins the
   // server down mid-session. Only runs in production to avoid noise locally.
   if (process.env.NODE_ENV === "production") {
-    const SELF_URL = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
+    const SELF_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
     setInterval(() => {
       fetch(`${SELF_URL}/health`)
         .then(r => { if (!r.ok) logEvent(`[KEEPWARM] /health returned ${r.status}`); })

@@ -67,7 +67,7 @@ window.logout = () => authLogout();
   const _origFetch = window.fetch.bind(window);
   window.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
-    // Only instrument same-origin API calls and Render-hosted endpoints
+    // Only instrument same-origin API calls and Firebase Hosting/Cloud Run-hosted endpoints
     const shouldInstrument = url.startsWith('/') || url.includes(window.location.hostname) || url.includes('/api');
     if (!shouldInstrument) return _origFetch(input, init);
 
@@ -1260,7 +1260,8 @@ function openGuestOneoffPrompt(sessionId) {
       localStorage.removeItem("dt-guest-oneoff-cs");
       state.guestOneoffSessionId = null;
 
-      const story = typeof data?.story === "string" && data.story.trim()
+      state.currentStoryUsedSeed = data?.usedSeed || null;
+    const story = typeof data?.story === "string" && data.story.trim()
         ? applyDialectToText(data.story, getCurrentLanguage())
         : "No story was returned. Please try again.";
       const title = applyDialectToText(data?.title || t("story_for", { name }), getCurrentLanguage());
@@ -2994,6 +2995,7 @@ async function handleGenerate(input) {
     // After successful story, refresh teddy state (with sparkle)
     refreshTeddyState(true);
 
+    state.currentStoryUsedSeed = data?.usedSeed || null;
     const story = typeof data?.story === "string" && data.story.trim()
       ? applyDialectToText(data.story, getCurrentLanguage())
       : "No story was returned. Please try again.";
@@ -3014,6 +3016,7 @@ async function handleGenerate(input) {
         mode: storyMode,
         ageBand: storyAgeBand,
         interests: Array.isArray(storyChildObj.interests) ? storyChildObj.interests : [],
+        usedSeed: data?.usedSeed || null,
       });
       if (storyMode === "hero") advanceHeroSeries(storyChildName, title, story);
     }

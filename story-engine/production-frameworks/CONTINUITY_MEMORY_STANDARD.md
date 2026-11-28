@@ -1,6 +1,6 @@
 # CONTINUITY MEMORY STANDARD
 ## Bedtalez Story & Character Consistency System
-### Authored by Claude Opus | Locked for Sonnet Runtime
+### Authored by Gemini Opus | Locked for Sonnet Runtime
 
 ---
 

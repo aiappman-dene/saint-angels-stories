@@ -66,17 +66,17 @@
       <p>Child profile data is used <em>only</em> to personalise stories. It is never aggregated, analysed for behavioural patterns, shared with third parties, or used for any purpose outside of story generation.</p>
 
       <h3>6. AI Processing</h3>
-      <p>Stories are generated through our secure backend, which communicates with Anthropic (makers of Claude AI). Your app never connects directly to Anthropic &mdash; all AI requests pass through our server, which means your API credentials and story data are never exposed to the client side.</p>
-      <p>Story generation requests sent to Anthropic include your child's first name, age, interests, and any story context you provide. <strong>Anthropic does not use this data to train their models</strong>, as confirmed in their enterprise data processing terms. Story content is processed transiently and is not retained by Anthropic after generation is complete.</p>
+      <p>Stories are generated through our secure backend, which communicates with Google Gemini (makers of Gemini AI). Your app never connects directly to Google Gemini &mdash; all AI requests pass through our server, which means your API credentials and story data are never exposed to the client side.</p>
+      <p>Story generation requests sent to Google Gemini include your child's first name, age, interests, and any story context you provide. <strong>Google Gemini does not use this data to train their models</strong>, as confirmed in their enterprise data processing terms. Story content is processed transiently and is not retained by Google Gemini after generation is complete.</p>
 
       <h3>7. Third-Party Services</h3>
       <p><strong>Firebase (Google):</strong> We use Firebase Authentication for account management and Firestore for secure data storage. Your data is encrypted at rest and in transit. Firebase operates under Google's Cloud Data Processing Terms.</p>
       <p><strong>Stripe:</strong> Subscription and one-off payments are processed by Stripe. Stripe stores your payment method and billing history under their security standards (PCI-DSS Level 1). We receive only a customer reference ID &mdash; not your full card details.</p>
-      <p><strong>Anthropic:</strong> Story generation as described above.</p>
+      <p><strong>Google Gemini:</strong> Story generation as described above.</p>
       <p><strong>We use no advertising networks, no social media SDKs, no analytics platforms, and no third-party tracking tools.</strong></p>
 
       <h3>8. Data Storage &amp; Security</h3>
-      <p>All user data is stored in Firebase Cloud Firestore with encryption at rest and enforced HTTPS in transit. Our servers operate on Render with HTTPS-only connections. The Android application enforces HTTPS-only network communication and prohibits unencrypted cleartext traffic.</p>
+      <p>All user data is stored in Firebase Cloud Firestore with encryption at rest and enforced HTTPS in transit. Our servers operate on Firebase Hosting/Cloud Run with HTTPS-only connections. The Android application enforces HTTPS-only network communication and prohibits unencrypted cleartext traffic.</p>
       <p>Your account is isolated from all other users &mdash; there is no mechanism by which any other user, including us, can access your stories or child profiles.</p>
       <p>We operate a zero-trust server model: all subscription validation, credit management, and entitlement decisions are made server-side. The client application has no ability to bypass access controls or modify your account status.</p>
 
@@ -111,7 +111,7 @@
       <p>We do not retain backups of deleted accounts. Deletion cannot be reversed.</p>
 
       <h3>12. International Data Transfers</h3>
-      <p>Firebase and Anthropic are US-based services. Data processed by these services may be transferred to and stored in the United States. Firebase operates under Google's Standard Contractual Clauses for EU/UK data transfers. Anthropic maintains data processing agreements for business customers.</p>
+      <p>Firebase and Google Gemini are US-based services. Data processed by these services may be transferred to and stored in the United States. Firebase operates under Google's Standard Contractual Clauses for EU/UK data transfers. Google Gemini maintains data processing agreements for business customers.</p>
 
       <h3>13. Changes to This Policy</h3>
       <p>We will notify you of any material changes to this policy through the app before they take effect. The &ldquo;Last updated&rdquo; date at the top of this page reflects the most recent revision. Continued use of Bedtalez after notification constitutes acceptance of the updated policy.</p>

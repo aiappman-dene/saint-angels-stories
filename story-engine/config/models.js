@@ -3,15 +3,15 @@
  * Defines LLM model choices and capabilities
  * 
  * ARCHITECTURE RULE:
- * - Opus: Framework creation, narrative design, orchestration planning
- * - Sonnet: Runtime story generation, refinement execution
+ * - Gemini: Framework creation, narrative design, orchestration planning
+ * - Gemini: Runtime story generation, refinement execution
  * - All model calls are injected through this config
  */
 
 export const MODELS = {
   // Framework Design & Orchestration (expensive, high-quality)
-  OPUS: {
-    id: "claude-opus-4-1",
+  GEMINI: {
+    id: "gemini-2.5-flash",
     type: "framework",
     capabilities: [
       "narrative-framework-design",
@@ -25,8 +25,8 @@ export const MODELS = {
   },
 
   // Runtime Production (efficient, consistent)
-  SONNET: {
-    id: "claude-sonnet-4-20250514",
+  GEMINI_RUNTIME: {
+    id: "gemini-2.5-flash",
     type: "runtime",
     capabilities: [
       "story-generation",
@@ -44,27 +44,27 @@ export const MODELS = {
  * Model selection strategy
  */
 export const MODEL_STRATEGY = {
-  // Use Opus only during setup/framework-building phases
-  frameworkDesign: MODELS.OPUS,
-  narrativeArchitecture: MODELS.OPUS,
-  orchestrationPlanning: MODELS.OPUS,
+  // Use Gemini for framework-building phases
+  frameworkDesign: MODELS.GEMINI,
+  narrativeArchitecture: MODELS.GEMINI,
+  orchestrationPlanning: MODELS.GEMINI,
 
-  // Use Sonnet for all runtime operations
-  storyGeneration: MODELS.SONNET,
-  sceneRefinement: MODELS.SONNET,
-  proofReading: MODELS.SONNET
+  // Use Gemini for all runtime operations
+  storyGeneration: MODELS.GEMINI_RUNTIME,
+  sceneRefinement: MODELS.GEMINI_RUNTIME,
+  proofReading: MODELS.GEMINI_RUNTIME
 };
 
 /**
  * Model context windows and token limits
  */
 export const TOKEN_LIMITS = {
-  [MODELS.OPUS.id]: {
+  [MODELS.GEMINI.id]: {
     contextWindow: 200000,
     maxOutput: 4096,
     safetyMargin: 0.85
   },
-  [MODELS.SONNET.id]: {
+  [MODELS.GEMINI_RUNTIME.id]: {
     contextWindow: 200000,
     maxOutput: 4096,
     safetyMargin: 0.85

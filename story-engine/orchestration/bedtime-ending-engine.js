@@ -6,12 +6,12 @@
  * emotional tension and guide the child toward sleep.
  *
  * Provides both a template literal (for debugging/examples) and a
- * prompt instruction block (for Claude to follow during generation).
+ * prompt instruction block (for Gemini to follow during generation).
  */
 
 /**
  * Returns a template ending string.
- * Used as an example, not injected literally (Claude writes its own ending).
+ * Used as an example, not injected literally (Gemini writes its own ending).
  * @param {object} opts
  * @param {string} [opts.comfortItem] - Child's primary comfort item
  * @param {string} [opts.childName]   - Story hero's name
@@ -30,7 +30,7 @@ Tomorrow night's adventure waited patiently beyond the moonlight.
 
 /**
  * Returns a prompt instruction block for ending orchestration.
- * Teaches Claude exactly how to construct the final scene.
+ * Teaches Gemini exactly how to construct the final scene.
  * @param {object} opts
  * @param {string} [opts.comfortItem] - Personalised comfort item if available
  */

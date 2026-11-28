@@ -26,7 +26,7 @@ export function getSensoryCue(emotion) {
 
 /**
  * Returns a prompt instruction block for sensory timing.
- * Teaches Claude to place sensory cues at emotional moments, not everywhere.
+ * Teaches Gemini to place sensory cues at emotional moments, not everywhere.
  */
 export function buildSensoryTimingPromptBlock() {
   const cueTable = Object.entries(SENSORY_CUES)

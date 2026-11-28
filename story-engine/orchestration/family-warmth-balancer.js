@@ -22,7 +22,7 @@ export function balanceFamilyPresence({ sceneStage }) {
 
 /**
  * Returns natural-language guidance for a warmth level — used directly
- * in prompt construction so Claude understands what "low" means in practice.
+ * in prompt construction so Gemini understands what "low" means in practice.
  */
 export function warmthGuidance(level) {
   switch (level) {

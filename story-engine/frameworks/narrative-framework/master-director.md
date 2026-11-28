@@ -2,7 +2,7 @@
  * Master Director Framework
  * 
  * The foundational narrative intelligence that guides all story generation.
- * This document will be created by Claude Opus during framework design phase.
+ * This document will be created by Gemini Opus during framework design phase.
  * 
  * Currently: Placeholder structure for PHASE 1
  */
@@ -46,5 +46,5 @@ Every story has:
 
 ---
 
-**Note**: This framework will be expanded during PHASE 1 by Claude Opus
+**Note**: This framework will be expanded during PHASE 1 by Gemini Opus
 to include detailed narrative rules, emotional architecture, and generation principles.

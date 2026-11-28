@@ -18,7 +18,7 @@ replay_pid*.log
 Thumbs.db
 
 # IDE / tooling
-.claude/
+.gemini/
 
 # Duplicate/malformed filenames
 *.png.png
@@ -40,7 +40,5 @@ GoogleService-Info.plist
 # ── Build outputs ──────────────────────────────────────────────────────────
 dist/
 build/
-firebase-service-account.json
 
 # Firebase service-account variants — never commit
-firebase-service-account-*.json

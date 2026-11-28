@@ -6,13 +6,13 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "test": "node story-engine/tests/scene-payload-builder.test.js"
+    "test": "node story-engine/tests/scene-payload-builder.test.js && node story-engine/tests/gemini-service.test.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.24.3",
     "@capacitor-firebase/crashlytics": "^8.2.0",
     "@capacitor/android": "^8.3.4",
     "@capacitor/core": "^8.3.4",
+    "@google/genai": "^3.6.1",
     "compression": "^1.7.4",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

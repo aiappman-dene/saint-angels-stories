@@ -1372,7 +1372,7 @@ function selectStoryPersonality({ name, age, interests, mode, customIdea, dayMoo
   return STORY_PERSONALITIES[score % STORY_PERSONALITIES.length];
 }
 
-// Maps language codes to full Claude-readable language names.
+// Maps language codes to full Gemini-readable language names.
 const LANGUAGE_NAMES = {
   "en-GB": "British English",
   "en-US": "American English",

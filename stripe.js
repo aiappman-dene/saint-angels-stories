@@ -3,8 +3,8 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getApps } from "firebase-admin/app";
 
 function getStripe() {
-  if (!process.env.STRIPE_SECRET) return null;
-  return new Stripe(process.env.STRIPE_SECRET);
+  if (!(process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET)) return null;
+  return new Stripe(process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET);
 }
 
 const PRICE_IDS = {
@@ -43,7 +43,7 @@ export async function createCheckoutSession(req, res) {
   }
 
   try {
-    const base = process.env.BASE_URL || "https://bedtalez.onrender.com";
+    const base = process.env.BASE_URL || "https://bedtalez.web.app";
     const metadata = { type };
     if (uid) metadata.uid = uid;
 

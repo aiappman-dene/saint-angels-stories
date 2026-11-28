@@ -1,6 +1,6 @@
 # SENSORY ORCHESTRATION STANDARD
 ## Bedtalez Atmosphere & Immersion System
-### Authored by Claude Opus | Locked for Sonnet Runtime
+### Authored by Gemini Opus | Locked for Sonnet Runtime
 
 ---
 

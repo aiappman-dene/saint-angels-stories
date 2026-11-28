@@ -40,7 +40,7 @@
 
 /* ─── Atmospheric layers — disabled ──────────────────────────────────────── */
 
-/* The Tonight's Story card no longer renders its moonlight halo or drifting
+/* The Tonight's Story card no longer deployments its moonlight halo or drifting
    stars. Card depth comes from the gradient surface + shadow + typography.
    Markup stays in index.html for easy revert. */
 

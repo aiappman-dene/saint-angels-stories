@@ -1,6 +1,6 @@
 # DISNEY QUALITY STANDARD
 ## Bedtalez Prose and Emotional Craft
-### Authored by Claude Opus | Locked for Sonnet Runtime
+### Authored by Gemini Opus | Locked for Sonnet Runtime
 
 ---
 

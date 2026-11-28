@@ -59,7 +59,7 @@
     0 30px 80px -28px rgba(0, 0, 0, 0.55),
     0 6px 16px -8px rgba(60, 30, 120, 0.30);
 
-  /* Allow modern browsers to render text more elegantly. */
+  /* Allow modern browsers to deployment text more elegantly. */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;

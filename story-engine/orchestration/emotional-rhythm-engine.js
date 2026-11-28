@@ -33,7 +33,7 @@ export function buildEmotionalRhythm(stage) {
 
 /**
  * Converts stage rhythm scores into a natural-language prompt directive.
- * Used by the prompt builder to communicate target energy to Claude.
+ * Used by the prompt builder to communicate target energy to Gemini.
  */
 export function rhythmToPromptDirective(stage) {
   const r = buildEmotionalRhythm(stage);

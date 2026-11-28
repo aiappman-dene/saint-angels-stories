@@ -34,7 +34,7 @@ export function applyRhythm(text = "") {
 }
 
 /**
- * Returns a prompt instruction block that teaches Claude to write
+ * Returns a prompt instruction block that teaches Gemini to write
  * rhythmically — without the post-processor needing to rewrite after.
  */
 export function buildRhythmPromptBlock() {

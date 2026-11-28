@@ -16,7 +16,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for f in RELEASE.md render.yaml deploy.env.example local.env.example; do
+          for f in RELEASE.md DEPLOY.md firebase.json Dockerfile deploy.env.example local.env.example; do
             if [ ! -f "$f" ]; then
               echo "MISSING: $f"
               missing=1
