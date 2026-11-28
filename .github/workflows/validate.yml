@@ -72,23 +72,16 @@ jobs:
           set -euo pipefail
           fail=0
 
-          # Scan for patterns that look like real secret values in source files.
-          # Excludes: .env.example files (templates), node_modules, this workflow file itself.
-          EXCLUDE='--exclude-dir=node_modules --exclude=*.example --exclude=validate.yml'
-
-          patterns=(
-            "sk-ant-api"
-            "sk_live_"
-            "whsec_"
-            "AIzaSy"
-          )
-
-          for pat in "${patterns[@]}"; do
-            if grep -r $EXCLUDE --include="*.js" --include="*.ts" --include="*.json" -l "$pat" . 2>/dev/null | grep -q .; then
-              echo "HARDCODED_SECRET_PATTERN: $pat found in source files" >&2
-              fail=1
-            fi
-          done
+          # Scan tracked source files for values shaped like real secrets.
+          # Firebase web API keys begin with AIzaSy but are public client config,
+          # and placeholder values in deployment docs must not fail this check.
+          SOURCE_FILES=( '*.js' '*.ts' '*.json' )
+          SECRET_REGEX='sk-ant-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
+          if git grep -n -I -E "$SECRET_REGEX" -- "${SOURCE_FILES[@]}" \
+            ':!public/firebase-init.js' ':!.github/workflows/validate.yml'; then
+            echo "HARDCODED_SECRET_PATTERN: secret-shaped value found in tracked source" >&2
+            fail=1
+          fi
 
           if [ "$fail" -ne 0 ]; then
             echo "Hardcoded secret patterns detected in source." >&2
