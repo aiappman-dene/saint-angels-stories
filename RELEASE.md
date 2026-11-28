@@ -1,6 +1,6 @@
-# RELEASE — Bedtalez Cutover & Launch Runbook
+# RELEASE — Saint Angels Stories Cutover & Launch Runbook
 
-Scope: concise, sequential operational checklist to launch Bedtalez without code changes. Follow steps in order.
+Scope: concise, sequential operational checklist to launch Saint Angels Stories without code changes. Follow steps in order.
 
 1) Preflight — required before any build
 - Confirm `.env` local secrets are NOT committed and `deploy.env.example` is copied to your host secrets store.

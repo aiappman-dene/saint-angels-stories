@@ -1,5 +1,5 @@
 /**
- * story-cache.js — Offline story cache for Bedtalez
+ * story-cache.js — Offline story cache for Saint Angels Stories
  *
  * Pre-generates AI stories when online and stores them in IndexedDB so
  * Medium / Long / Hero modes work on airplane mode.

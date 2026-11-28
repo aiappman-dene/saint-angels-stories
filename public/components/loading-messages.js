@@ -1,5 +1,5 @@
 /**
- * Bedtalez bedtime loading messages.
+ * Saint Angels Stories bedtime loading messages.
  *
  * Tone: cozy · sleepy · comforting · magical · premium · emotionally safe.
  *

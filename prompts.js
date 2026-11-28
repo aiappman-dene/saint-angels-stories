@@ -1,5 +1,5 @@
 // =============================================================================
-// Bedtalez — Story Prompt Engine v2
+// Saint Angels Stories — Story Prompt Engine v2
 // Pipeline: Blueprint (Opus) → Prose (Sonnet) → Edit → Validate → Output
 // =============================================================================
 // =============================================================================
@@ -634,8 +634,8 @@ Your rules:
 - Preserve dialect, tone, sentence length, and pacing throughout.
 - Return ONLY the corrected story — no preamble, no labels, no explanation.`;
 
-const BEDTALEZ_STYLE = `
-Bedtalez Signature Style:
+const SAINT_ANGELS_STORIES_STYLE = `
+Saint Angels Stories Signature Style:
 
 - Gentle magical realism (soft magic, not overwhelming)
 - Emotional warmth over action
@@ -863,9 +863,9 @@ function getModeIdentityPrompt(mode) {
   return ADVENTURE_MODE_PROMPT;
 }
 
-// The Bedtalez brand voice — applied to every story regardless of mode.
+// The Saint Angels Stories brand voice — applied to every story regardless of mode.
 // Ensures a consistent authored feel across all 4 experiences.
-const BEDTALEZ_SIGNATURE = `
+const SAINT_ANGELS_STORIES_SIGNATURE = `
 SIGNATURE STYLE:
 Write in a warm, emotionally rich, cinematic storytelling style suitable for a high-quality children's bedtime book.
 
@@ -1178,8 +1178,8 @@ Let this quality shape how they approach the challenge and how they feel at the 
   return `
 You are a world-class children's bedtime storyteller.
 
-${BEDTALEZ_STYLE}
-${BEDTALEZ_SIGNATURE}
+${SAINT_ANGELS_STORIES_STYLE}
+${SAINT_ANGELS_STORIES_SIGNATURE}
 ${getModeIdentityPrompt(effectiveMode)}
 ${modeBeats ? `\n${modeBeats}\n` : ""}${CINEMATIC_STORY_INSTRUCTIONS}
 ${personalityBlock}

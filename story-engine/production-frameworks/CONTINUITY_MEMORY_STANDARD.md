@@ -1,5 +1,5 @@
 # CONTINUITY MEMORY STANDARD
-## Bedtalez Story & Character Consistency System
+## Saint Angels Stories Story & Character Consistency System
 ### Authored by Gemini Opus | Locked for Sonnet Runtime
 
 ---

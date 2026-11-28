@@ -1,5 +1,5 @@
 /**
- * Bedtalez magical loading experience.
+ * Saint Angels Stories magical loading experience.
  *
  * The emotional beginning of bedtime — not a spinner.
  *

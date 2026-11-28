@@ -1,7 +1,7 @@
-# Bedtalez Environment & Deployment Audit
+# Saint Angels Stories Environment & Deployment Audit
 
 ## Purpose
-This document summarizes required environment variables, production readiness checks, and secret-handling guidance for Bedtalez.
+This document summarizes required environment variables, production readiness checks, and secret-handling guidance for Saint Angels Stories.
 
 ## Environment Templates
 - `local.env.example` — local development defaults and safe test values.

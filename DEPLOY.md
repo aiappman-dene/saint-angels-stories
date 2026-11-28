@@ -1,4 +1,4 @@
-# Bedtalez deployment: Firebase Hosting + Cloud Run
+# Saint Angels Stories deployment: Firebase Hosting + Cloud Run
 
 This repository is configured for a static Firebase Hosting frontend and an Express API on Cloud Run. The Cloud Run service uses Application Default Credentials from its attached runtime service account; do not create, commit, mount, or configure a service-account JSON key.
 

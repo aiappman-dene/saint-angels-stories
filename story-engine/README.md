@@ -1,4 +1,4 @@
-# Bedtalez Story Engine
+# Saint Angels Stories Story Engine
 
 **PHASE 1: Building the Architecture (Current)**
 

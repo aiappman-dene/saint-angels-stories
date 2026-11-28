@@ -1,5 +1,5 @@
 ﻿/* =============================================================================
-   Bedtalez animations
+   Saint Angels Stories animations
    ============================================================================= */
 
 @keyframes welcomeFadeIn {
@@ -48,7 +48,7 @@
   100% { opacity: 0; transform: scale(0.7) rotate(0deg); }
 }
 /* =============================================================================
-   Bedtalez â€” Premium Design System (App-like layout)
+   Saint Angels Stories â€” Premium Design System (App-like layout)
    ============================================================================= */
 
 *,

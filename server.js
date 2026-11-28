@@ -27,7 +27,7 @@ function isSupportedStoryLocale(lang) {
   return supported.includes(lang);
 }
 // =============================================================================
-// Bedtalez — Server
+// Saint Angels Stories — Server
 // AI-powered bedtime story generator for children aged 2–12
 // =============================================================================
 
@@ -2159,7 +2159,7 @@ if (LOCKED_SYSTEM_PROMPT) {
 }
 
 // ============================================
-// LOCKED PORT — Bedtalez Production Standard
+// LOCKED PORT — Saint Angels Stories Production Standard
 // Never increments, never falls back.
 // ============================================
 
@@ -2168,7 +2168,7 @@ const PORT = process.env.PORT || 3001;
 const server = app.listen(PORT, () => {
   console.log(`
 ========================================
-Bedtalez Server Running
+Saint Angels Stories Server Running
 ========================================
 
 PORT: ${PORT}

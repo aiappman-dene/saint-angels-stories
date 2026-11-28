@@ -1,7 +1,7 @@
 /**
  * Runtime Performance Validator
  *
- * Validates generation latency and token efficiency against Bedtalez's
+ * Validates generation latency and token efficiency against Saint Angels Stories's
  * premium-feeling speed targets. This is a monitoring and alerting tool —
  * it never fails a story, only flags performance concerns.
  *

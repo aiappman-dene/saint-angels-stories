@@ -1,6 +1,6 @@
 {
   "appId": "com.bedtalez.app",
-  "appName": "Bedtalez",
+  "appName": "Saint Angels Stories",
   "webDir": "public",
   "server": {
     "url": "https://bedtalez.web.app",
@@ -12,7 +12,7 @@
     "webContentsDebuggingEnabled": false
   },
   "ios": {
-    "scheme": "Bedtalez",
+    "scheme": "Saint Angels Stories",
     "contentInset": "always",
     "allowsLinkPreview": false,
     "handleApplicationNotifications": false,

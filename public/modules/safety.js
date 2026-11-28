@@ -1,5 +1,5 @@
 // =============================================================================
-// Bedtalez — Client-Side Input Safety
+// Saint Angels Stories — Client-Side Input Safety
 // Shared module imported by app.js and children.js.
 // Mirrors the server-side list in server.js — keep both in sync.
 // =============================================================================

@@ -1,5 +1,5 @@
 /**
- * Bedtalez story generation through Google's unified GenAI SDK.
+ * Saint Angels Stories story generation through Google's unified GenAI SDK.
  * Returns a validated structured story contract and a safe local fallback.
  */
 import { GoogleGenAI } from "@google/genai";

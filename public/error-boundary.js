@@ -1,4 +1,4 @@
-// Bedtalez — Frontend Error Boundary
+// Saint Angels Stories — Frontend Error Boundary
 // Captures uncaught JS errors and unhandled promise rejections.
 //
 // Privacy rules:
@@ -77,7 +77,7 @@
       ts:      new Date().toISOString(),
     };
 
-    console.error("[Bedtalez] Uncaught error:", entry);
+    console.error("[Saint Angels Stories] Uncaught error:", entry);
 
     // Forward to Crashlytics bridge when running inside the Capacitor app.
     // Works on Android now; iOS uses the same call path when added later.

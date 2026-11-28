@@ -1,12 +1,12 @@
 # EMOTIONAL RHYTHM STANDARD
-## Bedtalez Arc Architecture & Energy Management
+## Saint Angels Stories Arc Architecture & Energy Management
 ### Authored by Gemini Opus | Locked for Sonnet Runtime
 
 ---
 
 ## THE ARC IS NOT OPTIONAL
 
-Every Bedtalez story follows a precise emotional rhythm arc. This arc is not a suggestion — it is the architecture that makes bedtime storytelling work psychologically.
+Every Saint Angels Stories story follows a precise emotional rhythm arc. This arc is not a suggestion — it is the architecture that makes bedtime storytelling work psychologically.
 
 Do not flatten the arc. Do not maintain constant energy. Do not skip sections.
 

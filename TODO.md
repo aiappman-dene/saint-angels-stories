@@ -1,4 +1,4 @@
-# Bedtalez TODO
+# Saint Angels Stories TODO
 
 ## Phase 1 — Critical Production Blockers (user action required)
 - [ ] Generate Android release keystore and back it up securely

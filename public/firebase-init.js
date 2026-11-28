@@ -1,4 +1,4 @@
-// Bedtalez — Firebase Initialization
+// Saint Angels Stories — Firebase Initialization
 // Single module that owns Firebase app/auth/db instances.
 // Import { auth, db } from here — never call initializeApp() again elsewhere.
 

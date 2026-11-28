@@ -1,4 +1,4 @@
-// Simple i18n implementation for Bedtalez UI
+// Simple i18n implementation for Saint Angels Stories UI
 // Usage: i18n.t('key')
 
 const translations = {
