@@ -11,6 +11,11 @@
     </div>
   `;
   document.body.appendChild(banner);
+  banner.querySelector('a[href="/trust.html"]').addEventListener('click', async function(event) {
+    event.preventDefault();
+    const allowed = window.requireParentalGate?.('an adult to view the trust and legal information');
+    if (allowed) window.open('/trust.html', '_blank', 'noopener,noreferrer');
+  });
   banner.querySelector('.consent-btn').onclick = function() {
     localStorage.setItem('dt-consent', '1');
     banner.remove();

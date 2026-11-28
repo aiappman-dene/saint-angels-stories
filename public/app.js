@@ -664,7 +664,7 @@ window.addEventListener("unhandledrejection", () => {
 // Native Android builds inject the Cloud Run URL through runtime-config.js.
 // Empty is retained for local same-origin development only.
 const API_BASE = String(window.API_BASE_URL || "").replace(/\/$/, "");
-const IS_NATIVE_ANDROID = window.Capacitor?.getPlatform?.() === "android";
+const IS_NATIVE_ANDROID = window.SaintAngelsNative?.isAndroid?.() === true;
 
 // =============================================================================
 // App State — all mutable session state lives in the shared state object.
@@ -1080,6 +1080,7 @@ async function handleSubscribe(type = "subscription") {
   if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
 
   try {
+    if (window.requireParentalGate && !window.requireParentalGate("make a purchase")) return;
     const token = state.currentUser ? await state.currentUser.getIdToken() : null;
 
     if (IS_NATIVE_ANDROID) {
@@ -1464,6 +1465,7 @@ function enterReadingMode() {
 
   readingMode.classList.remove("hidden");
   document.body.style.overflow = "hidden"; // Prevent background scroll
+  window.SaintAngelsNative?.keepAwake?.();
   trackEvent("story_read", { childName: child?.name, mode: state.currentStoryMode });
 
   // Restore saved scroll position
@@ -1487,6 +1489,7 @@ function exitReadingMode() {
   localStorage.setItem("readingScroll", readingMode.scrollTop || 0);
   readingMode.classList.add("hidden");
   document.body.style.overflow = ""; // Restore scroll
+  window.SaintAngelsNative?.allowSleep?.();
 }
 
 function setupReadingModeEvents() {
@@ -1924,6 +1927,9 @@ window.wizardFinish = wizardFinish;
 const ALL_PAGES = ["authScreen", "pageLanguage", "pageIntro", "pageWizard", "pageHome", "pageChildren", "pageCreate", "pageToday", "pageLibrary", "pageSettings", "pagePrivacy", "pageTerms", "storyCard"];
 
 function navigateTo(page) {
+  if (["privacy", "terms", "trust"].includes(page) && window.requireParentalGate && !window.requireParentalGate("open legal information")) {
+    return;
+  }
   // Trust & Safety page navigation
   if (page === 'trust') {
     window.location.href = '/trust.html';
@@ -3398,6 +3404,11 @@ window.beginFromIntro = beginFromIntro;
 onAuthStateChanged(auth, async (user) => {
   if (user) {
     state.currentUser = user;
+    const offlineLibrary = await window.OfflineLibrary?.hydrate?.(user.uid);
+    if (Array.isArray(offlineLibrary) && offlineLibrary.length) {
+      state.cachedLibrary = offlineLibrary;
+      renderLibrary();
+    }
     // Auth success must never wait on Firestore or onboarding data.
     // Show the app immediately, then refine the destination when profile data arrives.
     navigateTo("home");
@@ -3425,6 +3436,7 @@ onAuthStateChanged(auth, async (user) => {
       }
       // Load children in background using the existing snapshot
       await loadChildren(userSnap);
+      await window.OfflineLibrary?.sync?.(user.uid, state.cachedLibrary);
     } catch (err) {
       console.error("[Auth] Post-login setup failed:", err);
       showToast("You're logged in. Some account data could not load yet, so refresh if anything looks missing.", "info");
@@ -3494,6 +3506,17 @@ onAuthStateChanged(auth, async (user) => {
 
 // Reading mode events
 setupReadingModeEvents();
+
+// Native Android back button: close the deepest open surface first, then move
+// back through app pages, and only exit when already at the home screen.
+window.SaintAngelsNative?.setBackHandler?.(() => {
+  if (isReadingModeOpen()) return exitReadingMode();
+  if (state.currentPage === "story") return closeStoryCard();
+  if (state.currentPage && state.currentPage !== "home" && state.currentPage !== "auth") {
+    return navigateTo(state.previousPage || "home");
+  }
+  window.Capacitor?.Plugins?.App?.exitApp?.();
+});
 
 // Library child filter — when user changes selected child from library page
 const childSelectEl = $("childSelect");

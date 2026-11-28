@@ -217,6 +217,7 @@ export function deleteAccount() {
     showToast(t("alert_delete_logged_in"), "error");
     return;
   }
+  if (window.requireParentalGate && !window.requireParentalGate("open account deletion")) return;
   const input = document.getElementById("deletePasswordInput");
   const errEl = document.getElementById("deleteModalError");
   const btn   = document.getElementById("deleteModalConfirmBtn");

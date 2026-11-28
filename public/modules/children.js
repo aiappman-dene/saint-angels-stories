@@ -390,6 +390,7 @@ export async function loadChildren(snap) {
     state.cachedContinuation    = data.continuation && typeof data.continuation === "object"
       ? data.continuation
       : null;
+    await window.OfflineLibrary?.sync?.(state.currentUser.uid, state.cachedLibrary);
 
     await _ensureTrialInitialised?.();
 

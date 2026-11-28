@@ -12,8 +12,10 @@
     "test": "node story-engine/tests/scene-payload-builder.test.js && node story-engine/tests/gemini-service.test.js"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
     "@capacitor-firebase/crashlytics": "^8.2.0",
     "@capacitor/android": "^8.3.4",
+    "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.3.4",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",

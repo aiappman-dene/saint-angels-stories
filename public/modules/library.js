@@ -237,6 +237,7 @@ export async function saveStoryToLibrary({ childName, title, text, mode, ageBand
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { library: arrayUnion(entry) });
+    await window.OfflineLibrary?.sync?.(state.currentUser.uid, state.cachedLibrary);
     return true;
   } catch (error) {
     console.error("Library save failed:", error.code || error.message);
@@ -303,6 +304,7 @@ export async function deleteFromLibrary(id) {
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { library: arrayRemove(entry) });
+    await window.OfflineLibrary?.sync?.(state.currentUser.uid, state.cachedLibrary);
   } catch (error) {
     console.error("Library delete failed:", error);
     state.cachedLibrary = prev;
