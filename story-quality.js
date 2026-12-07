@@ -1,6 +1,19 @@
 export const STORY_LOCALE_EN_GB = "en-GB";
 export const STORY_LOCALE_EN_US = "en-US";
 
+export const BEDTIME_CLICHE_BLACKLIST = Object.freeze([
+  "once upon a time",
+  "whispering woods",
+  "shimmering stardust",
+  "glowing crystals",
+  "magical lantern",
+  "happily ever after",
+  "it was all a dream",
+  "chosen one",
+  "mysterious old prophecy",
+  "sparkling fairy dust",
+]);
+
 const ENGLISH_LOCALES = new Set(["en-gb", "en-us", "british", "american"]);
 
 const DIALECT_PAIRS = [
@@ -120,6 +133,12 @@ export function detectStoryQualityIssues(text, { dialect } = {}) {
 
   if (!story) {
     return ["Story is empty."];
+  }
+
+  const lowerStory = story.toLowerCase();
+  const clichés = BEDTIME_CLICHE_BLACKLIST.filter((phrase) => lowerStory.includes(phrase));
+  if (clichés.length) {
+    issues.push(`Overused bedtime cliché detected: ${clichés.join(", ")}.`);
   }
 
   if (/\{[a-z][a-z0-9_]*\}/i.test(story)) {

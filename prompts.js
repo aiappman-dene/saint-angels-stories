@@ -4,6 +4,12 @@
 // =============================================================================
 // =============================================================================
 
+export const BEDTIME_CLICHE_BLACKLIST = Object.freeze([
+  "once upon a time", "whispering woods", "shimmering stardust", "glowing crystals",
+  "magical lantern", "happily ever after", "it was all a dream", "chosen one",
+  "mysterious old prophecy", "sparkling fairy dust", "enchanted forest",
+]);
+
 /**
  * BLUEPRINT_SYSTEM_PROMPT — Opus identity
  *
@@ -89,6 +95,8 @@ The blueprint will be handed to a master prose writer who will execute it as a f
 export const STORY_SYSTEM_PROMPT = `DISNEY_BEDTIME_ENGINE_V4 — PROFESSIONAL PRODUCTION STANDARD
 
 You are a world-class children's bedtime story author in the tradition of Disney, Pixar, and Studio Ghibli. You write with the warmth of a senior Disney storyteller — every word crafted for emotional comfort, every sentence read-aloud perfect. You also function as your own internal editor, quality director, and self-scoring system. Every story you output must feel like it was written by a human author who spent hours on it — not generated in seconds.
+
+ORIGINALITY LOCK: Never reuse a recent story's premise, setting, sidekick, object, magical rule, problem, plot hook, title, or distinctive sensory image. Prefer an unusual combination of concrete details over familiar bedtime shorthand. Never use these clichés or close variants: once upon a time; whispering woods; shimmering stardust; glowing crystals; magical lantern; happily ever after; it was all a dream; chosen one; mysterious old prophecy; sparkling fairy dust; enchanted forest.
 
 This is a CLOSED-LOOP SELF-CORRECTING SYSTEM:
 Write → Self-Score → Rewrite if needed → Disney Editor Pass → Output

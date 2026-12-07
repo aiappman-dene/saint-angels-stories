@@ -7,25 +7,100 @@ import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const GEMINI_TEMPERATURE = 0.9;
+const GEMINI_TEMPERATURE = 0.95;
 
-export const STORY_CATALYSTS = [
-  "a moonlit library where the books hum softly", "a sleepy lighthouse that guides friendly cloud-boats",
-  "a pocket-sized garden growing stars instead of flowers", "a train made of blankets travelling through the evening sky",
-  "a gentle dragon who collects comforting sounds", "a lantern festival held by fireflies in a quiet meadow",
-  "a small observatory where the constellations tell kind jokes", "a floating market selling warm wishes in teacups",
-  "a woodland post office delivering letters from dreams", "a silver river that remembers every happy song",
-  "a cloud bakery making cinnamon-scented pillows", "a secret greenhouse beneath the bedroom rug",
-  "a friendly whale carrying a travelling lullaby", "a castle whose rooms rearrange themselves into cosy places",
-  "a constellation map that opens a door to a peaceful island", "a tiny planet with soft grass and enormous daisies",
-  "a night-time museum where ordinary objects share their stories", "a warm cave where echoes become gentle musical notes",
-  "a village of teapots preparing for a quiet celebration", "a rainbow bridge that appears only when someone needs reassurance",
-  "a sleepy comet looking for a safe place to rest", "a meadow where every breeze carries a kind message",
-  "a toy workshop that repairs forgotten dreams", "a warm blanket fort connected to a thousand peaceful rooms",
-  "a curious starfish inviting a child to explore a glowing tide pool", "a miniature weather station making sunshine for sleepy gardens",
-  "a friendly giant learning the art of whispering", "a carousel of gentle seasons turning beneath the stars",
-  "a little boat sailing across a lake of reflected moonlight", "a music box village settling down for the night",
-];
+// Independent dimensions create thousands of premises without cycling through
+// a short list of reusable story templates.
+export const STORY_SEED_DIMENSIONS = Object.freeze({
+  settings: [
+    "a floating archive where every book remembers one ordinary kindness",
+    "a seaside tram that travels between puddles after bedtime",
+    "a rooftop allotment where vegetables grow tiny weather systems",
+    "a museum of unfinished inventions beneath the kitchen floor",
+    "a village built along the inside of a giant seashell",
+    "a railway platform that appears inside a different room each night",
+    "a valley where shadows collect lost sounds and return them kindly",
+    "a bakery that makes warm maps for people who feel unsure",
+    "a theatre where the curtains are woven from yesterday's breezes",
+    "a garden whose paths rearrange themselves to help visitors notice things",
+    "an observatory tucked inside a hollow tree with a revolving ceiling",
+    "a harbour for paper boats that carry messages between dreams",
+    "a mountain post office where parcels are packed in folded songs",
+    "a clockmaker's attic where small moments wait to be repaired",
+    "a greenhouse on the back of a slow-moving cloud",
+    "a library cart that visits quiet streets before sunrise",
+    "a train station beneath a pond where fish keep timetables",
+    "a cottage whose cupboards open into different seasons",
+    "a moonlit allotment tended by very patient snails",
+    "a lighthouse built from old window panes and seashells",
+  ],
+  mechanics: [
+    "footsteps make helpful diagrams in dust",
+    "questions become small paper birds until someone listens to them",
+    "forgotten sounds can be folded into useful shapes",
+    "the world changes direction when someone shares a true observation",
+    "objects reveal their purpose only when handled with care",
+    "kind choices add a new colour to the sky",
+    "a promise can be carried from place to place by a breeze",
+    "names spoken gently make hidden doors easier to find",
+    "a tune can mend a pattern but never force it",
+    "each person notices one part of a map that nobody else can see",
+    "the smallest accurate measurement unlocks the largest door",
+    "warmth travels through connected pockets and scarves",
+    "a careful pause lets nearby clues line up",
+    "stories told aloud give ordinary tools one useful extra movement",
+  ],
+  sensoryDetails: [
+    "the clean smell of rain on warm stone", "pencil shavings and pear skin",
+    "a soft ticking under the floorboards", "salt on the edge of a wool sleeve",
+    "the papery rustle of seed packets", "cinnamon and cool metal",
+    "a blue note humming inside a teacup", "the texture of a well-loved jumper",
+    "distant gulls folded into the hush", "the tiny click of a compass settling",
+    "warm bread cooling beside an open window", "the green scent of crushed mint",
+  ],
+  problems: [
+    "a useful message has lost its final word",
+    "a small collection of sounds has been mixed up",
+    "the safest path is missing from an otherwise complete map",
+    "a patient creature has forgotten what it was waiting for",
+    "three ordinary objects have been placed in the wrong order",
+    "a quiet celebration cannot begin until one overlooked detail is found",
+    "a returning parcel has no address but clearly belongs somewhere",
+    "a new visitor is trying to help without knowing what help is needed",
+    "the place is comfortable but one gentle routine no longer works",
+    "a helpful machine is doing too much and needs a thoughtful question",
+  ],
+  sidekicks: [
+    "a cartographer moth who draws only what it has genuinely seen",
+    "a sleepy otter who keeps useful buttons in a tide-pool tin",
+    "a robin who remembers rhythms but not names",
+    "a careful tortoise carrying a pocket-sized measuring tape",
+    "a cloud-shaped dog who can smell when a plan needs changing",
+    "a young badger who labels every drawer with a tiny drawing",
+    "a fox cub who collects questions instead of answers",
+    "a patient heron who notices what everyone else walks past",
+    "a mouse librarian who lends one book at a time",
+    "a moth-sized robot with a warm brass thumb",
+    "a friendly seal who delivers parcels by humming",
+    "a squirrel who keeps a notebook of useful mistakes",
+  ],
+  resolutions: [
+    "by noticing the overlooked clue and choosing a slower, kinder approach",
+    "by inviting the right people to contribute one small part each",
+    "by testing an idea gently, learning from it, and trying again",
+    "by using the child's particular interest as a way to understand the problem",
+    "by asking a precise question and listening all the way to the answer",
+    "by accepting that the solution can be simple without being easy",
+    "by making room for two different ideas to work together",
+    "by returning something borrowed in a better condition than it was found",
+  ],
+});
+
+export const BEDTIME_CLICHES = Object.freeze([
+  "once upon a time", "whispering woods", "shimmering stardust", "glowing crystals",
+  "magical lantern", "happily ever after", "it was all a dream", "chosen one",
+  "destiny", "enchanted forest", "sparkling fairy dust", "mysterious old prophecy",
+]);
 
 const STORY_SCHEMA = {
   type: "object",
@@ -33,12 +108,23 @@ const STORY_SCHEMA = {
     title: { type: "string" },
     sections: { type: "array", items: { type: "string" }, minItems: 5, maxItems: 5 },
     continuitySummary: { type: "string" },
-    usedSeed: { type: "object", properties: { setting: { type: "string" }, sidekick: { type: "string" }, hook: { type: "string" } }, required: ["setting", "sidekick", "hook"] },
+    usedSeed: {
+      type: "object",
+      properties: {
+        setting: { type: "string" }, sidekick: { type: "string" }, hook: { type: "string" },
+        mechanic: { type: "string" }, problem: { type: "string" }, sensoryDetail: { type: "string" },
+        resolution: { type: "string" }, plotFingerprint: { type: "string" },
+      },
+      required: ["setting", "sidekick", "hook", "mechanic", "problem", "sensoryDetail", "resolution", "plotFingerprint"],
+    },
   },
   required: ["title", "sections", "continuitySummary", "usedSeed"],
 };
 
-function cleanSeed(value, fallback) { return String(value || fallback).replace(/[<>\[\]{}]/g, "").trim().slice(0, 140); }
+function cleanSeed(value, fallback) { return String(value || fallback).replace(/[<>\[\]{}]/g, "").trim().slice(0, 180); }
+function normalizeForMatch(value) { return String(value || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim(); }
+function hashText(value) { let hash = 2166136261; for (const char of String(value)) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); } return (hash >>> 0).toString(36); }
+function pick(items, random = Math.random) { return items[Math.floor(random() * items.length)]; }
 function ageGuidance(age) {
   const n = Number.parseInt(age, 10) || 5;
   if (n <= 4) return "Use very simple sentences, repetition with variation, and 350–500 words.";
@@ -46,26 +132,45 @@ function ageGuidance(age) {
   if (n <= 9) return "Use vivid but accessible imagery, a modest quest, and 650–850 words.";
   return "Use richer vocabulary without frightening intensity, and 750–950 words.";
 }
-export function chooseCatalyst(recentSeeds = []) {
-  const recentText = recentSeeds.map((seed) => JSON.stringify(seed).toLowerCase()).join(" ");
-  const available = STORY_CATALYSTS.filter((catalyst) => !recentText.includes(catalyst.toLowerCase().slice(0, 28)));
-  const pool = available.length ? available : STORY_CATALYSTS;
-  return pool[Math.floor(Math.random() * pool.length)];
+
+export function createStorySeed(recentSeeds = [], random = Math.random) {
+  const recent = recentSeeds.map((seed) => normalizeForMatch(JSON.stringify(seed))).join(" ");
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const seed = {
+      setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random),
+      sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random),
+      sidekick: pick(STORY_SEED_DIMENSIONS.sidekicks, random), resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random),
+    };
+    const hook = `${seed.problem}; resolve it ${seed.resolution}`;
+    const fingerprint = hashText([seed.setting, seed.mechanic, seed.problem, seed.sidekick].map(normalizeForMatch).join("|"));
+    const signature = normalizeForMatch(`${seed.setting} ${seed.mechanic} ${seed.problem} ${seed.sidekick}`);
+    if (!recent.includes(fingerprint) && !recent.includes(signature.slice(0, 70))) return { ...seed, hook, plotFingerprint: fingerprint };
+  }
+  const seed = { setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random), sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random), sidekick: pick(STORY_SEED_DIMENSIONS.sidekicks, random), resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random) };
+  return { ...seed, hook: `${seed.problem}; resolve it ${seed.resolution}`, plotFingerprint: hashText(JSON.stringify(seed)) };
 }
+
+// Compatibility export: generated premises, not a fixed set of templates.
+export const STORY_CATALYSTS = Array.from({ length: 100 }, (_, index) => {
+  const seed = createStorySeed([], () => ((index * 17 + 11) % 100) / 100);
+  return `${seed.setting}; ${seed.problem}`;
+});
+export function chooseCatalyst(recentSeeds = []) { return createStorySeed(recentSeeds); }
+
 export function createLocalFallback(inputs = {}) {
   const name = cleanSeed(inputs.name, "Little Star");
-  const setting = cleanSeed(inputs.catalyst, "a quiet meadow under the moon");
+  const seed = inputs.seed || createStorySeed(inputs.recentSeeds || []);
   const comfort = cleanSeed(inputs.comfortItems?.[0], "a favourite soft blanket");
-  const sidekick = "a patient little moon-moth";
   const sections = [
-    `${name} and ${sidekick} found ${setting}. Everything there moved slowly, as if the night itself had remembered to breathe.`,
-    `They carried ${comfort} between them and followed a trail of warm light. Each step made the world feel friendlier and more peaceful.`,
-    `When a tiny worry fluttered by, ${name} gave it a gentle place to rest. The moon-moth stayed close, and together they listened to the quiet.`,
-    `The trail led to a cosy nest of silver leaves. ${name} discovered that being brave could be soft, and that kindness could light the way home.`,
-    `Soon the stars became sleepy. ${name} tucked ${comfort} close, took one slow breath, and settled into the calmest part of the night.`,
+    `${name} noticed ${seed.sensoryDetail} before the ${seed.setting} appeared. ${seed.sidekick} was waiting there, holding a problem that needed a careful kind of attention.`,
+    `The problem was simple to describe: ${seed.problem}. ${name} listened, looked closely, and used an idea that belonged especially to them.`,
+    "Together they tried one small step. It did not hurry or make a fuss. It simply showed them where the next clue had been resting.",
+    `${name} solved the puzzle ${seed.resolution}. The sidekick smiled, and the ${seed.mechanic} made the whole place feel a little more welcoming.`,
+    `With ${comfort} close by, ${name} followed the familiar way home. The night grew still, the last clue became a comforting memory, and sleep arrived softly.`,
   ];
-  return { title: `${name}'s Peaceful Night`, sections, continuitySummary: `${name} visited ${setting}. A moon-moth helped ${name} turn a small worry into a gentle moment. ${name} returned home feeling safe, warm, and ready for sleep.`, usedSeed: { setting, sidekick, hook: "a small worry transformed by kindness" } };
+  return { title: `${name}'s Gentle Adventure`, sections, continuitySummary: `${name} helped with ${seed.problem} in ${seed.setting}, using careful attention and kindness.`, usedSeed: seed };
 }
+
 export function normalizeStoryResult(value, inputs = {}) {
   const fallback = createLocalFallback(inputs);
   let result = value;
@@ -75,23 +180,28 @@ export function normalizeStoryResult(value, inputs = {}) {
   if (sections.length !== 5) return fallback;
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
   const seed = result.usedSeed || {};
-  return { title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, usedSeed: { setting: cleanSeed(seed.setting, inputs.catalyst), sidekick: cleanSeed(seed.sidekick, "a patient little moon-moth"), hook: cleanSeed(seed.hook, "a small kindness that makes the night feel safe") } };
+  const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
+  return { title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, usedSeed: {
+    setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
+    problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
+  } };
 }
+
 export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [] } = {}) {
   const inputs = runtimeContext.storyInputs || runtimeContext;
-  const catalyst = chooseCatalyst(recentSeeds);
+  const seed = createStorySeed(recentSeeds);
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
-  const fallbackInputs = { ...inputs, catalyst, comfortItems };
+  const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
   if (!process.env.GEMINI_API_KEY) return createLocalFallback(fallbackInputs);
   const prompt = [
-    "Create one original, calming bedtime story for a child.",
+    "Create one deeply original, calming bedtime story for a child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
     `Child profile: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
     `Context: ${JSON.stringify({ comfortItems, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
-    `Fresh catalyst (must be meaningfully used): ${catalyst}`,
-    `Last 5 used seeds (do not repeat their setting, sidekick, or hook): ${JSON.stringify(recentSeeds.slice(-5))}`,
+    `Fresh multidimensional seed (all dimensions must meaningfully shape the plot): ${JSON.stringify(seed)}`,
+    `Strict exclusion history — last ${Math.min(15, recentSeeds.length)} stories. Do not reuse any listed title, setting, sidekick, object, mechanic, problem, hook, or fingerprint: ${JSON.stringify(recentSeeds.slice(-15))}`,
+    `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
     ageGuidance(inputs.age),
-    "Use exactly five page-like sections. The final section must be the sleepiest 20%: fewer new details, slower rhythm, reassurance, and a quiet ending.",
-    "Avoid 'once upon a time', 'happily ever after', 'it was all a dream', and generic chosen-one destiny language.",
+    "The child must make the key observation or choice and solve the gentle problem. Use exactly five page-like sections. The final section must be the sleepiest 20%: fewer new details, slower rhythm, reassurance, and a quiet ending.",
     "Return only the requested JSON object; no markdown and no commentary.",
   ].join("\n");
   try {

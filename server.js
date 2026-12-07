@@ -2061,7 +2061,14 @@ async function getRecentUsedSeeds(uid, db) {
   try {
     const snap = await db.collection("users").doc(uid).get();
     const library = snap.exists && Array.isArray(snap.data()?.library) ? snap.data().library : [];
-    return library.map((entry) => entry.usedSeed).filter((seed) => seed && typeof seed === "object").slice(-5);
+    return library
+      .slice(-15)
+      .map((entry) => ({
+        title: entry.title || null,
+        continuitySummary: entry.continuitySummary || null,
+        ...(entry.usedSeed && typeof entry.usedSeed === "object" ? entry.usedSeed : {}),
+      }))
+      .filter((seed) => Object.values(seed).some(Boolean));
   } catch (error) {
     logEvent(`[REPEAT] recent seed lookup failed: ${error.message}`);
     return [];
