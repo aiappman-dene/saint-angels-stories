@@ -1103,7 +1103,7 @@ async function handleSubscribe(type = "subscription") {
         body: JSON.stringify({
           productId: purchase.productId,
           purchaseToken: purchase.purchaseToken,
-          packageName: "com.bedtalez.app",
+          packageName: "com.saintangelsstories.app",
           purchaseType: type,
         }),
       });

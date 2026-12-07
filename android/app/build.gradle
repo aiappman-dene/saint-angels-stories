@@ -20,10 +20,10 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.bedtalez.app"
+    namespace = "com.saintangelsstories.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.bedtalez.app"
+        applicationId "com.saintangelsstories.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -48,6 +48,7 @@ android {
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
         }

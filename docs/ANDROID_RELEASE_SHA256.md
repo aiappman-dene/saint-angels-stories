@@ -6,23 +6,23 @@ Purpose: generate a release keystore, back it up securely, extract the SHA256 fi
 
 ```bash
 keytool -genkeypair -v \
-  -keystore bedtalez-release.jks \
-  -alias bedtalez \
+  -keystore saint-angels-stories-release.jks \
+  -alias saint-angels-stories \
   -keyalg RSA -keysize 2048 -validity 10000
 ```
 
 - You'll be prompted for store and key passwords and the certificate subject fields.
-- Store the `bedtalez-release.jks` file *locally* (do not commit).
+- Store the `saint-angels-stories-release.jks` file *locally* (do not commit).
 
 2) Recommended file locations
 
-- Put the keystore in a secure folder outside source control, e.g. `~/secrets/bedtalez/` or `C:\keystore\bedtalez\`.
+- Put the keystore in a secure folder outside source control, e.g. `~/secrets/saint-angels-stories/` or `C:\keystore\saint-angels-stories\`.
 - Add a file `android/keystore.properties` with (example):
 
 ```
-storeFile=bedtalez-release.jks
+storeFile=saint-angels-stories-release.jks
 storePassword=<STORE_PASSWORD>
-keyAlias=bedtalez
+keyAlias=saint-angels-stories
 keyPassword=<KEY_PASSWORD>
 ```
 
@@ -33,13 +33,13 @@ keyPassword=<KEY_PASSWORD>
 - Linux / macOS (bash):
 
 ```bash
-keytool -list -v -keystore path/to/bedtalez-release.jks -alias bedtalez -storepass <STOREPASS> | awk -F": " '/SHA256:/{print $2}'
+keytool -list -v -keystore path/to/saint-angels-stories-release.jks -alias saint-angels-stories -storepass <STOREPASS> | awk -F": " '/SHA256:/{print $2}'
 ```
 
 - Windows PowerShell (example):
 
 ```powershell
-&(keytool -list -v -keystore "path\to\bedtalez-release.jks" -alias bedtalez -storepass "<STOREPASS>") | Select-String 'SHA256:'
+&(keytool -list -v -keystore "path\to\saint-angels-stories-release.jks" -alias saint-angels-stories -storepass "<STOREPASS>") | Select-String 'SHA256:'
 ```
 
 - I included two helper scripts: `scripts/compute_sha256.sh` and `scripts/compute_sha256.ps1` to automate extraction.

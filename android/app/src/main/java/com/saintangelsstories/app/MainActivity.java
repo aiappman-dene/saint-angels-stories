@@ -1,4 +1,4 @@
-package com.bedtalez.app;
+package com.saintangelsstories.app;
 
 import android.os.Bundle;
 import android.webkit.WebView;

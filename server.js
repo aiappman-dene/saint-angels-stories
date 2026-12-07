@@ -1674,7 +1674,7 @@ app.use((req, res, next) => {
 
 // Digital Asset Links — required for Android TWA/Capacitor app verification.
 // Replace SHA256_CERT_FINGERPRINT with the output of:
-//   keytool -list -v -keystore bedtalez-release.jks -alias bedtalez
+//   keytool -list -v -keystore saint-angels-stories-release.jks -alias saint-angels-stories
 // in the "SHA256:" line (colon-separated hex pairs).
 app.get("/.well-known/assetlinks.json", (req, res) => {
   res.setHeader("Content-Type", "application/json");
@@ -1683,7 +1683,7 @@ app.get("/.well-known/assetlinks.json", (req, res) => {
     relation: ["delegate_permission/common.handle_all_urls"],
     target: {
       namespace: "android_app",
-      package_name: "com.bedtalez.app",
+      package_name: "com.saintangelsstories.app",
       sha256_cert_fingerprints: [
         process.env.ANDROID_SHA256_FINGERPRINT || "REPLACE_WITH_RELEASE_KEYSTORE_SHA256",
       ],
@@ -1707,6 +1707,11 @@ app.use(express.static(PUBLIC_DIR, {
     }
   },
 }));
+
+// Stable public URLs for Google Play Console policy and account-deletion forms.
+app.get("/privacy-policy", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "privacy.html")));
+app.get("/delete-account", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "delete-account.html")));
+app.get("/terms", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "terms.html")));
 
 app.get("/", (req, res) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -1912,7 +1917,7 @@ app.post(
   [
     body("productId").isString().isLength({ min: 1, max: 200 }).trim(),
     body("purchaseToken").isString().isLength({ min: 20, max: 4096 }).trim(),
-    body("packageName").equals(process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.bedtalez.app"),
+    body("packageName").equals(process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.saintangelsstories.app"),
     body("purchaseType").isIn(["subscription", "oneoff", "pack"]),
   ],
   async (req, res) => {

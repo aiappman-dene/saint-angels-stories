@@ -23,4 +23,17 @@
 # Crashlytics: preserve source file names and line numbers so stack traces
 # in the Firebase Console are readable after minification.
 -keepattributes SourceFile,LineNumberTable
+-keepattributes *Annotation*
 -keep public class * extends java.lang.Exception
+
+# Capacitor discovers plugins and bridge classes reflectively.
+-keep class com.getcapacitor.** { *; }
+-keep class com.saintangelsstories.app.** { *; }
+
+# Firebase Auth, Firestore, App Check, and Crashlytics use annotations and
+# reflective registration in release builds.
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**

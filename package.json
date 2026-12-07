@@ -9,6 +9,7 @@
     "android:configure": "node scripts/configure-android.mjs",
     "android:apk": "npm run android:configure && cd android && bash ./gradlew assembleDebug",
     "android:aab": "npm run android:configure && cd android && bash ./gradlew bundleRelease",
+    "build": "npm test && npx cap sync android",
     "test": "node story-engine/tests/scene-payload-builder.test.js && node story-engine/tests/gemini-service.test.js"
   },
   "dependencies": {

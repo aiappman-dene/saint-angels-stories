@@ -39,13 +39,10 @@ import {
   arrayRemove,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyAoNxcJTiqah_Ig_1THapgWIYY3Y-nPWj8",
-  projectId: "bedtalez",
-  storageBucket: "bedtalez.appspot.com",
-  messagingSenderId: "219771634733",
-  appId: "1:219771634733:web:007c920a5442a4d19c24a4",
-};
+const firebaseConfig = globalThis.__FIREBASE_CONFIG__ || null;
+if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId || !firebaseConfig.appId) {
+  throw new Error("Firebase is not configured. Provide FIREBASE_API_KEY, FIREBASE_PROJECT_ID, FIREBASE_APP_ID, and the remaining Firebase runtime values before release.");
+}
 
 // =============================================================================
 // Initialization Guard — prevent accidental duplicate Firebase instances

@@ -5,19 +5,19 @@ Scope: concise, sequential operational checklist to launch Saint Angels Stories 
 1) Preflight — required before any build
 - Confirm `.env` local secrets are NOT committed and `deploy.env.example` is copied to your host secrets store.
 - Confirm `android/.gitignore` excludes keystore and `google-services.json`.
-- Confirm `android/app/packageId` is `com.bedtalez.app` (see `capacitor.config.json`).
+- Confirm `android/app/packageId` is `com.saintangelsstories.app` (see `capacitor.config.json`).
 
 2) Android signing (create & secure keystore)
 - Generate release keystore (example):
 
 ```bash
 keytool -genkeypair -v \
-  -keystore bedtalez-release.jks \
-  -alias bedtalez \
+  -keystore saint-angels-stories-release.jks \
+  -alias saint-angels-stories \
   -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-- Move the JKS to a secure vault (e.g., `~/secrets/bedtalez/`), never commit.
+- Move the JKS to a secure vault (e.g., `~/secrets/saint-angels-stories/`), never commit.
 - Create `android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`.
 - Backup the JKS and `keystore.properties` in an encrypted backup (1Password/Bitwarden/secure S3 with KMS).
 
@@ -25,15 +25,15 @@ keytool -genkeypair -v \
 - Use provided helpers or keytool directly:
 
 ```bash
-./scripts/compute_sha256.sh path/to/bedtalez-release.jks bedtalez
+./scripts/compute_sha256.sh path/to/saint-angels-stories-release.jks saint-angels-stories
 # or on Windows PowerShell
-./scripts/compute_sha256.ps1 -KeystorePath path\to\bedtalez-release.jks -Alias bedtalez
+./scripts/compute_sha256.ps1 -KeystorePath path\to\saint-angels-stories-release.jks -Alias saint-angels-stories
 ```
 
 - Place the resulting colon-separated SHA256 string into your deploy secrets as `ANDROID_SHA256_FINGERPRINT`.
 
 4) Firebase Android setup
-- In Firebase Console, add an Android app with package `com.bedtalez.app`.
+- In Firebase Console, add an Android app with package `com.saintangelsstories.app`.
 - Upload `google-services.json` to `android/app/google-services.json` (do not commit).
 - Register the SHA-256 fingerprint in Firebase project settings for that Android app.
 

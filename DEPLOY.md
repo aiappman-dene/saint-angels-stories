@@ -9,13 +9,14 @@ Set these on the Cloud Run service, using Secret Manager for secret values:
 ```text
 NODE_ENV=production
 PORT=8080
-FIREBASE_PROJECT_ID=bedtalez
+FIREBASE_PROJECT_ID=<your-real-firebase-project-id>
+GCP_PROJECT_ID=<your-real-gcp-project-id>
 GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
-BASE_URL=https://<cloud-run-service-url>
+BASE_URL=https://<cloud-run-service-url-from-deploy>
 ALLOWED_ORIGINS=https://localhost,capacitor://localhost
 REQUIRE_AUTH_FOR_AI_ROUTES=true
-GOOGLE_PLAY_PACKAGE_NAME=com.bedtalez.app
+GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app
 GOOGLE_PLAY_BILLING_ENABLED=false
 ```
 
@@ -28,19 +29,19 @@ Firebase App Check remains required on `/generate`, `/polish`, and `/api/guest/g
 From the repository root, with the operator already authenticated to Google Cloud and the project selected:
 
 ```bash
-gcloud config set project bedtalez
+gcloud config set project "$GCP_PROJECT_ID"
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com
-gcloud builds submit --tag europe-west1-docker.pkg.dev/bedtalez/bedtalez/bedtalez-api
-gcloud run deploy bedtalez-api \
-  --image europe-west1-docker.pkg.dev/bedtalez/bedtalez/bedtalez-api \
-  --region europe-west1 \
+gcloud builds submit --tag europe-west2-docker.pkg.dev/$GCP_PROJECT_ID/saint-angels-stories/saint-angels-stories-api
+gcloud run deploy saint-angels-stories-api \
+  --image europe-west2-docker.pkg.dev/$GCP_PROJECT_ID/saint-angels-stories/saint-angels-stories-api \
+  --region europe-west2 \
   --platform managed \
   --allow-unauthenticated \
-  --set-env-vars NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=bedtalez,GEMINI_MODEL=gemini-2.5-flash,BASE_URL=https://<cloud-run-service-url>,ALLOWED_ORIGINS=https://localhost\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,GOOGLE_PLAY_PACKAGE_NAME=com.bedtalez.app,GOOGLE_PLAY_BILLING_ENABLED=false \
+  --set-env-vars NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,BASE_URL=https://<cloud-run-service-url-from-deploy>,ALLOWED_ORIGINS=https://localhost\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false \
   --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest
 ```
 
-Replace `<cloud-run-service-url>` with the HTTPS URL returned by `gcloud run deploy`. Use that same URL as `VITE_API_BASE_URL` when building Android.
+Replace `<cloud-run-service-url-from-deploy>` with the HTTPS URL returned by `gcloud run deploy`. Use that same URL as `VITE_API_BASE_URL` when building Android.
 
 ## Android development and debug APK
 
@@ -48,7 +49,7 @@ Install dependencies, configure the runtime API URL, sync Capacitor, and build t
 
 ```bash
 npm ci
-export VITE_API_BASE_URL="https://<cloud-run-service-url>"
+export VITE_API_BASE_URL="https://<cloud-run-service-url-from-deploy>"
 npm run android:apk
 ```
 
@@ -63,7 +64,7 @@ android/app/build/outputs/apk/debug/app-debug.apk
 Create `android/keystore.properties` locally from `android/keystore.properties.example`. Keep the keystore and properties file out of source control. Then run:
 
 ```bash
-export VITE_API_BASE_URL="https://<cloud-run-service-url>"
+export VITE_API_BASE_URL="https://<cloud-run-service-url-from-deploy>"
 npm run android:aab
 ```
 
@@ -74,3 +75,20 @@ android/app/build/outputs/bundle/release/app-release.aab
 ```
 
 Upload that AAB to Google Play Console. Configure the Play Billing product IDs to match the product IDs sent to `/api/google-play/verify`, and only set `GOOGLE_PLAY_BILLING_ENABLED=true` after server-side purchase-token verification through the Google Play Developer API has been implemented and tested.
+
+## Required release configuration
+
+Do not replace the Firebase/GCP placeholders with guessed values. Set `FIREBASE_PROJECT_ID` and `GCP_PROJECT_ID` to the verified project ID, provide the six Firebase web-runtime values required by `scripts/configure-android.mjs`, and replace the Cloud Run URL only after deployment returns the real `europe-west2` HTTPS service URL. Configure and monitor `SUPPORT_EMAIL` and `PRIVACY_EMAIL` before Play submission.
+
+The Android configuration command requires all of these values:
+
+```bash
+export VITE_API_BASE_URL="https://<cloud-run-service-url-from-deploy>"
+export FIREBASE_API_KEY="<firebase-web-api-key>"
+export FIREBASE_AUTH_DOMAIN="<firebase-project>.firebaseapp.com"
+export FIREBASE_PROJECT_ID="<verified-firebase-project-id>"
+export FIREBASE_STORAGE_BUCKET="<firebase-storage-bucket>"
+export FIREBASE_MESSAGING_SENDER_ID="<firebase-sender-id>"
+export FIREBASE_APP_ID="<firebase-web-app-id>"
+npm run android:configure
+```
