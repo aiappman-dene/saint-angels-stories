@@ -334,9 +334,20 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 @media (max-width: 420px) { .appearance-grid { grid-template-columns: 1fr; } }
 
 /* Accessibility preferences: preserve the existing layout while changing reading comfort. */
-body.dyslexia { letter-spacing: .015em; }
-body.dyslexia input, body.dyslexia select, body.dyslexia textarea, body.dyslexia button,
-body.dyslexia .hint, body.dyslexia p, body.dyslexia label, body.dyslexia span { line-height: 1.65; }
-body.neuro * { scroll-behavior: auto !important; }
-body.neuro .card, body.neuro .page-scroll { animation: none !important; transition: none !important; }
-body.neuro .hint, body.neuro p { line-height: 1.75; }
+body.dyslexia, body.dyslexia button, body.dyslexia input, body.dyslexia select, body.dyslexia textarea,
+body.dyslexia .hint, body.dyslexia p, body.dyslexia label, body.dyslexia span,
+.reading-mode.dyslexia, .reading-mode.dyslexia button {
+  font-family: "Lexend", "Nunito", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: .03em;
+}
+body.dyslexia p, body.dyslexia label, body.dyslexia .hint,
+body.dyslexia input, body.dyslexia select, body.dyslexia textarea,
+.reading-mode.dyslexia .reading-text { line-height: 1.8; }
+body.neuro, body.neuro button, body.neuro input, body.neuro select, body.neuro textarea,
+body.neuro .hint, body.neuro p, body.neuro label, body.neuro span,
+.reading-mode.neuro { line-height: 1.75; }
+body.neuro *, .reading-mode.neuro * { scroll-behavior: auto !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+body.neuro .card, body.neuro .page-scroll, .reading-mode.neuro .reading-content { animation: none !important; transition: none !important; }
+body.neuro .hint, body.neuro p, .reading-mode.neuro .reading-text { line-height: 1.9; }
+.reading-mode.dyslexia .reading-text, .reading-mode.dyslexia .reading-title, .reading-mode.dyslexia .reading-subtitle,
+.reading-mode.neuro .reading-text, .reading-mode.neuro .reading-title, .reading-mode.neuro .reading-subtitle { font-family: "Lexend", "Nunito", "Segoe UI", system-ui, sans-serif; }

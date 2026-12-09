@@ -35,7 +35,7 @@ import {
   getActiveReveal as dtGetActiveReveal
 } from "./components/story-reveal.js";
 
-import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20260611a';
+import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20261209b';
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
 import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js';
@@ -250,6 +250,32 @@ async function refreshTeddyState(animated = false) {
 // =============================================================================
 // Accessibility Modes: Dyslexia Friendly & Neurodivergent Friendly
 // =============================================================================
+function isDyslexiaModeEnabled() {
+  return localStorage.getItem("dt-dyslexia") === "1" || localStorage.getItem("readingDyslexia") === "1";
+}
+
+function isNeuroModeEnabled() {
+  return localStorage.getItem("dt-neuro") === "1";
+}
+
+function applyAccessibilityState() {
+  const dyslexiaOn = isDyslexiaModeEnabled();
+  const neuroOn = isNeuroModeEnabled();
+  document.body.classList.toggle("dyslexia", dyslexiaOn);
+  document.body.classList.toggle("neuro", neuroOn);
+  const readingMode = document.getElementById("readingMode");
+  if (readingMode) {
+    readingMode.classList.toggle("dyslexia", dyslexiaOn);
+    readingMode.classList.toggle("neuro", neuroOn);
+  }
+  const dyslexiaToggle = document.getElementById("dyslexiaToggle");
+  const neuroToggle = document.getElementById("neuroToggle");
+  if (dyslexiaToggle) dyslexiaToggle.checked = dyslexiaOn;
+  if (neuroToggle) neuroToggle.checked = neuroOn;
+  const dyslexiaBtn = document.getElementById("toggleDyslexiaFont");
+  if (dyslexiaBtn) dyslexiaBtn.classList.toggle("active", dyslexiaOn);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const dyslexiaToggle = document.getElementById('dyslexiaToggle');
   const neuroToggle = document.getElementById('neuroToggle');
@@ -273,35 +299,26 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Load saved state
-  if (localStorage.getItem('dt-dyslexia') === '1') {
-    document.body.classList.add('dyslexia');
-    if (dyslexiaToggle) dyslexiaToggle.checked = true;
-  }
-  if (localStorage.getItem('dt-neuro') === '1') {
-    document.body.classList.add('neuro');
-    if (neuroToggle) neuroToggle.checked = true;
-  }
+  applyAccessibilityState();
   // Toggle handlers
   if (dyslexiaToggle) {
     dyslexiaToggle.addEventListener('change', () => {
       if (dyslexiaToggle.checked) {
-        document.body.classList.add('dyslexia');
         localStorage.setItem('dt-dyslexia', '1');
       } else {
-        document.body.classList.remove('dyslexia');
         localStorage.removeItem('dt-dyslexia');
       }
+      applyAccessibilityState();
     });
   }
   if (neuroToggle) {
     neuroToggle.addEventListener('change', () => {
       if (neuroToggle.checked) {
-        document.body.classList.add('neuro');
         localStorage.setItem('dt-neuro', '1');
       } else {
-        document.body.classList.remove('neuro');
         localStorage.removeItem('dt-neuro');
       }
+      applyAccessibilityState();
     });
   }
 });
@@ -1475,6 +1492,7 @@ function enterReadingMode() {
   const readingTitle = $("readingTitle");
   const readingText = $("readingText");
   const saveBtn = $("saveProgressBtn");
+  const child = getSelectedChild();
   if (!readingMode || !readingTitle || !readingText) return;
 
   readingTitle.textContent = state.currentStoryTitle || t("your_story");
@@ -1497,8 +1515,10 @@ function enterReadingMode() {
   if (localStorage.getItem("readingDark") === "1") {
     readingMode.classList.add("dark");
   }
-  const dyslexiaOn = localStorage.getItem("readingDyslexia") === "1";
+  const dyslexiaOn = isDyslexiaModeEnabled();
+  const neuroOn = isNeuroModeEnabled();
   readingMode.classList.toggle("dyslexia", dyslexiaOn);
+  readingMode.classList.toggle("neuro", neuroOn);
   const dyslexiaBtn = $("toggleDyslexiaFont");
   if (dyslexiaBtn) dyslexiaBtn.classList.toggle("active", dyslexiaOn);
 
@@ -1514,7 +1534,6 @@ function enterReadingMode() {
   }
 
   // Record streak for the selected child (the "listened" moment)
-  const child = getSelectedChild();
   if (child?.name && child.name !== "a little one") {
     recordStreakForChild(child.name);
   }
@@ -1555,8 +1574,14 @@ function setupReadingModeEvents() {
     dyslexiaBtn.addEventListener("click", () => {
       readingMode.classList.toggle("dyslexia");
       const on = readingMode.classList.contains("dyslexia");
-      localStorage.setItem("readingDyslexia", on ? "1" : "0");
-      dyslexiaBtn.classList.toggle("active", on);
+      if (on) {
+        localStorage.setItem("dt-dyslexia", "1");
+        localStorage.setItem("readingDyslexia", "1");
+      } else {
+        localStorage.removeItem("dt-dyslexia");
+        localStorage.removeItem("readingDyslexia");
+      }
+      applyAccessibilityState();
     });
   }
 
