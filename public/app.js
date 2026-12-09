@@ -3504,7 +3504,16 @@ onAuthStateChanged(auth, async (user) => {
       );
       const userSnap = await Promise.race([getDoc(userDocRef), firestoreTimeout]);
 
-      // Show welcome screen if needed (returns true if shown)
+      // Language is the first onboarding choice after registration. Do not
+      // place a welcome or intro screen in front of this required choice.
+      const profileNeedsLanguage = !userSnap.exists() || userSnap.data()?.language === null;
+      if (profileNeedsLanguage) {
+        navigateTo("language");
+        return;
+      }
+
+      // Show the welcome screen only for legacy profiles that have not yet
+      // acknowledged it and already have a language preference.
       if (await showWelcomeScreenIfNeeded(user, userSnap)) return;
 
       const { isNewUser } = await loadUserProfile(userSnap);
@@ -3759,6 +3768,7 @@ if (langContinueBtn) {
     applyUILanguage();
     renderStoryCards();
     await saveLanguageToFirestore(selectedOnboardingLang);
+    await setDoc(doc(db, "users", state.currentUser.uid), { welcomeShown: true }, { merge: true });
     await loadChildren();
     trackEvent("onboarding_language_selected", { lang: selectedOnboardingLang });
     // New users with no children → show the wizard; returning users → home

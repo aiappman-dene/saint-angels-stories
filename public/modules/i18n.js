@@ -2135,7 +2135,7 @@ export function applyUILanguage() {
   });
 
   // Translate only the language label, preserving flags and button structure.
-  document.querySelectorAll("#settingsLangGrid .lang-btn[data-lang]").forEach((button) => {
+  document.querySelectorAll("#settingsLangGrid .lang-btn[data-lang], #langGrid .lang-btn[data-lang]").forEach((button) => {
     const label = getLanguageLabel(button.dataset.lang, lang);
     const text = button.querySelector(".lang-en");
     if (text) text.textContent = label;
