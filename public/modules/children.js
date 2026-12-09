@@ -11,6 +11,7 @@ import {
   doc,
   getDoc,
   updateDoc,
+  setDoc,
   arrayUnion,
   deleteField,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
@@ -69,12 +70,42 @@ export function getSelectedChild() {
         .filter(Boolean);
 
   return {
+    ...child,
     name: child.name || "a little one",
     age: Number(child.age) || 5,
     gender: (child.gender || "neutral").toLowerCase(),
     interests: interestsArray,
     appearance: child.appearance || "",
   };
+}
+
+const RANDOM_CHILD_NAMES = {
+  boy: ["Leo", "Milo", "Theo", "Sam", "Arlo"],
+  girl: ["Mia", "Luna", "Ivy", "Evie", "Nora"],
+};
+
+/** Create a non-persistent child so a parent can explore without onboarding. */
+export function createRandomChild() {
+  const gender = Math.random() > 0.5 ? "boy" : "girl";
+  const names = RANDOM_CHILD_NAMES[gender];
+  const child = {
+    name: names[Math.floor(Math.random() * names.length)],
+    age: String(4 + Math.floor(Math.random() * 7)),
+    gender,
+    interests: ["magical adventures", gender === "boy" ? "space" : "fairies"],
+    appearance: "",
+    pet: "",
+    bestFriend: "",
+    favToy: "",
+    isGuestChild: true,
+  };
+  state.cachedChildren = [child];
+  state.selectedChildIndex = 0;
+  state.guestChildMode = true;
+  _updateHomeChildCard?.();
+  _updateStreakDisplay?.();
+  _renderLibrary?.();
+  return child;
 }
 
 export function selectChild(index) {
@@ -336,8 +367,16 @@ export async function saveChild() {
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
 
+    // A skipped random child is session-only. Replace it with the real profile.
+    if (state.guestChildMode) {
+      state.cachedChildren = [];
+      state.selectedChildIndex = 0;
+      state.guestChildMode = false;
+      editingChildIndex = null;
+    }
+
     if (editingChildIndex === null) {
-      await updateDoc(userRef, { children: arrayUnion(nextRecord) });
+      await setDoc(userRef, { children: arrayUnion(nextRecord) }, { merge: true });
     } else {
       const prev    = state.cachedChildren[editingChildIndex] || {};
       const updated = state.cachedChildren.map((c, i) => (i === editingChildIndex ? nextRecord : c));
@@ -354,7 +393,7 @@ export async function saveChild() {
           e.childName === prev.name ? { ...e, childName: name } : e
         );
       }
-      await updateDoc(userRef, updates);
+      await setDoc(userRef, updates, { merge: true });
     }
 
     clearChildForm();
@@ -363,6 +402,7 @@ export async function saveChild() {
     _renderChildrenList?.();
 
     if (state.cachedChildren.length === 1) state.selectedChildIndex = 0;
+    state.guestChildMode = false;
   } catch (error) {
     console.error("Save child failed:", error);
     showToast(t("alert_save_child_fail"), "error");
@@ -378,6 +418,7 @@ export async function loadChildren(snap) {
 
     const data = userSnap.data();
     state.cachedChildren        = Array.isArray(data.children) ? data.children : [];
+    state.guestChildMode       = false;
     state.cachedStreaks          = data.streaks && typeof data.streaks === "object" ? data.streaks : {};
     state.cachedLibrary         = Array.isArray(data.library) ? data.library : [];
     state.cachedSeries          = data.series && typeof data.series === "object" ? data.series : {};

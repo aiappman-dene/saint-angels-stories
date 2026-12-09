@@ -43,7 +43,7 @@ import { showToast } from './modules/toast.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20260611a';
 import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20260611a';
 import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js';
-import { getSelectedChild, selectChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, configure as configureChildren } from './modules/children.js?v=20260611a';
+import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, configure as configureChildren } from './modules/children.js?v=20260611a';
 
 // =============================================================================
 // APP CONFIGURATION
@@ -380,10 +380,10 @@ window.toggleFeelings = function () {
 // Big Feelings removed from UI — kept internally for feelings chips / startFeeling()
 // titleKey/subKey reference i18n keys so cards re-render in the active language
 const STORY_TYPES = [
-  { type: "sleepy",       icon: "🌙",  titleKey: "card_sleepy_name",    subKey: "card_sleepy_dur" },
-  { type: "adventure",    icon: "✨",  titleKey: "card_adventure_name", subKey: "card_adventure_sub" },
-  { type: "family-magic", icon: "🏡",  titleKey: "card_family_name",    subKey: "card_family_sub",    badgeKey: "card_custom_new" },
-  { type: "hero",         icon: "✨",  titleKey: "card_hero_name",      subKey: "card_hero_sub" },
+  { type: "sleepy",       icon: "🌙", title: "Quick Dream", sub: "A short, gentle bedtime story" },
+  { type: "adventure",    icon: "🏰", title: "Magic Adventure", sub: "A full magical journey" },
+  { type: "hero",         icon: "💫", title: "Sleepy Story", sub: "Calm and soothing" },
+  { type: "family-magic", icon: "👨‍👩‍👧‍👦", title: "Family Stories", sub: "Bring Mum, Dad, brothers and sisters along", badge: "New" },
 ];
 
 function renderStoryCards() {
@@ -408,18 +408,18 @@ function renderStoryCards() {
     headerEl.className = "story-mode-header";
 
     const titleEl = document.createElement("h3");
-    titleEl.textContent = t(card.titleKey);
+    titleEl.textContent = card.title || t(card.titleKey);
     headerEl.appendChild(titleEl);
 
-    if (card.badgeKey) {
+    if (card.badge || card.badgeKey) {
       const badgeEl = document.createElement("span");
       badgeEl.className = "mode-badge";
-      badgeEl.textContent = t(card.badgeKey);
+      badgeEl.textContent = card.badge || t(card.badgeKey);
       headerEl.appendChild(badgeEl);
     }
 
     const subEl = document.createElement("p");
-    subEl.textContent = t(card.subKey);
+    subEl.textContent = card.sub || t(card.subKey);
 
     contentEl.appendChild(headerEl);
     contentEl.appendChild(subEl);
@@ -477,6 +477,12 @@ window.startHeroStory = function () {
   handleGenerate({
     mode: "hero"
   });
+};
+
+window.skipChildProfile = function () {
+  createRandomChild();
+  navigateTo("home");
+  showToast("A magical new hero is ready for tonight's story ✨", "success");
 };
 
 window.startSleepyStory = function () {
@@ -2074,7 +2080,7 @@ function updateHomeChildCard() {
     metaEl.textContent = parts.join(" \u2022 ");
   }
   if (greetingEl) greetingEl.textContent = getTimeGreeting();
-  if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: child.name || "Your child" });
+  if (heroTitleEl) heroTitleEl.textContent = `${formatName(child.name || "Your child")}'s stories are waiting ✨`;
   if (avatarEl) avatarEl.textContent = (child.name || "?").charAt(0).toUpperCase();
 
   // Set hero section background-image based on child gender (cinematic, full-bleed)
@@ -3621,6 +3627,7 @@ document.addEventListener("click", (e) => {
     startCustomStory:         window.startCustomStory,
     startFeeling:             () => window.startFeeling(arg),
     startWorld:               () => window.startWorld(arg),
+    skipChildProfile:         window.skipChildProfile,
     saveChild,
     cancelEditChild,
     deleteAccount,

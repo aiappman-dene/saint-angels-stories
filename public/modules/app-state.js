@@ -22,6 +22,7 @@ export const state = {
 
   // Session
   guestOneoffSessionId: null,
+  guestChildMode: false,
   selectedChildIndex: 0,
 
   // Navigation
