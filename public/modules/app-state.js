@@ -20,6 +20,10 @@ export const state = {
   cachedIsPremium: false,
   cachedStoriesRemaining: 0,
   shareAnonymousThemes: false,
+  storySensitivity: {
+    avoidTopics: [],
+    gentleOnly: false,
+  },
 
   // Session
   guestOneoffSessionId: null,

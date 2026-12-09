@@ -187,6 +187,7 @@ export function renderLibrary() {
       <div class="story-book-info">
         <div class="story-book-badges">
           <span class="story-book-badge mode-badge">${modeLabel}</span>
+          <span class="story-book-badge">AI-generated</span>
           ${ageBandLabel ? `<span class="story-book-badge age-badge">${ageBandLabel}</span>` : ""}
           ${isKeepsake ? `<span class="story-book-badge keepsake-badge">✨ Keepsake</span>` : ""}
         </div>

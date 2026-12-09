@@ -1381,6 +1381,14 @@ async function shareStory() {
   const text = state.currentStoryText || "";
   const childName = state.currentStoryChildName;
 
+  const approved = state.cachedLibrary.some(
+    (entry) => entry.childName === childName && entry.text === text
+  );
+  if (!approved) {
+    showToast("Please review and save this story before sharing it.", "info");
+    return;
+  }
+
   if (!text) {
     showToast("Nothing to share yet — generate a story first.", "info");
     return;
@@ -1999,6 +2007,10 @@ function navigateTo(page) {
     if (sStatus) sStatus.textContent = `${t("lang_saved_status")} ${LANGUAGE_LABELS[getCurrentLanguage()] || getCurrentLanguage()}`;
     const themeToggle = $("shareAnonymousThemesToggle");
     if (themeToggle) themeToggle.checked = state.shareAnonymousThemes === true;
+    const gentleOnlyToggle = $("gentleOnlyToggle");
+    if (gentleOnlyToggle) gentleOnlyToggle.checked = state.storySensitivity?.gentleOnly === true;
+    const avoidTopicsInput = $("avoidTopicsInput");
+    if (avoidTopicsInput) avoidTopicsInput.value = (state.storySensitivity?.avoidTopics || []).join(", ");
   }
 
   // Re-apply translations so page-setup functions can't override them
@@ -2822,7 +2834,9 @@ async function handleGenerate(input) {
 
     // ── Hot cache hit → serve instantly, zero wait ──
     const hotStory = getHotCachedStory(child.name, storyLength);
-    if (hotStory) {
+    const hasSensitivityPreferences = state.storySensitivity?.gentleOnly === true
+      || (state.storySensitivity?.avoidTopics || []).length > 0;
+    if (hotStory && !hasSensitivityPreferences) {
       clearHotCachedStory(child.name, storyLength);
       displayStory(hotStory.title, hotStory.text, { childName: child.name, mode: "random" });
       recordStoryUsed();
@@ -2861,6 +2875,7 @@ async function handleGenerate(input) {
       sharedThemeKeywords: state.shareAnonymousThemes === true && Array.isArray(child.interests)
         ? child.interests.slice(0, 10)
         : [],
+      safetyPreferences: state.storySensitivity,
       personalWorld: buildPersonalWorld(child),
     };
     buttonId = mode === "long-surprise" ? "surpriseLongBtn" : null;
@@ -2943,6 +2958,7 @@ async function handleGenerate(input) {
     // Auto-retry: transient server errors (5xx, network blip, cold-start 503)
     // are retried up to 2 times with a short delay before ever reaching the
     // procedural fallback. This makes single-server hiccups invisible to users.
+    payload.safetyPreferences = state.storySensitivity;
     let initResponse;
     let initLastError;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -3040,19 +3056,7 @@ async function handleGenerate(input) {
     const storyAgeBand = data?.ageBand || state.currentStoryAgeBand || "";
     displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand });
 
-    // Auto-save bespoke stories (Create/Hero + Today) — both are personal keepsakes.
-    if ((storyMode === "hero" || storyMode === "today") && story && !story.startsWith("No story was returned")) {
-      saveStoryToLibrary({
-        childName: storyChildName,
-        title,
-        text: story,
-        mode: storyMode,
-        ageBand: storyAgeBand,
-        interests: Array.isArray(storyChildObj.interests) ? storyChildObj.interests : [],
-        usedSeed: data?.usedSeed || null,
-      });
-      if (storyMode === "hero") advanceHeroSeries(storyChildName, title, story);
-    }
+    // Generated stories remain pending until the parent explicitly taps Save to Library.
 
     // Clear create idea input after generation
     if (mode === "create" || mode === "hero") {
@@ -3817,6 +3821,27 @@ if (shareAnonymousThemesToggle) {
     }
   });
 }
+
+const gentleOnlyToggle = document.getElementById("gentleOnlyToggle");
+const avoidTopicsInput = document.getElementById("avoidTopicsInput");
+async function saveStorySensitivity() {
+  const avoidTopics = String(avoidTopicsInput?.value || "")
+    .split(",")
+    .map((topic) => topic.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 12);
+  state.storySensitivity = { avoidTopics, gentleOnly: gentleOnlyToggle?.checked === true };
+  if (!state.currentUser) return;
+  try {
+    await updateDoc(doc(db, "users", state.currentUser.uid), { storySensitivity: state.storySensitivity });
+    showToast("Story sensitivity preferences saved.", "success");
+  } catch (error) {
+    console.error("Story sensitivity save failed:", error);
+    showToast("Could not save story sensitivity preferences.", "error");
+  }
+}
+gentleOnlyToggle?.addEventListener("change", saveStorySensitivity);
+avoidTopicsInput?.addEventListener("change", saveStorySensitivity);
 
 // =============================================================================
 // Idle / visibility recovery — prevents stuck loading state after phone sleep

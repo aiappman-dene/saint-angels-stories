@@ -429,6 +429,14 @@ export async function loadChildren(snap) {
     state.cachedIsPremium       = !!(data.isPremium || data.isSubscribed);
     state.cachedStoriesRemaining = typeof data.storiesRemaining === "number" ? data.storiesRemaining : 0;
     state.shareAnonymousThemes  = data.shareAnonymousThemes === true;
+    state.storySensitivity = data.storySensitivity && typeof data.storySensitivity === "object"
+      ? {
+          avoidTopics: Array.isArray(data.storySensitivity.avoidTopics)
+            ? data.storySensitivity.avoidTopics.filter((topic) => typeof topic === "string").slice(0, 12)
+            : [],
+          gentleOnly: data.storySensitivity.gentleOnly === true,
+        }
+      : { avoidTopics: [], gentleOnly: false };
     state.cachedContinuation    = data.continuation && typeof data.continuation === "object"
       ? data.continuation
       : null;

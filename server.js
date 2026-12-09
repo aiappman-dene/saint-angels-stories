@@ -406,6 +406,7 @@ async function refundStory(uid, consumed, db) {
       body("previousStoryIntensity").optional().isInt({ min: 1, max: 5 }),
       body("sharedThemeConsent").optional().isBoolean(),
       body("sharedThemeKeywords").optional().isArray({ max: 10 }),
+      body("safetyPreferences").optional().isObject(),
     ],
     async (req, res) => {
       // Hoisted so the outer catch can release activeRequests if anything
@@ -434,7 +435,7 @@ async function refundStory(uid, consumed, db) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, safetyPreferences: rawSafetyPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -624,6 +625,15 @@ async function refundStory(uid, consumed, db) {
         const cleanSharedThemeKeywords = sharedThemeConsent === true
           ? extractSharedThemeKeywords(sharedThemeKeywords)
           : [];
+        const cleanSafetyPreferences = {
+          avoidTopics: Array.isArray(rawSafetyPreferences?.avoidTopics)
+            ? rawSafetyPreferences.avoidTopics
+                .map((topic) => sanitizeInput(String(topic || "").trim().toLowerCase().slice(0, 40)))
+                .filter(Boolean)
+                .slice(0, 12)
+            : [],
+          gentleOnly: rawSafetyPreferences?.gentleOnly === true,
+        };
 
         // Bedtime hour — accept from client (local device time) or fall back to server hour
         const cleanBedtimeHour = (() => {
@@ -650,6 +660,7 @@ async function refundStory(uid, consumed, db) {
           bedtimeHour: cleanBedtimeHour,
           previousStoryIntensity: cleanPreviousIntensity,
           globalInspiration: cleanGlobalInspiration,
+          safetyPreferences: cleanSafetyPreferences,
         };
 
         // Create the job record BEFORE responding. The record stores the

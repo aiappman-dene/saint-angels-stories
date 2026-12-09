@@ -544,6 +544,19 @@
           </label>
         </div>
 
+        <div class="card">
+          <h2>Story sensitivity</h2>
+          <p class="hint">Choose topics to avoid. These preferences stay private to your account and guide every new written story.</p>
+          <label class="toggle-label">
+            <input type="checkbox" id="gentleOnlyToggle" />
+            <span class="toggle-slider"></span>
+            <span>Keep every story extra gentle</span>
+          </label>
+          <label class="field-label" for="avoidTopicsInput">Topics to avoid</label>
+          <input id="avoidTopicsInput" class="text-input" type="text" maxlength="240" placeholder="For example: storms, separation, hospitals" autocomplete="off" />
+          <p class="hint">Separate topics with commas. Names and private family details are not stored here.</p>
+        </div>
+
         <div class="card safety-card">
           <h2>&#128274; <span data-i18n="safety_heading">How Saint Angels Stories keeps your child safe</span></h2>
           <p class="hint" data-i18n="safety_subtitle">Four layers of protection, always on.</p>
@@ -875,6 +888,7 @@
         </div>
         <div class="card">
           <h2 id="storyTitle">Your Story</h2>
+          <p class="hint">AI-generated story · Please review it before saving or sharing.</p>
           <div id="storyOutput" class="story-output"></div>
           <div class="story-actions">
             <button type="button" class="btn primary" data-action="enterReadingMode" data-i18n="read_story">Read Story</button>

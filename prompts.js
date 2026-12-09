@@ -1052,7 +1052,7 @@ export function getAgeWordTarget(age) {
   return { min: 700, max: 900, under: 660, over: 920, minutes: "7–10" };
 }
 
-export function buildStoryPrompt({ name, age, interests, length, dialect, language, customIdea, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, mode, familyMagic, adaptivePromptBlock, storyBlueprint, ageBandOverride }) {
+export function buildStoryPrompt({ name, age, interests, length, dialect, language, customIdea, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, mode, familyMagic, safetyPreferences, adaptivePromptBlock, storyBlueprint, ageBandOverride }) {
   const effectiveMode = mode || (customIdea ? "hero" : dayBeats ? "today" : "random");
   // Derive the story theme from the richest available input
   const theme = customIdea || childWish || dayBeats || interests || "magical bedtime adventure";
@@ -1100,6 +1100,19 @@ TONIGHT'S MAIN STORY PROMISE:
 "${wishText}"
 ${wishSpecificityLines}`
     : "";
+
+  const sensitivityBlock = (() => {
+    const topics = Array.isArray(safetyPreferences?.avoidTopics)
+      ? safetyPreferences.avoidTopics.filter(Boolean).slice(0, 12)
+      : [];
+    if (!topics.length && safetyPreferences?.gentleOnly !== true) return "";
+    return `
+PARENT SENSITIVITY PREFERENCES (MANDATORY):
+${topics.length ? `Avoid these topics and close equivalents completely: ${topics.join(", ")}.` : ""}
+${safetyPreferences?.gentleOnly === true ? "Keep the story extra gentle: no peril, conflict, separation, loss, frightening imagery, or urgent scenes." : ""}
+Do not mention these preferences in the story.
+`;
+  })();
 
   const wt = getAgeWordTarget(age, effectiveMode);
 
@@ -1215,6 +1228,7 @@ ${heroCustomBlock}
 ${seriesContinuityBlock}
 ${todayReflectionBlock}
 ${wishBlock}
+${sensitivityBlock}
 ${familyMagicBlock}
 ${storyBlueprint ? `STORY BLUEPRINT (designed by creative director — execute this structure in full cinematic prose):
 ${storyBlueprint}
