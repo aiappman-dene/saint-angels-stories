@@ -750,8 +750,8 @@ async function refundStory(uid, consumed, db) {
             });
         } else {
           runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
-            .then(async ({ story, title, usedSeed, continuitySummary }) => {
-              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary });
+            .then(async ({ story, title, usedSeed, continuitySummary, qualityScore }) => {
+              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
             .catch(async (err) => {
@@ -1145,6 +1145,71 @@ function estimateQuality(story) {
   return score; // out of 11
 }
 
+function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
+  const text = String(story || "").trim();
+  const lower = text.toLowerCase();
+  const reasons = [];
+  const childName = String(storyInputs.name || "").trim().toLowerCase();
+  const interests = String(storyInputs.interests || "")
+    .split(/[;,]/)
+    .map((interest) => interest.trim().toLowerCase())
+    .filter((interest) => interest.length >= 3)
+    .slice(0, 8);
+  const bounds = (storyInputs.length === "short" || storyInputs.storyType === "oneoff-sample")
+    ? { min: 300, max: 500 }
+    : getAgeWordBounds(storyInputs.age, options.mode);
+  const words = countWords(text);
+  const qualityReport = calculateStoryQuality(text, {
+    comfortItems: storyInputs.familyMagic?.comfortItems || [],
+    familyMagic: storyInputs.familyMagic?.enabled === true,
+  });
+  const premiumReport = new PremiumQualityValidator().validate(text, {
+    hasFamilyMagic: storyInputs.familyMagic?.enabled === true,
+    childName: storyInputs.name,
+  });
+
+  let score = 0;
+  if (words >= bounds.min && words <= bounds.max) score += 1;
+  else reasons.push(`length must be ${bounds.min}-${bounds.max} words (received ${words})`);
+
+  if (childName && new RegExp(`\\b${childName.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i").test(text)) score += 1;
+  else reasons.push("the selected child must be clearly present");
+
+  const agencySignals = ["decided", "discovered", "noticed", "chose", "solved", "helped", "led", "figured out", "found a way"];
+  if (agencySignals.filter((signal) => lower.includes(signal)).length >= 2) score += 1;
+  else reasons.push("the child needs more active hero agency");
+
+  const matchedInterests = interests.filter((interest) => lower.includes(interest));
+  if (interests.length === 0 || matchedInterests.length >= 1) score += 1;
+  else reasons.push("at least one child interest must be used naturally");
+
+  if (qualityReport.scores.emotionalWarmth >= 65 && qualityReport.scores.bedtimeSoftness >= 55) score += 1;
+  else reasons.push("increase emotional warmth and bedtime softness");
+
+  if (hasClearBeginning(text) && hasClearEnding(text) && premiumReport.warnings.every((warning) => warning.severity !== "high")) score += 1;
+  else reasons.push("strengthen the beginning and complete the ending");
+
+  if (!hasRepetition(text) && premiumReport.warnings.every((warning) => warning.type !== "child_underrepresented")) score += 1;
+  else reasons.push("remove repeated phrasing and keep the child central");
+
+  if (readsNaturally(text) && qualityReport.scores.cinematicFlow >= 55) score += 1;
+  else reasons.push("improve prose flow and transitions");
+
+  if (isStoryOutputSafe(text) && !/\b(shouted|crashed|terrified|violent|screamed|exploded|nightmare|evil)\b/i.test(text)) score += 1;
+  else reasons.push("remove unsafe or overly intense bedtime language");
+
+  if (storyInputs.familyMagic?.enabled !== true || qualityReport.scores.comfortContinuity >= 60) score += 1;
+  else reasons.push("integrate the selected family comfort details");
+
+  return {
+    score,
+    passed: score >= 8,
+    reasons,
+    analytics: qualityReport,
+    premium: premiumReport,
+  };
+}
+
 function finalizeStoryLocally(storyText, dialect, label) {
   const normalized = normalizeStoryOutput(storyText);
 
@@ -1441,11 +1506,11 @@ async function processFirestoreJob(jobId, db) {
     logEvent(`[JOBS] processing job=${jobId} uid=${uid || "unknown"}`);
     const _jobStart = Date.now();
     const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
-    const { story, title, usedSeed, continuitySummary } = result;
+    const { story, title, usedSeed, continuitySummary, qualityScore } = result;
     await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
       logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
     });
-    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary });
+    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
   } catch (err) {
     logEvent(`[JOBS] failed job=${jobId}: ${err.message}`);
@@ -2077,7 +2142,7 @@ app.post(
         maxAttempts: 2,
       });
 
-      return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary });
+      return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary, qualityScore: result.qualityScore });
     } catch (error) {
       logEvent(`Guest one-off generation error: ${error.message}`);
       return res.status(500).json({ error: "Something went wrong. Please try again." });
@@ -2132,22 +2197,49 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const db = options.db || null;
   const uid = options.uid || null;
   const recentSeeds = await getRecentUsedSeeds(uid, db);
-  const runtimeContext = { storyInputs: { ...storyInputs, mode: options.rawMode || options.mode, length: options.length } };
-  const structured = await generateWithTimeout(generateGeminiStory({
-    systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
-    runtimeContext,
-    recentSeeds,
-  }), 85000);
-  let story = structured.sections.join("\n\n");
-  story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));
-  story = enforceLength(story, storyInputs.age);
-  if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
-  if (!isStoryOutputSafe(story)) {
-    const fallback = createLocalFallback({ ...storyInputs, name: cleanName });
-    story = fallback.sections.join("\n\n");
+  const mode = options.rawMode || options.mode || "default";
+  let best = null;
+  let feedback = "";
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const runtimeContext = {
+      storyInputs: {
+        ...storyInputs,
+        mode,
+        length: options.length,
+        qualityGateFeedback: feedback,
+      },
+    };
+    const structured = await generateWithTimeout(generateGeminiStory({
+      systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
+      runtimeContext,
+      recentSeeds,
+    }), 85000);
+    let story = structured.sections.join("\n\n");
+    story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));
+    story = enforceLength(story, storyInputs.age);
+    if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
+    if (!isStoryOutputSafe(story)) {
+      const fallback = createLocalFallback({ ...storyInputs, name: cleanName });
+      story = fallback.sections.join("\n\n");
+    }
+    try { story = (await applyPostProcessing({ story, childName: cleanName, mode })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
+
+    const quality = scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode });
+    logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 passed=${quality.passed} child=${cleanName}`);
+    if (!best || quality.score > best.quality.score) {
+      best = { story, structured, quality };
+    }
+    if (quality.passed) {
+      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, qualityScore: quality.score };
+    }
+    feedback = quality.reasons.join("; ");
   }
-  try { story = (await applyPostProcessing({ story, childName: cleanName, mode: options.rawMode || options.mode || "default" })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
-  return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary };
+
+  // Fail closed after all retries. The surrounding job handler refunds the
+  // consumed story credit, so a child never receives a draft below the promise.
+  logEvent(`[QUALITY_GATE_FAILED] bestScore=${best?.quality?.score || 0}/10 child=${cleanName}`);
+  throw new Error("QUALITY_GATE_FAILED");
 }
 // =============================================================================
 // Job polling endpoint — client calls this after phone wakes to collect result
