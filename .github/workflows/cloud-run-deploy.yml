@@ -11,6 +11,10 @@ on:
       - "public/admin.css"
       - "DEPLOY.md"
       - "deploy.env.example"
+      - "firebase.json"
+      - ".firebaserc"
+      - "firestore.rules"
+      - "firestore.indexes.json"
       - "Dockerfile"
       - ".github/workflows/cloud-run-deploy.yml"
 
@@ -56,6 +60,15 @@ jobs:
         run: |
           npm ci
           npm test
+
+      - name: Deploy Firestore rules and indexes
+        run: |
+          set -euo pipefail
+          export GOOGLE_CLOUD_QUOTA_PROJECT="$PROJECT_ID"
+          npx --yes firebase-tools@latest deploy \
+            --only firestore:rules,firestore:indexes \
+            --project="$PROJECT_ID" \
+            --non-interactive
 
       - name: Build and push container
         run: |
