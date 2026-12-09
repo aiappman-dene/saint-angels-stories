@@ -29,6 +29,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Anonymous, broad theme counts only. Cloud Run Admin SDK writes these;
+    // the app may read them for inspiration but cannot alter the pool.
+    match /globalKeywords/{keyword} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
     // Job records (created by the server when a /generate request starts).
     // The owning user can poll their own jobs; nobody else can read or
     // mutate them. The server uses Admin SDK which bypasses these rules.

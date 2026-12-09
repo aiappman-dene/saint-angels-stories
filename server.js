@@ -160,6 +160,37 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "";
 const REQUIRE_AUTH_FOR_AI_ROUTES = process.env.REQUIRE_AUTH_FOR_AI_ROUTES !== "false";
 const REQUIRE_APP_CHECK = true;
 const USE_FULL_AI_PIPELINE = false;
+
+// Only broad, child-safe themes may enter the shared inspiration pool. Never
+// store names, locations, family details, photos, or free-form profile text.
+const SHARED_THEME_KEYWORDS = new Set([
+  "animals", "art", "football", "sport", "dance", "dinosaurs", "dragons",
+  "elephants", "fairies", "friendship", "magic", "mermaids", "music",
+  "nature", "pirates", "princesses", "robots", "science", "space",
+  "superheroes", "trains", "unicorns", "vehicles", "cooking", "reading",
+]);
+
+function extractSharedThemeKeywords(values = []) {
+  return [...new Set(values
+    .flatMap((value) => String(value || "").toLowerCase().split(/[^a-z]+/))
+    .filter((word) => SHARED_THEME_KEYWORDS.has(word))
+  )].slice(0, 5);
+}
+
+async function recordSharedThemeKeywords(db, keywords, language) {
+  if (!db || !Array.isArray(keywords) || !keywords.length) return;
+  const batch = db.batch();
+  for (const keyword of extractSharedThemeKeywords(keywords)) {
+    const ref = db.collection("globalKeywords").doc(keyword);
+    batch.set(ref, {
+      keyword,
+      language: String(language || "en-GB").slice(0, 10),
+      count: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+  await batch.commit();
+}
 // =============================
 // App init
 // =============================
@@ -373,6 +404,7 @@ async function refundStory(uid, consumed, db) {
       body("familyMagic").optional(),
       body("bedtimeHour").optional().isInt({ min: 0, max: 23 }),
       body("previousStoryIntensity").optional().isInt({ min: 1, max: 5 }),
+      body("sharedThemeKeywords").optional().isArray({ max: 10 }),
     ],
     async (req, res) => {
       // Hoisted so the outer catch can release activeRequests if anything
@@ -401,7 +433,7 @@ async function refundStory(uid, consumed, db) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeKeywords } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -588,6 +620,7 @@ async function refundStory(uid, consumed, db) {
               .map((s) => sanitizeInput(String(s || "").trim().substring(0, 100)))
               .filter(Boolean)
           : [];
+        const cleanSharedThemeKeywords = extractSharedThemeKeywords(sharedThemeKeywords);
 
         // Bedtime hour — accept from client (local device time) or fall back to server hour
         const cleanBedtimeHour = (() => {
@@ -613,6 +646,7 @@ async function refundStory(uid, consumed, db) {
           familyMagic: cleanFamilyMagic || undefined,
           bedtimeHour: cleanBedtimeHour,
           previousStoryIntensity: cleanPreviousIntensity,
+          globalInspiration: cleanGlobalInspiration,
         };
 
         // Create the job record BEFORE responding. The record stores the
@@ -656,6 +690,7 @@ async function refundStory(uid, consumed, db) {
                   cleanSeriesContext,
                   cleanBeats,
                   length,
+                  sharedThemeKeywords: cleanSharedThemeKeywords,
                 },
               },
             },
@@ -1393,6 +1428,9 @@ async function processFirestoreJob(jobId, db) {
     const _jobStart = Date.now();
     const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
     const { story, title, usedSeed, continuitySummary } = result;
+    await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
+      logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
+    });
     await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
   } catch (err) {

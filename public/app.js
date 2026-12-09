@@ -781,40 +781,20 @@ function getDialectLabel(dialect = getCurrentDialect()) {
 }
 
 // =============================================================================
-// Global Idea Bank — community learning system
-// Stores successful story ideas so future generations can be inspired by
-// what worked well for children of similar ages worldwide.
+// Anonymous shared themes — broad keywords only, never child or family data.
 // =============================================================================
-
-async function saveToGlobalIdeaBank({ originalIdea, storyTitle, ageGroup, type, language }) {
-  if (!state.currentUser || !originalIdea) return;
-  try {
-    // Use shared db instance from firebase-init.js (never create new instance)
-    await addDoc(collection(db, "globalIdeaBank"), {
-      originalIdea,
-      storyTitle: storyTitle || null,
-      ageGroup,
-      type,
-      language,
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    // Non-critical — silently ignore
-  }
-}
 
 async function getGlobalIdeaInspiration(ageGroup, language) {
   try {
-    // Use shared db instance from firebase-init.js (never create new instance)
     const q = query(
-      collection(db, "globalIdeaBank"),
-      where("ageGroup", "==", ageGroup),
-      where("language", "==", language),
-      orderBy("createdAt", "desc"),
-      limit(5)
+      collection(db, "globalKeywords"),
+      limit(20)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data().originalIdea).filter(Boolean);
+    return snap.docs
+      .map((d) => String(d.data()?.keyword || "").trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 5);
   } catch {
     return [];
   }
@@ -2875,6 +2855,7 @@ async function handleGenerate(input) {
       language: getCurrentLanguage(), dialect: state.cachedDialect,
       appearance: child.appearance || undefined,
       globalInspiration: globalIdeas.length ? globalIdeas : undefined,
+      sharedThemeKeywords: Array.isArray(child.interests) ? child.interests.slice(0, 10) : [],
       personalWorld: buildPersonalWorld(child),
     };
     buttonId = mode === "long-surprise" ? "surpriseLongBtn" : null;
@@ -3066,19 +3047,6 @@ async function handleGenerate(input) {
         usedSeed: data?.usedSeed || null,
       });
       if (storyMode === "hero") advanceHeroSeries(storyChildName, title, story);
-    }
-
-    // Global Idea Bank: save every successful story so the system learns
-    // from children worldwide. The "idea" for random stories is the interests
-    // used — this is what other users' Surprise Me picks will be inspired by.
-    if (story && !story.startsWith("No story was returned")) {
-      saveToGlobalIdeaBank({
-        originalIdea: payload.customIdea || payload.interests || "",
-        storyTitle: title || null,
-        ageGroup: Math.round((parseInt(payload.age) || 5) / 2) * 2,
-        type: storyMode,
-        language: getCurrentLanguage(),
-      }).catch(() => {});
     }
 
     // Clear create idea input after generation
