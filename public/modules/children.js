@@ -281,7 +281,6 @@ export async function resetHeroSeries() {
   updateHeroSeriesLabel();
 
   if (!state.currentUser) return;
-  const wasEditing = editingChildIndex !== null;
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { [`series.${child.name}`]: null });
@@ -408,6 +407,7 @@ export async function saveChild() {
     favToy: favToy || "",
   };
 
+  const wasEditing = editingChildIndex !== null;
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
 

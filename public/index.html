@@ -35,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Lexend:wght@400;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles/app-rebuild.css?v=20261209c" />
-  <link rel="preload" href="/app.js?v=20261209c" as="script" crossorigin="anonymous" />
+  <link rel="preload" href="/app.js?v=20261209d" as="script" crossorigin="anonymous" />
   <script src="/app-bridge.js" defer></script>
   <script src="/consent.js" defer></script>
 </head>
@@ -519,40 +519,40 @@
         </div>
 
         <div class="card notif-settings-card">
-          <h2>🔔 Bedtime Reminders</h2>
-          <p class="hint">A gentle nightly nudge when it's story time.</p>
+          <h2 data-i18n="bedtime_reminders_heading">🔔 Bedtime Reminders</h2>
+          <p class="hint" data-i18n="bedtime_reminders_hint">A gentle nightly nudge when it's story time.</p>
           <label class="toggle-label">
             <input type="checkbox" id="notifToggle" />
             <span class="toggle-slider"></span>
-            <span>Enable bedtime reminders</span>
+            <span data-i18n="enable_bedtime_reminders">Enable bedtime reminders</span>
           </label>
           <div class="notif-time-row hidden" id="notifTimeRow">
-            <label for="notifTime">Reminder time</label>
+            <label for="notifTime" data-i18n="reminder_time">Reminder time</label>
             <input type="time" id="notifTime" value="19:30" />
           </div>
-          <p class="notif-hint">We'll remind you gently — no spammy notifications, ever.</p>
+          <p class="notif-hint" data-i18n="bedtime_reminders_note">We'll remind you gently — no spammy notifications, ever.</p>
         </div>
 
         <div class="card">
-          <h2>Anonymous theme inspiration</h2>
-          <p class="hint">Help inspire other children with broad themes such as dragons, football, or elephants. Names, photos, family details, and private stories are never shared.</p>
+          <h2 data-i18n="anonymous_theme_heading">Anonymous theme inspiration</h2>
+          <p class="hint" data-i18n="anonymous_theme_hint">Help inspire other children with broad themes such as dragons, football, or elephants. Names, photos, family details, and private stories are never shared.</p>
           <label class="toggle-label">
             <input type="checkbox" id="shareAnonymousThemesToggle" />
             <span class="toggle-slider"></span>
-            <span>Allow anonymous theme sharing</span>
+            <span data-i18n="allow_anonymous_themes">Allow anonymous theme sharing</span>
           </label>
         </div>
 
         <div class="card">
-          <h2>Story sensitivity</h2>
-          <p class="hint">Choose topics to avoid. These preferences stay private to your account and guide every new written story.</p>
+          <h2 data-i18n="story_sensitivity_heading">Story sensitivity</h2>
+          <p class="hint" data-i18n="story_sensitivity_hint">Choose topics to avoid. These preferences stay private to your account and guide every new written story.</p>
           <label class="toggle-label">
             <input type="checkbox" id="gentleOnlyToggle" />
             <span class="toggle-slider"></span>
-            <span>Keep every story extra gentle</span>
+            <span data-i18n="keep_stories_gentle">Keep every story extra gentle</span>
           </label>
-          <label class="field-label" for="avoidTopicsInput">Topics to avoid</label>
-          <input id="avoidTopicsInput" class="text-input" type="text" maxlength="240" placeholder="For example: storms, separation, hospitals" autocomplete="off" />
+          <label class="field-label" for="avoidTopicsInput" data-i18n="topics_to_avoid">Topics to avoid</label>
+          <input id="avoidTopicsInput" class="text-input" type="text" maxlength="240" placeholder="For example: storms, separation, hospitals" data-i18n-ph="topics_to_avoid_placeholder" autocomplete="off" />
           <p class="hint">Separate topics with commas. Names and private family details are not stored here.</p>
         </div>
 
@@ -984,6 +984,6 @@
   <script src="/crashlytics.js" defer></script>
   <script src="/error-boundary.js" defer></script>
   <script src="/story-cache.js" defer></script>
-  <script type="module" src="/app.js?v=20261209c" defer></script>
+  <script type="module" src="/app.js?v=20261209d" defer></script>
 </body>
 </html>

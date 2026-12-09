@@ -332,3 +332,11 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .hv2-avatar[data-skin-tone="very-deep"] { background: linear-gradient(135deg,#5b332b,#321d1d); color: #fff5df; }
 .hv2-avatar[data-glasses="yes"] { box-shadow: 0 0 0 3px rgba(255,220,130,.78), 0 0 0 6px rgba(20,12,42,.7); }
 @media (max-width: 420px) { .appearance-grid { grid-template-columns: 1fr; } }
+
+/* Accessibility preferences: preserve the existing layout while changing reading comfort. */
+body.dyslexia { letter-spacing: .015em; }
+body.dyslexia input, body.dyslexia select, body.dyslexia textarea, body.dyslexia button,
+body.dyslexia .hint, body.dyslexia p, body.dyslexia label, body.dyslexia span { line-height: 1.65; }
+body.neuro * { scroll-behavior: auto !important; }
+body.neuro .card, body.neuro .page-scroll { animation: none !important; transition: none !important; }
+body.neuro .hint, body.neuro p { line-height: 1.75; }
