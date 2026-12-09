@@ -1,0 +1,89 @@
+name: Cloud Run Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: saint-angels-stories-cloud-run
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: saint-angels-stories
+  REGION: europe-west2
+  SERVICE: saint-angels-stories-api
+  REPOSITORY: saint-angels-stories
+  IMAGE: europe-west2-docker.pkg.dev/saint-angels-stories/saint-angels-stories/saint-angels-stories-api:${{ github.sha }}
+  RUNTIME_SERVICE_ACCOUNT: saint-angels-stories-api@saint-angels-stories.iam.gserviceaccount.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Configure Docker authentication
+        run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
+
+      - name: Build and push container
+        run: |
+          set -euo pipefail
+          docker build --tag "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Deploy Cloud Run service
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$GEMINI_API_KEY" || { echo "GEMINI_API_KEY is required" >&2; exit 1; }
+          ENV_VARS="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,ALLOWED_ORIGINS=https://localhost\\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false"
+          if [ -n "${STRIPE_SECRET_KEY:-}" ]; then
+            test -n "${STRIPE_WEBHOOK_SECRET:-}" || { echo "STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET_KEY is set" >&2; exit 1; }
+            ENV_VARS="$ENV_VARS,STRIPE_SECRET_KEY=$STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET"
+          fi
+          gcloud run deploy "$SERVICE" \
+            --project="$PROJECT_ID" \
+            --region="$REGION" \
+            --image="$IMAGE" \
+            --service-account="$RUNTIME_SERVICE_ACCOUNT" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --min=0 \
+            --max=3 \
+            --set-env-vars="$ENV_VARS" \
+            --quiet
+
+      - name: Set BASE_URL and verify health
+        run: |
+          set -euo pipefail
+          BASE_URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
+          test -n "$BASE_URL" || { echo "Cloud Run did not return a service URL" >&2; exit 1; }
+          gcloud run services update "$SERVICE" \
+            --project="$PROJECT_ID" \
+            --region="$REGION" \
+            --update-env-vars="BASE_URL=$BASE_URL" \
+            --quiet
+          curl --fail --silent --show-error "$BASE_URL/health"
+          curl --fail --silent --show-error "$BASE_URL/privacy-policy" >/dev/null
+          curl --fail --silent --show-error "$BASE_URL/delete-account" >/dev/null
+          echo "BASE_URL=$BASE_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Cloud Run URL: $BASE_URL"
