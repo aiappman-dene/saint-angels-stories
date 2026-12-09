@@ -33,6 +33,8 @@ env:
   REPOSITORY: saint-angels-stories
   IMAGE: europe-west2-docker.pkg.dev/saint-angels-stories/saint-angels-stories/saint-angels-stories-api:${{ github.sha }}
   RUNTIME_SERVICE_ACCOUNT: saint-angels-stories-api@saint-angels-stories.iam.gserviceaccount.com
+  GITHUB_WIF_PROVIDER: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
+  GITHUB_DEPLOY_SERVICE_ACCOUNT: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
 
 jobs:
   deploy:
@@ -45,8 +47,8 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ env.GITHUB_WIF_PROVIDER }}
+          service_account: ${{ env.GITHUB_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Set up Google Cloud CLI
         uses: google-github-actions/setup-gcloud@v2
