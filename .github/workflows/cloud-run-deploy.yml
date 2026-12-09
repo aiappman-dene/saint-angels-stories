@@ -95,7 +95,12 @@ jobs:
           GOOGLE_PLAY_BILLING_ENABLED: "false"
           EOF
           SECRET_PAIRS=()
-          for SECRET_NAME in GEMINI_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+          if ! gcloud secrets describe GEMINI_API_KEY --project="$PROJECT_ID" >/dev/null 2>&1; then
+            echo "Required GEMINI_API_KEY secret is missing or inaccessible" >&2
+            exit 1
+          fi
+          SECRET_PAIRS+=("GEMINI_API_KEY=GEMINI_API_KEY:latest")
+          for SECRET_NAME in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
             if gcloud secrets describe "$SECRET_NAME" --project="$PROJECT_ID" >/dev/null 2>&1; then
               SECRET_PAIRS+=("$SECRET_NAME=$SECRET_NAME:latest")
             fi
