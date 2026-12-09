@@ -20,6 +20,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: platform-security
     timeout-minutes: 30
     env:
       CLOUD_RUN_URL: ${{ secrets.CLOUD_RUN_URL }}
