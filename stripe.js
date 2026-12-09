@@ -14,6 +14,12 @@ const PRICE_IDS = {
   pack: process.env.STRIPE_PRICE_PACK,
 };
 
+// The displayed and accepted subscription price is £5.99 per month. The
+// external Stripe Price object remains environment-configured, but checkout
+// must refuse a price object that does not match this contract.
+const SUBSCRIPTION_PRICE_MINOR = 599;
+const SUBSCRIPTION_CURRENCY = "gbp";
+
 function addOneMonth(ts) {
   const d = new Date(ts);
   d.setMonth(d.getMonth() + 1);
@@ -74,6 +80,20 @@ export async function createCheckoutSession(req, res) {
   }
 
   try {
+    if (type === "subscription") {
+      const price = await stripe.prices.retrieve(priceId);
+      const recurring = price.recurring || {};
+      if (
+        price.unit_amount !== SUBSCRIPTION_PRICE_MINOR ||
+        String(price.currency || "").toLowerCase() !== SUBSCRIPTION_CURRENCY ||
+        recurring.interval !== "month"
+      ) {
+        console.error("Stripe subscription price does not match the £5.99/month GBP contract.");
+        return res.status(503).json({
+          error: "Subscription pricing is temporarily unavailable. Please try again later.",
+        });
+      }
+    }
     const base = String(process.env.BASE_URL || "").trim().replace(/\/$/, "");
     if (!base) {
       return res.status(503).json({ disabled: true, message: "Payments are not configured for this Cloud Run service." });

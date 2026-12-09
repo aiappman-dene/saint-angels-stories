@@ -27,6 +27,8 @@ GOOGLE_PLAY_BILLING_ENABLED=false
 
 `GEMINI_API_KEY`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` are accepted as Secret Manager values. Stripe Checkout is retained only as a server-side legacy compatibility route; the Android client never redirects to it. Android purchases use the `/api/google-play/verify` contract and must remain fail-closed until Google Play Developer API verification is configured with Cloud Run ADC.
 
+The canonical subscription price is **£5.99 per month** (`599` minor GBP units). If Stripe is enabled, set `STRIPE_PRICE_SUBSCRIPTION` to a Stripe Price object whose amount is 599 GBP and whose recurring interval is monthly. The server checks those values before creating subscription checkout and returns an error instead of charging a mismatched Price object. One-off and pack Price IDs remain separate products. Google Play must have a matching monthly subscription product configured in Play Console before `GOOGLE_PLAY_BILLING_ENABLED` is changed from `false`; this repository does not invent or enable that external product ID.
+
 Firebase App Check remains required on `/generate`, `/polish`, and `/api/guest/generate-oneoff`. Native requests must supply a valid App Check token from the Android-compatible App Check configuration.
 
 ## Exact Cloud Run API deployment command

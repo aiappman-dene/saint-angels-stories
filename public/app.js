@@ -1026,7 +1026,7 @@ async function saveStoryDialect(nextDialect) {
 
 
 // =============================================================================
-// Free Trial (7 days, 7 stories, no Long Hero)
+// Paid access state (no free trial)
 // =============================================================================
 
 function daysBetween(isoA, isoB) {
@@ -1036,7 +1036,7 @@ function daysBetween(isoA, isoB) {
   return Math.floor((b - a) / (1000 * 60 * 60 * 24));
 }
 
-/** Initialise a trial record on first login if one does not yet exist. */
+/** Initialise the paid-access state on first login. */
 async function ensureTrialInitialised() {
   state.cachedTrial = {
     startedAt: new Date().toISOString(),
@@ -1045,7 +1045,7 @@ async function ensureTrialInitialised() {
   };
 }
 
-/** Returns { active, expired, paid, daysLeft, storiesLeft } for the current user. */
+/** Returns the current paid-access state for the user. */
 function getTrialStatus() {
   return { active: false, expired: false, paid: true, daysLeft: Infinity, storiesLeft: Infinity };
 }
@@ -1061,7 +1061,7 @@ function renderPremiumUI() {
   // Premium status UI removed — not displayed in the app
 }
 
-/** Update the banner + paywall visibility based on current trial status. */
+/** Update access UI from the current paid-access state. */
 function renderTrialState() {
   renderPremiumUI();
   updatePackVisibility();
@@ -1088,14 +1088,14 @@ function renderTrialState() {
     return;
   }
 
-  // Active trial: show banner, hide paywall, lock long hero
+  // Unpaid access: show the paywall and lock the long hero
   paywall.classList.add("hidden");
   lockLongHeroOption(true);
   const warn = status.daysLeft <= 2 || status.storiesLeft <= 2;
   banner.classList.toggle("warning", warn);
   const dayTxt = status.daysLeft === 1 ? "1 day" : `${status.daysLeft} days`;
   const storyTxt = status.storiesLeft === 1 ? "1 story" : `${status.storiesLeft} stories`;
-  banner.textContent = `Free trial — ${dayTxt} left · ${storyTxt} remaining`;
+  banner.textContent = "Subscribe for immediate access — £5.99/month";
   banner.classList.remove("hidden");
 }
 
@@ -1256,7 +1256,7 @@ function showSoftPremiumUpsell(childName) {
       </div>
       <div class="guest-soft-upsell-actions">
         <button id="softUpsellClose" class="btn secondary">${t("upsell_later")}</button>
-        <button id="softUpsellBuy" class="btn primary">&pound;6.99/month</button>
+        <button id="softUpsellBuy" class="btn primary">&pound;5.99/month</button>
       </div>
     </div>
   `;
@@ -2628,7 +2628,7 @@ function displayStory(title, text, context = {}) {
 // Story Generation — Main handler
 // =============================================================================
 
-// Re-entry guard: prevents double-clicks from eating 2 trial stories
+// Re-entry guard: prevents double-clicks from consuming two stories
 let generationInProgress = false;
 // Expose to story-cache.js so background fill pauses during user generation
 window._dtGenerationInProgress = () => generationInProgress;
@@ -3171,7 +3171,7 @@ async function handleGenerate(input) {
       if (moodInput) moodInput.value = "";
     }
 
-    // Count this story against the trial cap
+    // Count this story against the current access limit
     if (story && !story.startsWith("No story was returned")) {
       recordStoryUsed();
     }
@@ -3378,7 +3378,7 @@ async function handleGenerate(input) {
     const ctx = { childName: fallbackChild?.name, mode: fallbackMode };
     displayStory(displayTitle || fallbackTitle, finalText, ctx);
 
-    // Count it toward the trial only if the child was really generated for
+    // Count it toward the current access limit only if the child was really generated for
     recordStoryUsed();
     // Mark first story as done so loading messages personalise correctly going forward
     try { localStorage.setItem("dt-first-story", "1"); } catch {}
