@@ -12,7 +12,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t, getCurrentLanguage } from "./i18n.js?v=20260611a";
+import { t, getCurrentLanguage } from "./i18n.js?v=20261209f";
 import { showToast } from "./toast.js";
 import { formatName } from "./utils.js";
 

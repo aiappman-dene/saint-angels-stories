@@ -9,7 +9,7 @@
  *   - building paragraph DOM (mirrored across the two existing containers)
  *   - scheduling the paragraph-by-paragraph reveal with a calm cadence
  *   - tap-to-continue alternative
- *   - prefers-reduced-motion handling (instant reveal, no staggering)
+ *   - neuro mode and prefers-reduced-motion (instant reveal, no timers)
  *
  * What this module does NOT touch:
  *   - generation pipeline, network, app state
@@ -19,6 +19,8 @@
  *
  * Visual transition lives entirely in components/story-reveal.css.
  */
+
+import { t } from "../modules/i18n.js?v=20261209f";
 
 // Bedtime-calibrated reveal cadence (ms per paragraph).
 // All values stay within the 600-1400ms window the UX spec calls for.
@@ -80,21 +82,24 @@ export function revealStory(opts = {}) {
     isRevealing: true,
     onComplete: typeof onComplete === "function" ? onComplete : null,
     _timer: null,
-    _tapBtn: null
+    _tapBtn: null,
+    _tapBtns: [],
+    _motionCleanup: null,
+    _completed: false,
+    outputEl,
+    readingEl
   };
   activeReveal = state;
 
-  // Reduced motion: reveal everything immediately, no staggering.
-  if (prefersReducedMotion()) {
-    elements.forEach(showPair);
-    state.isRevealing = false;
-    state.index = elements.length;
-    fireComplete(state);
+  // Calm mode does not change the saved auto/tap preference.
+  if (requiresReducedMotion(state)) {
+    finishReveal(state);
     return state;
   }
+  watchMotionPreference(state);
 
   if (revealMode === "tap") {
-    runTapReveal(state, outputEl);
+    runTapReveal(state, outputEl, readingEl);
   } else {
     runAutoReveal(state);
   }
@@ -108,8 +113,7 @@ export function revealStory(opts = {}) {
 export function cancelReveal() {
   if (!activeReveal) return;
   activeReveal.isRevealing = false;
-  if (activeReveal._timer)  { clearTimeout(activeReveal._timer); activeReveal._timer = null; }
-  if (activeReveal._tapBtn) { activeReveal._tapBtn.remove();      activeReveal._tapBtn = null; }
+  cleanUpReveal(activeReveal);
   activeReveal = null;
 }
 
@@ -154,53 +158,59 @@ function showPair(pair) {
 
 function runAutoReveal(state) {
   if (!state.isRevealing) return;
+  if (requiresReducedMotion(state)) {
+    finishReveal(state);
+    return;
+  }
   if (state.index >= state.elements.length) {
-    state.isRevealing = false;
-    fireComplete(state);
+    finishReveal(state);
     return;
   }
   showPair(state.elements[state.index]);
   state.index += 1;
+  if (state.index >= state.elements.length) {
+    finishReveal(state);
+    return;
+  }
 
   const delay = pickDelay(state.storyMode);
   state._timer = setTimeout(() => {
+    state._timer = null;
     if (state !== activeReveal) return;
     runAutoReveal(state);
   }, delay);
 }
 
-function runTapReveal(state, container) {
-  if (!container) {
+function runTapReveal(state, outputEl, readingEl) {
+  const containers = [...new Set([outputEl, readingEl].filter(Boolean))];
+  if (!containers.length) {
     // No container to host the button — fall back to auto so we never strand the reader.
     runAutoReveal(state);
     return;
   }
-  const btn = document.createElement("button");
-  btn.className = "tap-next-btn";
-  btn.type = "button";
-  btn.textContent = "Tap to continue";
-  state._tapBtn = btn;
-
-  btn.addEventListener("click", () => {
+  const onNext = () => {
     if (state !== activeReveal || !state.isRevealing) return;
     if (state.index >= state.elements.length) {
-      btn.remove();
-      state._tapBtn = null;
-      state.isRevealing = false;
-      fireComplete(state);
+      finishReveal(state);
       return;
     }
     showPair(state.elements[state.index]);
     state.index += 1;
     if (state.index >= state.elements.length) {
-      btn.remove();
-      state._tapBtn = null;
-      state.isRevealing = false;
-      fireComplete(state);
+      finishReveal(state);
     }
-  });
-
-  container.appendChild(btn);
+  };
+  for (const container of containers) {
+    const btn = document.createElement("button");
+    btn.className = "tap-next-btn";
+    btn.type = "button";
+    btn.dataset.i18n = "reader_tap_continue";
+    btn.textContent = t("reader_tap_continue");
+    btn.addEventListener("click", onNext);
+    state._tapBtns.push(btn);
+    container.appendChild(btn);
+  }
+  state._tapBtn = state._tapBtns[0];
 }
 
 function pickDelay(storyMode) {
@@ -208,16 +218,60 @@ function pickDelay(storyMode) {
   return range.min + Math.random() * (range.max - range.min);
 }
 
-function prefersReducedMotion() {
+function motionQuery() {
   try {
-    return window.matchMedia &&
-           window.matchMedia("(prefers-reduced-motion: reduce)").matches === true;
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)") || null;
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
+function requiresReducedMotion(state) {
+  return motionQuery()?.matches === true ||
+    document.body?.classList.contains("neuro") === true ||
+    Boolean(state.outputEl?.closest(".neuro") || state.readingEl?.closest(".neuro"));
+}
+
+function watchMotionPreference(state) {
+  const query = motionQuery();
+  const onChange = () => {
+    if (state === activeReveal && state.isRevealing && requiresReducedMotion(state)) {
+      finishReveal(state);
+    }
+  };
+  window.addEventListener("dt-accessibility-change", onChange);
+  if (query?.addEventListener) query.addEventListener("change", onChange);
+  else query?.addListener?.(onChange);
+  state._motionCleanup = () => {
+    window.removeEventListener("dt-accessibility-change", onChange);
+    if (query?.removeEventListener) query.removeEventListener("change", onChange);
+    else query?.removeListener?.(onChange);
+  };
+}
+
+function cleanUpReveal(state) {
+  if (state._timer !== null) {
+    clearTimeout(state._timer);
+    state._timer = null;
+  }
+  state._tapBtns.forEach((btn) => btn.remove());
+  state._tapBtns = [];
+  state._tapBtn = null;
+  state._motionCleanup?.();
+  state._motionCleanup = null;
+}
+
+function finishReveal(state) {
+  state.elements.forEach(showPair);
+  state.index = state.elements.length;
+  state.isRevealing = false;
+  cleanUpReveal(state);
+  fireComplete(state);
+}
+
 function fireComplete(state) {
+  if (state._completed) return;
+  state._completed = true;
   if (state.onComplete) {
     try { state.onComplete(); }
     catch (err) { console.warn("[story-reveal] onComplete threw:", err && err.message); }

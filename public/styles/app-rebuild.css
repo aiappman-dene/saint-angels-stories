@@ -129,11 +129,28 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .welcome-body, .intro-body, .wizard-hint, .lang-subtitle, .lang-hint { color: var(--sa-muted); }
 .lang-grid, .settings-lang-grid, .wizard-interests { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .lang-btn, .wizard-chip, .wizard-gender-btn { padding: 13px 10px; color: var(--sa-text); border: 1px solid var(--sa-line); border-radius: 14px; background: rgba(255,255,255,.06); cursor: pointer; }
-.lang-btn.active, .wizard-chip.active, .wizard-chip.selected, .wizard-gender-btn.active, .wizard-gender-btn.selected { color: #171225; border-color: var(--sa-gold); background: var(--sa-gold); box-shadow: 0 8px 18px rgba(246,198,91,.22); }
+.lang-btn.active, .lang-btn.selected, .wizard-chip.active, .wizard-chip.selected, .wizard-gender-btn.active, .wizard-gender-btn.selected { color: #171225; border-color: var(--sa-gold); background: var(--sa-gold); box-shadow: 0 8px 18px rgba(246,198,91,.22); }
 .wizard-gender-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
 .wizard-gender-btn { min-height: 58px; font-weight: 900; }
 .reading-mode, .story-output { color: var(--sa-text); }
 .story-output, .reading-content { padding: 22px; border: 1px solid var(--sa-line); border-radius: var(--sa-radius); background: linear-gradient(150deg, rgba(35,39,85,.96), rgba(13,16,40,.96)); }
+.reading-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  background: var(--sa-bg);
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 18px calc(40px + env(safe-area-inset-bottom, 0px));
+}
+.reading-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 650px; margin: 0 auto 12px; }
+.reading-tools { display: flex; gap: 6px; }
+.reading-header .back-btn, .reading-tools .mode-toggle { min-height: 44px; }
+.reading-tools .mode-toggle { min-width: 44px; padding: 8px; border: 1px solid var(--sa-line); border-radius: 12px; color: var(--sa-text); background: transparent; cursor: pointer; }
+.reading-tools .mode-toggle:focus-visible { outline: 3px solid var(--sa-gold); outline-offset: 3px; }
+.reading-content { max-width: 650px; margin: 0 auto; }
+.tap-next-btn { min-height: 44px; padding: 10px 16px; border: 1px solid var(--sa-line-gold); border-radius: 12px; color: var(--sa-gold-light); background: transparent; cursor: pointer; }
 .legal-page { min-height: 100dvh; overflow: auto; padding: 24px 18px; background: var(--sa-bg); }
 .legal-shell { max-width: 720px; margin: 0 auto; }
 .legal-card { color: var(--sa-muted); }
@@ -334,20 +351,61 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 @media (max-width: 420px) { .appearance-grid { grid-template-columns: 1fr; } }
 
 /* Accessibility preferences: preserve the existing layout while changing reading comfort. */
-body.dyslexia, body.dyslexia button, body.dyslexia input, body.dyslexia select, body.dyslexia textarea,
-body.dyslexia .hint, body.dyslexia p, body.dyslexia label, body.dyslexia span,
-.reading-mode.dyslexia, .reading-mode.dyslexia button {
-  font-family: "Lexend", "Nunito", "Segoe UI", system-ui, sans-serif;
-  letter-spacing: .03em;
+@font-face {
+  font-family: "Lexend Reading";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/lexend-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Lexend Reading";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/lexend-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+body.dyslexia, body.dyslexia *, body.dyslexia *::before, body.dyslexia *::after,
+.reading-mode.dyslexia, .reading-mode.dyslexia * {
+  /* Verdana is a distinct, locally available fallback when web fonts are offline. */
+  font-family: "Lexend Reading", Verdana, "Segoe UI", sans-serif !important;
+  letter-spacing: .03em !important;
 }
 body.dyslexia p, body.dyslexia label, body.dyslexia .hint,
 body.dyslexia input, body.dyslexia select, body.dyslexia textarea,
-.reading-mode.dyslexia .reading-text { line-height: 1.8; }
+.reading-mode.dyslexia .reading-text, .reading-mode.dyslexia .story-paragraph { line-height: 1.8; }
 body.neuro, body.neuro button, body.neuro input, body.neuro select, body.neuro textarea,
 body.neuro .hint, body.neuro p, body.neuro label, body.neuro span,
 .reading-mode.neuro { line-height: 1.75; }
-body.neuro *, .reading-mode.neuro * { scroll-behavior: auto !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
-body.neuro .card, body.neuro .page-scroll, .reading-mode.neuro .reading-content { animation: none !important; transition: none !important; }
-body.neuro .hint, body.neuro p, .reading-mode.neuro .reading-text { line-height: 1.9; }
-.reading-mode.dyslexia .reading-text, .reading-mode.dyslexia .reading-title, .reading-mode.dyslexia .reading-subtitle,
-.reading-mode.neuro .reading-text, .reading-mode.neuro .reading-title, .reading-mode.neuro .reading-subtitle { font-family: "Lexend", "Nunito", "Segoe UI", system-ui, sans-serif; }
+html:has(body.neuro), body.neuro, body.neuro::before, body.neuro::after,
+body.neuro *, body.neuro *::before, body.neuro *::after,
+.reading-mode.neuro, .reading-mode.neuro::before, .reading-mode.neuro::after,
+.reading-mode.neuro *, .reading-mode.neuro *::before, .reading-mode.neuro *::after {
+  scroll-behavior: auto !important;
+  animation: none !important;
+  transition: none !important;
+}
+body.neuro .btn:active, body.neuro .nav-create:active,
+body.neuro .story-mode-card:active, body.neuro .story-mode-card:hover,
+body.neuro .story-mode-card:focus-visible { transform: none; }
+body.neuro .hint, body.neuro p, .reading-mode.neuro .reading-text,
+.reading-mode.neuro .story-paragraph { line-height: 1.9; }
+
+#toggleDyslexiaFont[aria-pressed="true"] {
+  color: #171225;
+  background: var(--sa-gold);
+  border-color: var(--sa-gold);
+}
+
+/* Disable, rather than accelerate, infinite effects and their pseudo-elements. */
+@media (prefers-reduced-motion: reduce) {
+  html, body, *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .btn:active, .nav-create:active, .story-mode-card:active,
+  .story-mode-card:hover, .story-mode-card:focus-visible { transform: none; }
+}

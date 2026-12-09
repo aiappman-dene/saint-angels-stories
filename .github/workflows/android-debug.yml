@@ -2,6 +2,12 @@ name: Android Debug APK
 
 on:
   workflow_dispatch:
+    inputs:
+      run_ui_tests:
+        description: "Run guest-only Settings/reader WebView test on a fresh Android emulator"
+        required: false
+        default: false
+        type: boolean
   push:
     branches: [main]
     paths:
@@ -18,7 +24,8 @@ permissions:
 jobs:
   debug-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Preserve the normal 30-minute push/default build budget.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true && 60 || 30 }}
     env:
       ANDROID_VERSION_CODE: ${{ github.run_number }}
       ANDROID_VERSION_NAME: "1.0.${{ github.run_number }}"
@@ -53,10 +60,69 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      # Upload before ANY optional test setup/build/emulator step. The downloadable
+      # app artifact remains available even when an opted-in test step fails.
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: saint-angels-stories-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+      # Same runner/keystore as app-debug.apk: no key sharing or app re-signing.
+      # Only assemble the test APK; do not use connectedCheck (the Capacitor
+      # template class is unrelated and has an incorrect package assertion).
+      - name: Assemble opt-in instrumentation APK only
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        working-directory: android
+        run: |
+          mkdir -p ../ui-test-apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../ui-test-apk/app-debug.apk
+          ./gradlew :app:assembleDebugAndroidTest --no-daemon --stacktrace
+
+      - name: Enable Linux KVM for opt-in test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        run: |
+          mkdir -p ui-test-results
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run only the opt-in real Android WebView test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # API 35 Google APIs x86_64 supplies modern Chromium WebView. Keep
+          # Internet/DNS enabled for the real Firebase ES imports at bootstrap.
+          # The test blocks subsequent fetch/XHR/beacon traffic before interactions.
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 2048M
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -dns-server 8.8.8.8
+          # Each script line is a separate shell; keep compound commands together.
+          script: |
+            mkdir -p ui-test-results
+            adb shell dumpsys webviewupdate > ui-test-results/webview.txt
+            cat ui-test-results/webview.txt
+            adb logcat -c
+            sha256sum ui-test-apk/app-debug.apk > ui-test-results/tested-apk.sha256
+            adb install -r ui-test-apk/app-debug.apk
+            adb shell pm clear com.saintangelsstories.app
+            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            timeout 480s adb shell am instrument -w -r -e class com.saintangelsstories.app.SettingsWebViewTest -e runSettingsUiTest true com.saintangelsstories.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test-results/instrumentation.txt 2>&1; result=$?; timeout 15s adb logcat -d -v threadtime > ui-test-results/logcat.txt 2>&1 || true; cat ui-test-results/instrumentation.txt; test "$result" -eq 0 && grep -Eq '^OK \(1 test\)' ui-test-results/instrumentation.txt && ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=' ui-test-results/instrumentation.txt
+
+      - name: Upload opt-in emulator test diagnostics even on failure
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: saint-angels-stories-settings-ui-test-results
+          path: |
+            ui-test-results/**
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: warn
           retention-days: 14

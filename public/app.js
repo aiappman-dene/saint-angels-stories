@@ -33,18 +33,18 @@ import {
   revealStory as dtRevealStory,
   cancelReveal as dtCancelReveal,
   getActiveReveal as dtGetActiveReveal
-} from "./components/story-reveal.js";
+} from "./components/story-reveal.js?v=20261209f";
 
-import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20261209b';
+import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20261209f';
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
-import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js';
+import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js?v=20261209f';
 import { state } from './modules/app-state.js';
 import { showToast } from './modules/toast.js';
-import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20260611a';
-import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20260611a';
-import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js';
-import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209c';
+import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20261209f';
+import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20261209f';
+import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
+import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
 
 // =============================================================================
 // APP CONFIGURATION
@@ -250,12 +250,43 @@ async function refreshTeddyState(animated = false) {
 // =============================================================================
 // Accessibility Modes: Dyslexia Friendly & Neurodivergent Friendly
 // =============================================================================
+const accessibilityPreferences = { dyslexia: false, neuro: false };
+
+function loadAccessibilityPreferences() {
+  try {
+    const canonical = localStorage.getItem("dt-dyslexia");
+    const legacy = localStorage.getItem("readingDyslexia");
+    // An explicit canonical "0" wins over a stale legacy "1".
+    accessibilityPreferences.dyslexia = (canonical ?? legacy) === "1";
+    accessibilityPreferences.neuro = localStorage.getItem("dt-neuro") === "1";
+    if (canonical === null && legacy !== null) {
+      localStorage.setItem("dt-dyslexia", legacy === "1" ? "1" : "0");
+    }
+    localStorage.removeItem("readingDyslexia");
+  } catch {
+    // Storage may be unavailable; the controls still work for this session.
+  }
+}
+
+loadAccessibilityPreferences();
+
 function isDyslexiaModeEnabled() {
-  return localStorage.getItem("dt-dyslexia") === "1" || localStorage.getItem("readingDyslexia") === "1";
+  return accessibilityPreferences.dyslexia;
 }
 
 function isNeuroModeEnabled() {
-  return localStorage.getItem("dt-neuro") === "1";
+  return accessibilityPreferences.neuro;
+}
+
+function setAccessibilityMode(mode, enabled) {
+  if (!(mode in accessibilityPreferences)) return;
+  accessibilityPreferences[mode] = Boolean(enabled);
+  try {
+    // Persist off as well as on; never let a legacy value resurrect the mode.
+    localStorage.setItem(mode === "dyslexia" ? "dt-dyslexia" : "dt-neuro", enabled ? "1" : "0");
+    if (mode === "dyslexia") localStorage.removeItem("readingDyslexia");
+  } catch {}
+  applyAccessibilityState();
 }
 
 function applyAccessibilityState() {
@@ -273,17 +304,33 @@ function applyAccessibilityState() {
   if (dyslexiaToggle) dyslexiaToggle.checked = dyslexiaOn;
   if (neuroToggle) neuroToggle.checked = neuroOn;
   const dyslexiaBtn = document.getElementById("toggleDyslexiaFont");
-  if (dyslexiaBtn) dyslexiaBtn.classList.toggle("active", dyslexiaOn);
+  if (dyslexiaBtn) {
+    dyslexiaBtn.classList.toggle("active", dyslexiaOn);
+    dyslexiaBtn.setAttribute("aria-pressed", String(dyslexiaOn));
+  }
+  // Let an in-flight reveal stop its timers as soon as calm mode is enabled.
+  window.dispatchEvent(new CustomEvent("dt-accessibility-change", {
+    detail: { dyslexia: dyslexiaOn, neuro: neuroOn }
+  }));
 }
+
+window.addEventListener("storage", (event) => {
+  if (event.key === null || ["dt-dyslexia", "dt-neuro", "readingDyslexia"].includes(event.key)) {
+    loadAccessibilityPreferences();
+    applyAccessibilityState();
+  }
+});
 
 document.addEventListener('DOMContentLoaded', () => {
   const dyslexiaToggle = document.getElementById('dyslexiaToggle');
   const neuroToggle = document.getElementById('neuroToggle');
   const readingToggle = document.getElementById("readingModeToggle");
 
-  if (!localStorage.getItem("dt-reading-mode")) {
-    localStorage.setItem("dt-reading-mode", "auto");
-  }
+  try {
+    if (!localStorage.getItem("dt-reading-mode")) {
+      localStorage.setItem("dt-reading-mode", "auto");
+    }
+  } catch {}
 
   // =============================
   // READING MODE TOGGLE
@@ -303,22 +350,12 @@ document.addEventListener('DOMContentLoaded', () => {
   // Toggle handlers
   if (dyslexiaToggle) {
     dyslexiaToggle.addEventListener('change', () => {
-      if (dyslexiaToggle.checked) {
-        localStorage.setItem('dt-dyslexia', '1');
-      } else {
-        localStorage.removeItem('dt-dyslexia');
-      }
-      applyAccessibilityState();
+      setAccessibilityMode("dyslexia", dyslexiaToggle.checked);
     });
   }
   if (neuroToggle) {
     neuroToggle.addEventListener('change', () => {
-      if (neuroToggle.checked) {
-        localStorage.setItem('dt-neuro', '1');
-      } else {
-        localStorage.removeItem('dt-neuro');
-      }
-      applyAccessibilityState();
+      setAccessibilityMode("neuro", neuroToggle.checked);
     });
   }
 });
@@ -955,7 +992,7 @@ function renderDialectControls() {
   }
 
   if (status) {
-    status.textContent = `Stories will use ${getDialectLabel(dialect)} spelling and phrasing.`;
+    status.textContent = t("dialect_status", { dialect: t(dialect === DIALECT_AMERICAN ? "dialect_american" : "dialect_british") });
   }
 }
 
@@ -1515,12 +1552,7 @@ function enterReadingMode() {
   if (localStorage.getItem("readingDark") === "1") {
     readingMode.classList.add("dark");
   }
-  const dyslexiaOn = isDyslexiaModeEnabled();
-  const neuroOn = isNeuroModeEnabled();
-  readingMode.classList.toggle("dyslexia", dyslexiaOn);
-  readingMode.classList.toggle("neuro", neuroOn);
-  const dyslexiaBtn = $("toggleDyslexiaFont");
-  if (dyslexiaBtn) dyslexiaBtn.classList.toggle("active", dyslexiaOn);
+  applyAccessibilityState();
 
   readingMode.classList.remove("hidden");
   document.body.style.overflow = "hidden"; // Prevent background scroll
@@ -1572,16 +1604,7 @@ function setupReadingModeEvents() {
 
   if (dyslexiaBtn) {
     dyslexiaBtn.addEventListener("click", () => {
-      readingMode.classList.toggle("dyslexia");
-      const on = readingMode.classList.contains("dyslexia");
-      if (on) {
-        localStorage.setItem("dt-dyslexia", "1");
-        localStorage.setItem("readingDyslexia", "1");
-      } else {
-        localStorage.removeItem("dt-dyslexia");
-        localStorage.removeItem("readingDyslexia");
-      }
-      applyAccessibilityState();
+      setAccessibilityMode("dyslexia", !isDyslexiaModeEnabled());
     });
   }
 
@@ -2528,11 +2551,12 @@ function getRevealMode(mode) {
 
 // Reading mode — persisted user preference for auto vs tap reveal.
 function getReadingMode() {
-  return localStorage.getItem("dt-reading-mode") || "auto";
+  try { return localStorage.getItem("dt-reading-mode") === "tap" ? "tap" : "auto"; }
+  catch { return "auto"; }
 }
 
 function setReadingMode(mode) {
-  localStorage.setItem("dt-reading-mode", mode);
+  try { localStorage.setItem("dt-reading-mode", mode); } catch {}
 }
 
 function renderStoryWithReveal(text, revealMode = "auto") {
@@ -3773,8 +3797,6 @@ if (settingsLangGrid) {
     applyUILanguage();
     renderStoryCards();
     await saveLanguageToFirestore(langCode);
-    const status = $("settingsLangStatus");
-    if (status) status.textContent = `${t("lang_saved_status")} ${LANGUAGE_LABELS[langCode] || langCode}`;
   });
 }
 
@@ -3800,20 +3822,21 @@ async function requestNotificationPermission() {
 async function subscribeToNotifications(time = "19:30") {
   const permission = await requestNotificationPermission();
   if (permission !== "granted") {
-    showToast("Notifications blocked — please allow them in your browser settings.", "info");
+    showToast(t(permission === "unsupported" ? "notifications_unsupported" : "notifications_blocked"), "info");
+    updateNotifUI();
     return false;
   }
 
   saveNotifPrefs({ enabled: true, time });
   updateNotifUI();
-  showToast(`✨ Bedtime reminders set for ${time} each night.`, "success");
+  showToast(t("bedtime_reminders_set", { time }), "success");
   return true;
 }
 
 function unsubscribeFromNotifications() {
   saveNotifPrefs({ enabled: false });
   updateNotifUI();
-  showToast("Bedtime reminders turned off.", "info");
+  showToast(t("bedtime_reminders_off"), "info");
 }
 
 function updateNotifUI() {
@@ -3838,12 +3861,12 @@ function scheduleLocalBedtimeNotification(childName, time) {
     target.setHours(hours, minutes, 0, 0);
     if (target <= now) target.setDate(target.getDate() + 1);
     const delayMs = target - now;
-    const name = childName || "your little one";
+    const name = childName && childName !== "a little one" ? childName : t("your_little_one");
     reg.active?.postMessage({
       type: "SCHEDULE_NOTIFICATION",
       delayMs,
       title: "Saint Angels Stories ✨",
-      body: `Bedtime story time for ${name}! A magical adventure is waiting 🌙`,
+      body: t("bedtime_notification_body", { name }),
       tag: "dt-bedtime-reminder",
     });
   }).catch(() => {});
@@ -3875,7 +3898,7 @@ if (notifTimeInput) {
       saveNotifPrefs({ ...prefs, time });
       const child = getSelectedChild();
       scheduleLocalBedtimeNotification(child?.name, time);
-      showToast(`✨ Reminder updated to ${time}.`, "success");
+      showToast(t("bedtime_reminder_updated", { time }), "success");
     }
   });
 }
@@ -3888,11 +3911,11 @@ if (shareAnonymousThemesToggle) {
     if (!state.currentUser) return;
     try {
       await updateDoc(doc(db, "users", state.currentUser.uid), { shareAnonymousThemes: enabled });
-      showToast(enabled ? "Anonymous theme sharing enabled." : "Anonymous theme sharing disabled.", "success");
+      showToast(t(enabled ? "anonymous_themes_enabled" : "anonymous_themes_disabled"), "success");
     } catch (error) {
       state.shareAnonymousThemes = !enabled;
       shareAnonymousThemesToggle.checked = !enabled;
-      showToast("Could not save that privacy setting.", "error");
+      showToast(t("privacy_setting_save_failed"), "error");
     }
   });
 }
@@ -3909,10 +3932,10 @@ async function saveStorySensitivity() {
   if (!state.currentUser) return;
   try {
     await updateDoc(doc(db, "users", state.currentUser.uid), { storySensitivity: state.storySensitivity });
-    showToast("Story sensitivity preferences saved.", "success");
+    showToast(t("story_sensitivity_saved"), "success");
   } catch (error) {
     console.error("Story sensitivity save failed:", error);
-    showToast("Could not save story sensitivity preferences.", "error");
+    showToast(t("story_sensitivity_save_failed"), "error");
   }
 }
 gentleOnlyToggle?.addEventListener("change", saveStorySensitivity);

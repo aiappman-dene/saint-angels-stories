@@ -1,7 +1,9 @@
 // Saint Angels Stories Service Worker
 // Offline shell caching, push notifications, keepsake offline storage.
 
-const SW_VERSION   = '20260611a';
+const SW_VERSION   = '20261209f';
+// Capacitor serves these files from the installed APK, including offline.
+const NATIVE_BUNDLE = self.location.origin === 'https://localhost';
 const OFFLINE_URL  = '/offline.html';
 const INDEX_URL    = '/index.html';
 const OFFLINE_SCRIPT = '/offline.js';
@@ -15,8 +17,10 @@ const OFFLINE_SCRIPT_URL = self.location.origin + OFFLINE_SCRIPT;
 self.addEventListener('install', event => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(OFFLINE_CACHE);
-      await cache.addAll([OFFLINE_URL, INDEX_URL, OFFLINE_SCRIPT]);
+      if (!NATIVE_BUNDLE) {
+        const cache = await caches.open(OFFLINE_CACHE);
+        await cache.addAll([OFFLINE_URL, INDEX_URL, OFFLINE_SCRIPT]);
+      }
       await self.skipWaiting();
     })()
   );
@@ -27,7 +31,8 @@ self.addEventListener('activate', event => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter(k => k !== OFFLINE_CACHE && k !== RUNTIME_CACHE).map(k => caches.delete(k))
+        keys.filter(k => (k.startsWith('dt-offline-') || k.startsWith('dt-runtime-')) &&
+          k !== OFFLINE_CACHE && k !== RUNTIME_CACHE).map(k => caches.delete(k))
       );
       await self.clients.claim();
     })()
@@ -147,6 +152,9 @@ self.addEventListener('notificationclick', event => {
 });
 
 self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (NATIVE_BUNDLE && url.origin === self.location.origin && !url.pathname.startsWith('/keepsake/')) return;
+
   if (event.request.url === SELF_SCRIPT_URL || event.request.url.startsWith(SELF_SCRIPT_URL + '?')) {
     event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
     return;

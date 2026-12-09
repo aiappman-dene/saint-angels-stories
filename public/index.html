@@ -34,8 +34,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Lexend:wght@400;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles/app-rebuild.css?v=20261209d" />
-  <link rel="preload" href="/app.js?v=20261209e" as="script" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/styles/app-rebuild.css?v=20261209f" />
+  <link rel="modulepreload" href="/app.js?v=20261209f" crossorigin="anonymous" />
   <script src="/app-bridge.js" defer></script>
   <script src="/consent.js" defer></script>
 </head>
@@ -553,7 +553,7 @@
           </label>
           <label class="field-label" for="avoidTopicsInput" data-i18n="topics_to_avoid">Topics to avoid</label>
           <input id="avoidTopicsInput" class="text-input" type="text" maxlength="240" placeholder="For example: storms, separation, hospitals" data-i18n-ph="topics_to_avoid_placeholder" autocomplete="off" />
-          <p class="hint">Separate topics with commas. Names and private family details are not stored here.</p>
+          <p class="hint" data-i18n="topics_to_avoid_note">Separate topics with commas. Names and private family details are not stored here.</p>
         </div>
 
         <div class="card safety-card">
@@ -839,20 +839,20 @@
     <!-- ================================================================== -->
     <div id="deleteModal" class="paywall hidden" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
       <div class="paywall-card delete-modal-card">
-        <h2 id="deleteModalTitle">Delete Account</h2>
-        <p>This permanently removes everything — child profiles, saved stories, streaks, and your subscription. It cannot be undone.</p>
+        <h2 data-i18n="delete_account_heading" id="deleteModalTitle">Delete Account</h2>
+        <p data-i18n="delete_account_warning">This permanently removes everything — child profiles, saved stories, streaks, and your subscription. It cannot be undone.</p>
         <div class="delete-modal-list">
-          <span>🧒 All child profiles</span>
-          <span>📚 All saved stories</span>
-          <span>💳 Subscription cancelled immediately</span>
-          <span>🔒 Account fully removed</span>
+          <span data-i18n="delete_all_children">🧒 All child profiles</span>
+          <span data-i18n="delete_all_stories">📚 All saved stories</span>
+          <span data-i18n="delete_subscription">💳 Subscription cancelled immediately</span>
+          <span data-i18n="delete_account_removed">🔒 Account fully removed</span>
         </div>
-        <label class="delete-modal-label" for="deletePasswordInput">Enter your password to confirm</label>
-        <input type="password" id="deletePasswordInput" class="delete-modal-input" placeholder="Your password" autocomplete="current-password" />
+        <label data-i18n="delete_password_label" class="delete-modal-label" for="deletePasswordInput">Enter your password to confirm</label>
+        <input type="password" data-i18n-ph="password_placeholder" id="deletePasswordInput" class="delete-modal-input" placeholder="Your password" autocomplete="current-password" />
         <p id="deleteModalError" class="delete-modal-error hidden"></p>
         <div class="delete-modal-actions">
-          <button type="button" class="btn ghost" data-action="closeDeleteModal">Cancel</button>
-          <button type="button" class="btn danger-btn" id="deleteModalConfirmBtn" data-action="confirmDeleteAccount">Delete Account</button>
+          <button type="button" class="btn ghost" data-i18n="cancel" data-action="closeDeleteModal">Cancel</button>
+          <button type="button" class="btn danger-btn" data-i18n="delete_account_heading" id="deleteModalConfirmBtn" data-action="confirmDeleteAccount">Delete Account</button>
         </div>
       </div>
     </div>
@@ -904,11 +904,11 @@
   <!-- ================================================================== -->
   <div id="readingMode" class="reading-mode hidden">
     <div class="reading-header">
-      <button id="backFromReading" class="back-btn" aria-label="Go back">&#8592; Back</button>
+      <button data-i18n="back_btn" data-i18n-aria="reader_back_aria" id="backFromReading" class="back-btn" aria-label="Go back">&#8592; Back</button>
       <div class="reading-tools">
-        <button id="toggleReadTogether" class="mode-toggle" aria-label="Read Together — larger text" title="Read Together">&#128214;</button>
-        <button id="toggleDyslexiaFont" class="mode-toggle" aria-label="Toggle dyslexia-friendly font" title="Dyslexia-friendly font">Aa</button>
-        <button id="toggleReadingMode" class="mode-toggle" aria-label="Toggle dark mode" title="Dark mode">&#127769;</button>
+        <button data-i18n-title="reader_read_together" data-i18n-aria="reader_read_together_aria" id="toggleReadTogether" class="mode-toggle" aria-label="Read Together — larger text" title="Read Together">&#128214;</button>
+        <button data-i18n-title="reader_dyslexia_font" data-i18n-aria="reader_dyslexia_font_aria" id="toggleDyslexiaFont" class="mode-toggle" aria-label="Toggle dyslexia-friendly font" title="Dyslexia-friendly font">Aa</button>
+        <button data-i18n-title="reader_dark_mode" data-i18n-aria="reader_dark_mode_aria" id="toggleReadingMode" class="mode-toggle" aria-label="Toggle dark mode" title="Dark mode">&#127769;</button>
       </div>
     </div>
 
@@ -917,7 +917,7 @@
       <p class="reading-subtitle" data-i18n="reading_subtitle">A story made just for you</p>
       <div id="readingText" class="reading-text"></div>
       <button id="saveProgressBtn" class="btn secondary save-btn hidden" data-i18n="continue_tomorrow">Continue Tomorrow</button>
-      <button id="shareStoryBtn" class="btn ghost share-btn hidden" aria-label="Share this story">&#128139; Share this story</button>
+      <button data-i18n="reader_share_story" data-i18n-aria="reader_share_story_aria" id="shareStoryBtn" class="btn ghost share-btn hidden" aria-label="Share this story">&#128139; Share this story</button>
     </div>
   </div>
 
@@ -984,6 +984,6 @@
   <script src="/crashlytics.js" defer></script>
   <script src="/error-boundary.js" defer></script>
   <script src="/story-cache.js" defer></script>
-  <script type="module" src="/app.js?v=20261209d" defer></script>
+  <script type="module" src="/app.js?v=20261209f" defer></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ import {
   db,
 } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20260611a";
+import { t } from "./i18n.js?v=20261209f";
 import { showToast } from "./toast.js";
 
 const DIALECT_BRITISH = "en-GB";
@@ -223,7 +223,7 @@ export function deleteAccount() {
   const btn   = document.getElementById("deleteModalConfirmBtn");
   if (input) input.value = "";
   if (errEl) { errEl.textContent = ""; errEl.classList.add("hidden"); }
-  if (btn)   { btn.disabled = false; btn.textContent = "Delete Account"; }
+  if (btn)   { btn.disabled = false; btn.textContent = t("delete_account_heading"); }
   document.getElementById("deleteModal")?.classList.remove("hidden");
   setTimeout(() => input?.focus(), 120);
 }
@@ -244,9 +244,9 @@ export async function confirmDeleteAccount() {
     errEl.classList.remove("hidden");
   }
 
-  if (!password) { showErr("Please enter your password."); return; }
+  if (!password) { showErr(t("delete_password_required")); return; }
 
-  if (btn) { btn.disabled = true; btn.textContent = "Deleting…"; }
+  if (btn) { btn.disabled = true; btn.textContent = t("deleting_account"); }
   if (errEl) errEl.classList.add("hidden");
 
   try {
@@ -255,7 +255,7 @@ export async function confirmDeleteAccount() {
     await withTimeout(
       reauthenticateWithCredential(state.currentUser, credential),
       AUTH_OPERATION_TIMEOUT_MS,
-      "Account verification timed out. Please try again."
+      t("delete_verification_timeout")
     );
 
     const idToken = await state.currentUser.getIdToken();
@@ -269,7 +269,7 @@ export async function confirmDeleteAccount() {
 
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
-      throw new Error(data.error || "Deletion failed. Please try again.");
+      throw new Error(data.error || t("delete_account_failed"));
     }
 
     try { localStorage.clear(); } catch {}
@@ -287,11 +287,11 @@ export async function confirmDeleteAccount() {
 
   } catch (err) {
     const msg =
-      err.code === "auth/wrong-password"        ? "Incorrect password. Account not deleted." :
-      err.code === "auth/invalid-credential"    ? "Incorrect password. Account not deleted." :
-      err.code === "auth/requires-recent-login" ? "For security, please log out, log back in, and try again." :
-      err.message || "Something went wrong. Please try again.";
+      err.code === "auth/wrong-password"        ? t("delete_password_incorrect") :
+      err.code === "auth/invalid-credential"    ? t("delete_password_incorrect") :
+      err.code === "auth/requires-recent-login" ? t("delete_recent_login") :
+      err.message || t("generic_try_again");
     showErr(msg);
-    if (btn) { btn.disabled = false; btn.textContent = "Delete Account"; }
+    if (btn) { btn.disabled = false; btn.textContent = t("delete_account_heading"); }
   }
 }

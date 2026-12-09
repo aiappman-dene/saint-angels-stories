@@ -4,6 +4,8 @@
 // applyUILanguage, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, LS_LANG_KEY } from here.
 // =============================================================================
 
+import { SETTINGS_EXTRA_STRINGS, UI_LANGUAGE_NAMES } from "./settings-i18n.js";
+
 export const LS_LANG_KEY = "dt-lang";
 
 export const SUPPORTED_LANGUAGES = [
@@ -19,20 +21,24 @@ export const LANGUAGE_LABELS = {
   "hi": "हिन्दी", "ur": "اردو",
 };
 
-// Internal language state — use getCurrentLanguage() / setCurrentLanguage() externally
-let _lang = (() => {
-  try {
-    const saved = localStorage.getItem(LS_LANG_KEY);
-    return saved && SUPPORTED_LANGUAGES.includes(saved) ? saved : "en-GB";
-  } catch { return "en-GB"; }
-})();
+// Cache-busting query strings create separate ES module instances. Share the
+// active language across them, including when browser storage is unavailable.
+const LANGUAGE_STATE_KEY = Symbol.for("saint-angels-stories.ui-language");
+const languageState = globalThis[LANGUAGE_STATE_KEY] ||= {
+  lang: (() => {
+    try {
+      const saved = localStorage.getItem(LS_LANG_KEY);
+      return SUPPORTED_LANGUAGES.includes(saved) ? saved : "en-GB";
+    } catch { return "en-GB"; }
+  })(),
+};
 
 export function getCurrentLanguage() {
-  return SUPPORTED_LANGUAGES.includes(_lang) ? _lang : "en-GB";
+  return SUPPORTED_LANGUAGES.includes(languageState.lang) ? languageState.lang : "en-GB";
 }
 
 export function setCurrentLanguage(lang) {
-  _lang = lang;
+  languageState.lang = SUPPORTED_LANGUAGES.includes(lang) ? lang : "en-GB";
 }
 
 export const RTL_LANGUAGES = new Set(["ar", "ur"]);
@@ -2044,18 +2050,31 @@ const SETTINGS_STRINGS = {
 // en-US uses the UK wording unless a dialect-specific string exists.
 SETTINGS_STRINGS["en-US"] = SETTINGS_STRINGS["en-GB"];
 
-// en-US inherits from en-GB (dialect differences handled separately)
-UI_STRINGS["en-US"] = UI_STRINGS["en-GB"];
+// Materialize one complete public catalog. A separate Settings lookup made
+// completeness checks miss these strings and allowed stale catalogs to diverge.
+// Keep US copy independent so an override cannot mutate the UK catalog.
+UI_STRINGS["en-US"] = { ...UI_STRINGS["en-GB"] };
+SUPPORTED_LANGUAGES.forEach((lang) => {
+  Object.assign(UI_STRINGS[lang], SETTINGS_STRINGS[lang], SETTINGS_EXTRA_STRINGS[lang]);
+  SUPPORTED_LANGUAGES.forEach((code, index) => {
+    UI_STRINGS[lang][`language_${code}`] = UI_LANGUAGE_NAMES[lang][index];
+  });
+});
+
+export function getLanguageLabel(code, displayLanguage = getCurrentLanguage()) {
+  return UI_STRINGS[displayLanguage]?.[`language_${code}`] || LANGUAGE_LABELS[code] || code;
+}
+
 export function t(key, vars) {
   const lang = getCurrentLanguage();
   const strings = UI_STRINGS[lang] || UI_STRINGS["en-GB"];
-  let str = SETTINGS_STRINGS[lang]?.[key] ?? strings[key] ?? SETTINGS_STRINGS["en-GB"][key] ?? UI_STRINGS["en-GB"][key] ?? key;
-  if (vars) {
-    Object.keys(vars).forEach((k) => {
-      str = str.replace(new RegExp(`\\{\\{${k}\\}\\}`, "g"), vars[k]);
-    });
-  }
-  return str;
+  const str = strings[key] ?? UI_STRINGS["en-GB"][key] ?? key;
+  if (!vars) return str;
+  // Callback replacement preserves literal dollar signs and names such as $&.
+  // Unprovided placeholders remain intact instead of becoming "undefined".
+  return str.replace(/\{\{([^{}]+)\}\}/g, (placeholder, name) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : placeholder
+  );
 }
 
 /**
@@ -2063,6 +2082,7 @@ export function t(key, vars) {
  * Call this after language changes and after initial boot.
  */
 export function applyUILanguage() {
+  if (typeof document === "undefined") return;
   const lang = getCurrentLanguage();
   const els = document.querySelectorAll("[data-i18n]");
 
@@ -2073,24 +2093,41 @@ export function applyUILanguage() {
   // Translate all text-content elements
   els.forEach((el) => {
     const val = t(el.dataset.i18n);
-    if (val !== undefined) el.textContent = val;
+    if (val !== el.dataset.i18n) el.textContent = val;
   });
 
   // Translate all placeholder attributes
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
     const val = t(el.dataset.i18nPh);
-    if (val !== undefined) el.placeholder = val;
+    if (val !== el.dataset.i18nPh) el.placeholder = val;
   });
 
   // Translate aria-labels
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
     const val = t(el.dataset.i18nAria);
-    if (val !== undefined) el.setAttribute("aria-label", val);
+    if (val !== el.dataset.i18nAria) el.setAttribute("aria-label", val);
+  });
+
+  // Reader tooltips must change with their accessible names.
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    const val = t(el.dataset.i18nTitle);
+    if (val !== el.dataset.i18nTitle) el.setAttribute("title", val);
+  });
+
+  // Translate only the language label, preserving flags and button structure.
+  document.querySelectorAll("#settingsLangGrid .lang-btn[data-lang]").forEach((button) => {
+    const label = getLanguageLabel(button.dataset.lang, lang);
+    const text = button.querySelector(".lang-en");
+    if (text) text.textContent = label;
+    const selected = button.dataset.lang === lang;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", String(selected));
   });
 
   // Refresh settings language status if visible
   const sStatus = document.getElementById("settingsLangStatus");
   if (sStatus && sStatus.textContent) {
-    sStatus.textContent = `${t("lang_saved_status")} ${LANGUAGE_LABELS[lang] || lang}`;
+    sStatus.textContent = `${t("lang_saved_status")} ${getLanguageLabel(lang)}`;
   }
 }
