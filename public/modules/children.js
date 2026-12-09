@@ -76,7 +76,34 @@ export function getSelectedChild() {
     gender: (child.gender || "neutral").toLowerCase(),
     interests: interestsArray,
     appearance: child.appearance || "",
+    appearanceProfile: normalizeAppearanceProfile(child.appearanceProfile),
   };
+}
+
+const APPEARANCE_OPTIONS = {
+  skinTone: ["light", "warm", "medium", "deep", "very-deep"],
+  hairColor: ["black", "brown", "dark-brown", "blonde", "red", "other"],
+  hairStyle: ["straight", "wavy", "curly", "coily", "short", "long", "covered"],
+  eyes: ["brown", "dark-brown", "hazel", "blue", "green", "grey"],
+  glasses: ["yes", "no"],
+};
+
+export function normalizeAppearanceProfile(profile = {}) {
+  const source = profile && typeof profile === "object" ? profile : {};
+  const pick = (key, fallback = "") => APPEARANCE_OPTIONS[key].includes(String(source[key] || "")) ? String(source[key]) : fallback;
+  return {
+    skinTone: pick("skinTone"),
+    hairColor: pick("hairColor"),
+    hairStyle: pick("hairStyle"),
+    eyes: pick("eyes"),
+    glasses: pick("glasses", "no"),
+  };
+}
+
+export function appearancePrompt(profile = {}) {
+  const normalized = normalizeAppearanceProfile(profile);
+  const labels = Object.entries(normalized).filter(([, value]) => value && value !== "no").map(([key, value]) => key + ": " + value);
+  return labels.join(", ");
 }
 
 const RANDOM_CHILD_NAMES = {
@@ -306,6 +333,7 @@ export function clearChildForm() {
   const pet = document.getElementById("childPet");        if (pet) pet.value = "";
   const bf  = document.getElementById("childBestFriend"); if (bf)  bf.value  = "";
   const toy = document.getElementById("childFavToy");     if (toy) toy.value = "";
+  ["childSkinTone", "childHairColor", "childHairStyle", "childEyeColour", "childGlasses"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
 }
 
 export function cancelEditChild() {
@@ -325,6 +353,13 @@ export async function saveChild() {
   const gender       = ["girl", "boy", "neutral"].includes(genderValue) ? genderValue : "neutral";
   const interestsInput = document.getElementById("childInterests")?.value.trim() || "";
   const appearance   = (document.getElementById("childAppearance")?.value || "").trim().slice(0, 200);
+  const appearanceProfile = normalizeAppearanceProfile({
+    skinTone: document.getElementById("childSkinTone")?.value,
+    hairColor: document.getElementById("childHairColor")?.value,
+    hairStyle: document.getElementById("childHairStyle")?.value,
+    eyes: document.getElementById("childEyeColour")?.value,
+    glasses: document.getElementById("childGlasses")?.value,
+  });
   const pet          = (document.getElementById("childPet")?.value || "").trim().slice(0, 60);
   const bestFriend   = (document.getElementById("childBestFriend")?.value || "").trim().slice(0, 60);
   const favToy       = (document.getElementById("childFavToy")?.value || "").trim().slice(0, 60);
@@ -348,7 +383,7 @@ export async function saveChild() {
     return;
   }
 
-  const MAX_CHILDREN = 10;
+  const MAX_CHILDREN = 4;
   if (editingChildIndex === null && state.cachedChildren.length >= MAX_CHILDREN) {
     showToast(t("alert_max_children", { max: MAX_CHILDREN }), "error");
     return;
@@ -360,6 +395,7 @@ export async function saveChild() {
     gender: gender || "neutral",
     interests: safeInterests,
     appearance: appearance || "",
+    appearanceProfile,
     pet: pet || "",
     bestFriend: bestFriend || "",
     favToy: favToy || "",
@@ -420,7 +456,7 @@ export async function loadChildren(snap) {
     if (!userSnap.exists()) return;
 
     const data = userSnap.data();
-    state.cachedChildren        = Array.isArray(data.children) ? data.children : [];
+    state.cachedChildren        = Array.isArray(data.children) ? data.children.slice(0, 4) : [];
     state.guestChildMode       = false;
     state.cachedStreaks          = data.streaks && typeof data.streaks === "object" ? data.streaks : {};
     state.cachedLibrary         = Array.isArray(data.library) ? data.library : [];

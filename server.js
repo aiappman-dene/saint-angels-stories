@@ -476,10 +476,13 @@ async function refundStory(uid, consumed, db) {
           return {
             enabled: Boolean(fm.enabled),
             familyMembers: Array.isArray(fm.familyMembers)
-              ? fm.familyMembers.slice(0, 6).map((m) => ({
+              ? fm.familyMembers.slice(0, 8).map((m) => ({
                   relationship: sanitizeStr(m.relationship, 30),
                   name: sanitizeStr(m.name, 30),
                 })).filter((m) => m.name && m.relationship)
+              : [],
+            childParticipants: Array.isArray(fm.childParticipants)
+              ? fm.childParticipants.slice(0, 4).map((s) => sanitizeStr(s, 50)).filter(Boolean)
               : [],
             comfortItems: Array.isArray(fm.comfortItems)
               ? fm.comfortItems.slice(0, 4).map((s) => sanitizeStr(s, 40)).filter(Boolean)
@@ -531,6 +534,7 @@ async function refundStory(uid, consumed, db) {
           const fmTexts = [
             cleanFamilyMagic.favoriteCozyFeeling,
             cleanFamilyMagic.favoriteMagicalPlace,
+            ...(cleanFamilyMagic.childParticipants || []),
             ...cleanFamilyMagic.familyMembers.map((m) => m.name),
             ...(cleanFamilyMagic.comfortItems || []),
           ].filter(Boolean);

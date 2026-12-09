@@ -44,7 +44,7 @@ import { showToast } from './modules/toast.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20260611a';
 import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20260611a';
 import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js';
-import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, configure as configureChildren } from './modules/children.js?v=20261209a';
+import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209b';
 
 // =============================================================================
 // APP CONFIGURATION
@@ -527,6 +527,7 @@ function showFamilyMagicOnboarding() {
   // Reset comfort item selections
   modal.querySelectorAll(".fm-comfort-item").forEach((btn) => btn.classList.remove("selected"));
 
+  renderFamilyChildList();
   modal.classList.remove("hidden");
   modal.setAttribute("aria-hidden", "false");
 }
@@ -543,7 +544,10 @@ window.closeFamilyMagicModal = function () {
 let _fmMembers = [];
 
 function familyMagicMembersReset() {
-  _fmMembers = [];
+  const hero = getSelectedChild();
+  _fmMembers = hero?.name && hero.name !== "a little one"
+    ? [{ kind: "child", childName: hero.name, relationship: "child", name: hero.name }]
+    : [];
   renderFamilyMemberList();
 }
 
@@ -557,8 +561,8 @@ window.addFamilyMember = function () {
     showToast("Please enter both a relationship and a name ✨", "info");
     return;
   }
-  if (_fmMembers.length >= 6) {
-    showToast("Maximum 6 family members", "info");
+  if (_fmMembers.length >= 8) {
+    showToast("Maximum 8 adult family members", "info");
     return;
   }
 
@@ -572,6 +576,29 @@ window.removeFamilyMember = function (index) {
   _fmMembers.splice(index, 1);
   renderFamilyMemberList();
 };
+
+function renderFamilyChildList() {
+  const list = $("fmChildList");
+  if (!list) return;
+  list.replaceChildren();
+  const selected = new Set(_fmMembers.filter((m) => m.kind === "child").map((m) => m.childName));
+  state.cachedChildren.slice(0, 4).forEach((child) => {
+    if (!child?.name) return;
+    const label = document.createElement("label");
+    label.className = "fm-child-option";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = selected.has(child.name) || child.name === getSelectedChild().name;
+    if (child.name === getSelectedChild().name) cb.disabled = true;
+    cb.addEventListener("change", () => {
+      _fmMembers = _fmMembers.filter((m) => m.kind !== "child" || m.childName !== child.name);
+      if (cb.checked) _fmMembers.push({ kind: "child", childName: child.name, relationship: "child", name: child.name });
+      renderFamilyMemberList();
+    });
+    label.append(cb, document.createTextNode(" Include " + child.name + (child.name === getSelectedChild().name ? " (hero)" : "")));
+    list.appendChild(label);
+  });
+}
 
 function renderFamilyMemberList() {
   const list = $("fmMemberList");
@@ -607,7 +634,8 @@ window.saveFamilyMagicSetup = async function () {
 
   const familyMagic = {
     enabled: true,
-    familyMembers: _fmMembers,
+    familyMembers: _fmMembers.filter((m) => m.kind !== "child"),
+    childParticipants: _fmMembers.filter((m) => m.kind === "child").map((m) => m.childName).slice(0, 4),
     comfortItems,
     favoriteCozyFeeling:  (feelingEl?.value || "").trim().slice(0, 100),
     favoriteMagicalPlace: (placeEl?.value || "").trim().slice(0, 100),
@@ -1813,7 +1841,7 @@ async function preloadHotStory(child, storyLength) {
         mode: "random",
         language: getCurrentLanguage(),
         dialect: state.cachedDialect,
-        appearance: child.appearance || undefined,
+        appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
       }),
     });
@@ -2076,7 +2104,10 @@ function updateHomeChildCard() {
   }
   if (greetingEl) greetingEl.textContent = getTimeGreeting();
   if (heroTitleEl) heroTitleEl.textContent = `${formatName(child.name || "Your child")}'s stories are waiting ✨`;
-  if (avatarEl) avatarEl.textContent = (child.name || "?").charAt(0).toUpperCase();
+  if (avatarEl) {
+    avatarEl.textContent = (child.name || "?").charAt(0).toUpperCase();
+    Object.entries(child.appearanceProfile || {}).forEach(([key, value]) => { avatarEl.dataset[key] = value || ""; });
+  }
 
   // Set hero section background-image based on child gender (cinematic, full-bleed)
   const heroSection = document.querySelector('.home-hero-v2');
@@ -2089,6 +2120,7 @@ function updateHomeChildCard() {
       bgUrl = "/images/girl-hero.png";
     }
     heroSection.style.backgroundImage = `url('${bgUrl}')`;
+    Object.entries(child.appearanceProfile || {}).forEach(([key, value]) => { heroSection.dataset[key] = value || ""; });
     heroSection.style.backgroundSize = 'cover';
     heroSection.style.backgroundPosition = 'center top';
     heroSection.style.backgroundRepeat = 'no-repeat';
@@ -2219,7 +2251,7 @@ async function generateKeepsake(childName) {
         language: getCurrentLanguage(),
         dialect: state.cachedDialect,
         customIdea: keepsakeIdea,
-        appearance: child.appearance || undefined,
+        appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
       }),
     }, 25000);
@@ -2361,6 +2393,8 @@ function editChildByIndex(index) {
     : String(child.interests || "");
   const ap = $("childAppearance");
   if (ap) ap.value = child.appearance || "";
+  const appearanceProfile = child.appearanceProfile || {};
+  [["childSkinTone", appearanceProfile.skinTone], ["childHairColor", appearanceProfile.hairColor], ["childHairStyle", appearanceProfile.hairStyle], ["childEyeColour", appearanceProfile.eyes], ["childGlasses", appearanceProfile.glasses]].forEach(([id, value]) => { const el = $(id); if (el) el.value = value || ""; });
   const petEl = $("childPet"); if (petEl) petEl.value = child.pet || "";
   const bfEl = $("childBestFriend"); if (bfEl) bfEl.value = child.bestFriend || "";
   const toyEl = $("childFavToy"); if (toyEl) toyEl.value = child.favToy || "";
@@ -2669,7 +2703,7 @@ async function handleGenerate(input) {
       language: getCurrentLanguage(), dialect: state.cachedDialect,
       customIdea: heroIdea,
       seriesContext: _seriesContextOverride || undefined,
-      appearance: child.appearance || undefined,
+      appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       personalWorld: buildPersonalWorld(child),
       recurring_character: _recurringCharacters.length ? _recurringCharacters.join(", ") : undefined,
       last_story_summary: _lastStorySummary || undefined,
@@ -2712,7 +2746,7 @@ async function handleGenerate(input) {
         language: getCurrentLanguage(), dialect: state.cachedDialect,
         customIdea: rawIdea,
         seriesContext: seriesContext || undefined,
-        appearance: child.appearance || undefined,
+        appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
       };
       buttonId = null; // No button highlight for instant cards
@@ -2742,7 +2776,7 @@ async function handleGenerate(input) {
         storyType: "custom",
         language: getCurrentLanguage(), dialect: state.cachedDialect,
         therapeuticSituation,
-        appearance: child.appearance || undefined,
+        appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
       };
       buttonId = null;
@@ -2791,7 +2825,7 @@ async function handleGenerate(input) {
       language: getCurrentLanguage(), dialect: state.cachedDialect,
       dayBeats,
       dayMood: dayMood || undefined,
-      appearance: child.appearance || undefined,
+      appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       personalWorld: buildPersonalWorld(child),
     };
     buttonId = "generateTodayBtn";
@@ -2817,7 +2851,7 @@ async function handleGenerate(input) {
       mode: "family-magic",
       storyType: "family-magic",
       language: getCurrentLanguage(), dialect: state.cachedDialect,
-      appearance: child.appearance || undefined,
+      appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       personalWorld: buildPersonalWorld(child),
       familyMagic: child.familyMagic?.enabled ? child.familyMagic : undefined,
     };
@@ -2869,7 +2903,7 @@ async function handleGenerate(input) {
       mode: mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "long-surprise" : "random",
       storyType: mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "magic" : "quick",
       language: getCurrentLanguage(), dialect: state.cachedDialect,
-      appearance: child.appearance || undefined,
+      appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       globalInspiration: globalIdeas.length ? globalIdeas : undefined,
       sharedThemeConsent: state.shareAnonymousThemes === true,
       sharedThemeKeywords: state.shareAnonymousThemes === true && Array.isArray(child.interests)
@@ -2916,7 +2950,7 @@ async function handleGenerate(input) {
       language: getCurrentLanguage(), dialect: state.cachedDialect,
       customIdea: rawIdea,
       seriesContext: seriesContext || undefined,
-      appearance: child.appearance || undefined,
+      appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       personalWorld: buildPersonalWorld(child),
     };
     buttonId = "generateCreateBtn";
