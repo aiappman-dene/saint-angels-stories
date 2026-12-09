@@ -149,13 +149,13 @@ export function renderLibrary() {
     emptyDiv.className = "library-empty";
     emptyDiv.innerHTML = name
       ? `<div class="library-empty-icon">📚</div>
-         <h2>No stories yet</h2>
-         <p>Every magical adventure starts tonight.</p>
-         <button class="btn primary" data-action="navigate" data-arg="home">Create their first story</button>`
+         <h2>${t("library_empty_title")}</h2>
+         <p>${t("library_empty_hint")}</p>
+         <button class="btn primary" data-action="navigate" data-arg="home">${t("library_create_first")}</button>`
       : `<div class="library-empty-icon">📚</div>
-         <h2>No stories yet</h2>
-         <p>Add a child profile to start creating magical bedtime stories.</p>
-         <button class="btn primary" data-action="navigate" data-arg="children">Add a child</button>`;
+         <h2>${t("library_empty_title")}</h2>
+         <p>${t("library_add_hint")}</p>
+         <button class="btn primary" data-action="navigate" data-arg="children">${t("library_add_child")}</button>`;
     list.appendChild(emptyDiv);
     return;
   }
@@ -195,10 +195,10 @@ export function renderLibrary() {
         <p class="story-book-meta">${dateStr}</p>
       </div>
       <div class="story-book-actions">
-        <button type="button" class="story-book-read-btn" aria-label="Read story">
-          <span>▶</span> Read
+        <button type="button" class="story-book-read-btn" aria-label="${t("library_read_aria")}">
+          <span>▶</span> ${t("library_read")}
         </button>
-        ${!isKeepsake ? `<button type="button" class="story-book-del-btn" aria-label="Remove from library">✕</button>` : ""}
+        ${!isKeepsake ? `<button type="button" class="story-book-del-btn" aria-label="${t("library_remove_aria")}">✕</button>` : ""}
       </div>
     `;
 
@@ -244,7 +244,7 @@ export async function saveStoryToLibrary({ childName, title, text, mode, ageBand
     console.error("Library save failed:", error.code || error.message);
     state.cachedLibrary = state.cachedLibrary.filter((s) => s.id !== entry.id);
     renderLibrary();
-    showToast("Story couldn't be saved — check your connection.", "info");
+    showToast(t("library_save_error"), "info");
     return false;
   }
 }
@@ -252,7 +252,7 @@ export async function saveStoryToLibrary({ childName, title, text, mode, ageBand
 export async function saveCurrentStoryToLibrary() {
   const btn = document.getElementById("saveToLibraryBtn");
   if (!state.currentStoryText || !state.currentStoryChildName) {
-    showToast("Choose a child profile first.", "error");
+    showToast(t("library_choose_child"), "error");
     return;
   }
 
@@ -260,7 +260,7 @@ export async function saveCurrentStoryToLibrary() {
     (s) => s.childName === state.currentStoryChildName && s.text === state.currentStoryText
   );
   if (dupe) {
-    showToast("This story is already in your library ✨", "info");
+    showToast(t("library_duplicate"), "info");
     return;
   }
 
@@ -277,14 +277,14 @@ export async function saveCurrentStoryToLibrary() {
   });
 
   if (ok) {
-    showToast("✨ Story saved. That was beautiful.", "success");
-    setTimeout(() => showToast(`Sweet dreams, ${state.currentStoryChildName} 🌙`, "success"), 1800);
+    showToast(t("library_story_saved"), "success");
+    setTimeout(() => showToast(t("library_sweet_dreams", { name: state.currentStoryChildName }), "success"), 1800);
     if (btn) {
-      btn.textContent = "✓ Saved";
+      btn.textContent = t("library_saved");
       btn.disabled = true;
     }
   } else {
-    showToast("Could not save — please try again", "error");
+    showToast(t("library_save_failed"), "error");
   }
 }
 
@@ -293,10 +293,10 @@ export async function deleteFromLibrary(id) {
   const entry = state.cachedLibrary.find((s) => s.id === id);
   if (!entry) return;
   if (entry.isKeepsake) {
-    showToast("Keepsakes are permanent memories — they can't be removed. ✨", "info");
+    showToast(t("library_permanent"), "info");
     return;
   }
-  if (!confirm(`Remove "${entry.title}" from your library?`)) return;
+  if (!confirm(t("library_remove_confirm", { title: entry.title }))) return;
 
   const prev = state.cachedLibrary;
   state.cachedLibrary = state.cachedLibrary.filter((s) => s.id !== id);

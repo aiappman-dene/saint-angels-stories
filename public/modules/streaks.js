@@ -40,27 +40,27 @@ export function dayDiff(a, b) {
 const MILESTONES = {
   3: {
     stars: "✨✨✨",
-    headline: (name) => `Your bedtime magic is growing, ${name} ✨`,
-    body: "Three magical nights in a row — keep the adventure alive!",
+    headline: (name) => t("streak_3_headline", { name }),
+    body: t("streak_3_body"),
     color: "#7b61ff",
   },
   7: {
     stars: "⭐⭐⭐⭐⭐",
-    headline: (name) => `A special keepsake is being woven for ${name} ✨`,
-    body: "Seven nights of bedtime magic — a personalised keepsake story has been added to your library forever.",
+    headline: (name) => t("streak_7_headline", { name }),
+    body: t("streak_7_body"),
     color: "#f6c453",
     isKeepsake: true,
   },
   14: {
     stars: "🌟🌟🌟🌟🌟🌟🌟",
-    headline: (name) => `Two weeks of magic with ${name} 🌙`,
-    body: "Fourteen nights together — your bedtime ritual is something truly special.",
+    headline: (name) => t("streak_14_headline", { name }),
+    body: t("streak_14_body"),
     color: "#ff6ec7",
   },
   30: {
     stars: "💫💫💫💫💫💫💫💫💫💫",
-    headline: (name) => `${name}'s magical month ✨`,
-    body: "Thirty nights of bedtime stories. An extraordinary achievement.",
+    headline: (name) => t("streak_30_headline", { name }),
+    body: t("streak_30_body"),
     color: "#f6c453",
   },
 };
@@ -132,9 +132,9 @@ export function showMilestoneCelebration(childName, count) {
       <div class="milestone-stars">${milestone.stars}</div>
       <h2 class="milestone-headline">${milestone.headline(childName)}</h2>
       <p class="milestone-body">${milestone.body}</p>
-      ${isKeepsake ? `<p class="milestone-keepsake-hint">Check your library tonight ✨</p>` : ""}
+      ${isKeepsake ? `<p class="milestone-keepsake-hint">${t("streak_library_hint")}</p>` : ""}
       <button class="milestone-close btn primary">
-        ${isKeepsake ? "See my library ✨" : "Continue 🌙"}
+        ${isKeepsake ? t("streak_see_library") : t("streak_continue")}
       </button>
     </div>
   `;
@@ -203,11 +203,11 @@ export function updateStreakDisplay() {
   const nightWord = count === 1 ? t("streak_night") : t("streak_nights");
 
   // Rich milestone messaging for streak display
-  let message = `🧸 ${count} ${nightWord} ${t("streak_row")}`;
-  if (count >= 30) message = `💫 ${count} magical nights — extraordinary!`;
-  else if (count >= 14) message = `🌟 ${count} nights — two weeks of magic!`;
-  else if (count >= 7)  message = `⭐ ${count} nights — you're on a magic streak!`;
-  else if (count >= 3)  message = `✨ ${count} nights — bedtime magic is growing!`;
+  let message = t("streak_display", { count, nightWord, row: t("streak_row") });
+  if (count >= 30) message = t("streak_display_30", { count });
+  else if (count >= 14) message = t("streak_display_14", { count });
+  else if (count >= 7)  message = t("streak_display_7", { count });
+  else if (count >= 3)  message = t("streak_display_3", { count });
 
   el.textContent = message;
   el.classList.remove("hidden");
@@ -217,7 +217,7 @@ export function updateStreakDisplay() {
   if (nextMilestone && nextMilestone - count <= 2) {
     const nights = nextMilestone - count;
     el.title = nights === 1
-      ? `One more night to unlock something magical ✨`
-      : `${nights} more nights to unlock something magical ✨`;
+      ? t("streak_next_one")
+      : t("streak_next_many", { count: nights });
   }
 }

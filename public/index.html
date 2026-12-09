@@ -45,7 +45,7 @@
     <!-- ================================================================== -->
     <div id="pageWelcome" class="page welcome-page hidden">
       <div class="welcome-bg">
-        <img src="/assets/bedroom-hero.svg" class="welcome-hero-illustration" alt="Bedroom Illustration" />
+        <img src="/assets/bedroom-hero.svg" class="welcome-hero-illustration" alt="Bedroom Illustration" data-i18n-aria="bedroom_illustration" />
         <div class="welcome-overlay"></div>
         <div class="welcome-stars"></div>
         <div class="welcome-moon"></div>
@@ -135,7 +135,7 @@
           A place where every child can become the hero of their own story — safe, magical, and personal every night.<br><br>
           Because the moments we share at bedtime are the ones they'll remember forever.
         </p>
-        <button type="button" class="intro-btn" data-action="beginFromIntro">Begin</button>
+        <button type="button" class="intro-btn" data-action="beginFromIntro" data-i18n="intro_begin">Begin</button>
       </div>
     </div>
 
@@ -154,31 +154,31 @@
 
         <!-- Step 1: Name -->
         <div class="wizard-step" id="wizardStep1">
-          <h2 class="wizard-prompt">What's your child's name?</h2>
-          <p class="wizard-hint">Every story will be written just for them ✨</p>
-          <input id="wizardName" class="wizard-input" type="text" placeholder="e.g. Sophia" maxlength="50" autocomplete="off" />
-          <button class="wizard-next-btn" id="wizardNext1" data-action="wizardNext" data-arg="1" disabled>Continue &rarr;</button>
+          <h2 class="wizard-prompt" data-i18n="wizard_name_title">What's your child's name?</h2>
+          <p class="wizard-hint" data-i18n="wizard_name_hint">Every story will be written just for them ✨</p>
+          <input id="wizardName" class="wizard-input" type="text" placeholder="e.g. Sophia" data-i18n-ph="name_example" maxlength="50" autocomplete="off" />
+          <button class="wizard-next-btn" id="wizardNext1" data-action="wizardNext" data-arg="1" data-i18n="continue_arrow" disabled>Continue &rarr;</button>
         </div>
 
         <!-- Step 2: Age + Gender -->
         <div class="wizard-step hidden" id="wizardStep2">
-          <h2 class="wizard-prompt" id="wizardStep2Title">How old is <span id="wizardNameDisplay"></span>?</h2>
-          <p class="wizard-hint">We shape every story to their age — vocabulary, adventure, and magic. ✨</p>
+          <h2 class="wizard-prompt" id="wizardStep2Title" data-i18n="wizard_age_title">How old is <span id="wizardNameDisplay"></span>?</h2>
+          <p class="wizard-hint" data-i18n="wizard_age_hint">We shape every story to their age — vocabulary, adventure, and magic. ✨</p>
           <div class="wizard-age-gender">
-            <input id="wizardAge" class="wizard-input" type="number" placeholder="Age" min="1" max="18" />
+            <input id="wizardAge" class="wizard-input" type="number" placeholder="Age" data-i18n-ph="age_placeholder" min="1" max="18" />
           </div>
           <div class="wizard-gender-row">
-            <button class="wizard-gender-btn" data-gender="girl" data-action="wizardSelectGender">&#128105; Girl</button>
-            <button class="wizard-gender-btn" data-gender="boy" data-action="wizardSelectGender">&#128104; Boy</button>
-            <button class="wizard-gender-btn" data-gender="neutral" data-action="wizardSelectGender">&#127752; Other</button>
+            <button class="wizard-gender-btn" data-gender="girl" data-action="wizardSelectGender" data-i18n="gender_girl">&#128105; Girl</button>
+            <button class="wizard-gender-btn" data-gender="boy" data-action="wizardSelectGender" data-i18n="gender_boy">&#128104; Boy</button>
+            <button class="wizard-gender-btn" data-gender="neutral" data-action="wizardSelectGender" data-i18n="gender_neutral">&#127752; Other</button>
           </div>
-          <button class="wizard-next-btn" id="wizardNext2" data-action="wizardNext" data-arg="2" disabled>Continue &rarr;</button>
+          <button class="wizard-next-btn" id="wizardNext2" data-action="wizardNext" data-arg="2" data-i18n="continue_arrow" disabled>Continue &rarr;</button>
         </div>
 
         <!-- Step 3: Interests -->
         <div class="wizard-step hidden" id="wizardStep3">
-          <h2 class="wizard-prompt">What does <span id="wizardNameDisplay3"></span> love?</h2>
-          <p class="wizard-hint">Pick a few — we'll weave them into every story.</p>
+          <h2 class="wizard-prompt" data-i18n="wizard_love_title">What does <span id="wizardNameDisplay3"></span> love?</h2>
+          <p class="wizard-hint" data-i18n="wizard_love_hint">Pick a few — we'll weave them into every story.</p>
           <div class="wizard-interests" id="wizardChips">
             <button class="wizard-chip" data-interest="dinosaurs" data-action="wizardToggleChip">&#129430; Dinosaurs</button>
             <button class="wizard-chip" data-interest="space" data-action="wizardToggleChip">&#127775; Space</button>
@@ -193,7 +193,7 @@
             <button class="wizard-chip" data-interest="magic" data-action="wizardToggleChip">&#129984; Magic</button>
             <button class="wizard-chip" data-interest="sport" data-action="wizardToggleChip">&#9917; Sport</button>
           </div>
-          <button class="wizard-next-btn" id="wizardNext3" data-action="wizardFinish" disabled>Create First Story &#10024;</button>
+          <button class="wizard-next-btn" id="wizardNext3" data-action="wizardFinish" data-i18n="wizard_create" disabled>Create First Story &#10024;</button>
         </div>
 
       </div>
@@ -225,7 +225,7 @@
           <h2 data-i18n="welcome_title">Welcome to Saint Angels Stories &#9733;</h2>
           <p class="hint" data-i18n="welcome_hint">Add your first child to start creating magical stories.</p>
           <button type="button" class="btn primary" data-action="navigate" data-arg="children" data-i18n="add_first_child">Add Your First Child</button>
-          <button type="button" class="btn ghost skip-profile-btn" data-action="skipChildProfile">Skip for now — surprise me with a random hero</button>
+          <button type="button" class="btn ghost skip-profile-btn" data-action="skipChildProfile" data-i18n="skip_profile">Skip for now — surprise me with a random hero</button>
         </div>
 
         <!-- ── HERO v2 ── -->
@@ -243,7 +243,7 @@
               </div>
             </div>
             <div class="teddy-counter-wrap">
-              <button id="addTeddiesBtn" class="teddy-topup-btn" title="Stories remaining" disabled>🧸 <span id="teddyCount">--</span></button>
+              <button id="addTeddiesBtn" class="teddy-topup-btn" title="Stories remaining" data-i18n-title="stories_remaining" disabled>🧸 <span id="teddyCount">--</span></button>
             </div>
           </div>
 
@@ -316,7 +316,7 @@
               <strong id="continueTitle">Loading&hellip;</strong>
               <p id="continueMeta">Your last story</p>
             </div>
-            <button class="continue-play" id="continuePlayBtn" aria-label="Re-read story">&#9654;</button>
+            <button class="continue-play" id="continuePlayBtn" aria-label="Re-read story" data-i18n-aria="reread_story">&#9654;</button>
           </div>
           <button id="continueStoryBtn" class="btn secondary btn-sm continue-sequel hidden" data-action="continueLastStory" data-i18n="continue_sequel_btn">&#10024; Continue the adventure tonight</button>
         </div>
@@ -353,9 +353,9 @@
           </select>
           <input id="childInterests" type="text" placeholder="Interests (e.g. dinosaurs, fairies, space)" data-i18n-ph="interests_placeholder" maxlength="200" />
           <input id="childAppearance" type="text" placeholder="Appearance (e.g. long dark hair like Jasmine, green eyes)" data-i18n-ph="appearance_placeholder" maxlength="200" />
-          <input id="childPet" type="text" placeholder="Pet name (optional, e.g. Biscuit the cat)" maxlength="60" />
-          <input id="childBestFriend" type="text" placeholder="Best friend's name (optional, e.g. Zara)" maxlength="60" />
-          <input id="childFavToy" type="text" placeholder="Favourite toy or object (optional, e.g. Teddy)" maxlength="60" />
+          <input id="childPet" type="text" placeholder="Pet name (optional, e.g. Biscuit the cat)" data-i18n-ph="pet_placeholder" maxlength="60" />
+          <input id="childBestFriend" type="text" placeholder="Best friend's name (optional, e.g. Zara)" data-i18n-ph="friend_placeholder" maxlength="60" />
+          <input id="childFavToy" type="text" placeholder="Favourite toy or object (optional, e.g. Teddy)" data-i18n-ph="toy_placeholder" maxlength="60" />
           <button type="button" id="saveChildBtn" class="btn primary" data-action="saveChild" data-i18n="save_child">Save Child</button>
           <button type="button" id="cancelEditBtn" class="btn ghost btn-sm hidden" data-action="cancelEditChild" data-i18n="cancel">Cancel</button>
         </div>
@@ -441,7 +441,7 @@
 
         <!-- Child filter (if multiple children) -->
         <div id="libraryChildFilter" class="card library-filter hidden">
-          <select id="childSelect" aria-label="Select a child"></select>
+          <select id="childSelect" aria-label="Select a child" data-i18n-aria="select_child_aria"></select>
         </div>
 
         <div id="libraryCard">
@@ -784,7 +784,7 @@
         <span class="nav-icon">&#128218;</span>
         <span class="nav-label" data-i18n="library_nav">Library</span>
       </button>
-      <button type="button" class="nav-create" aria-label="Create story" data-action="navigate" data-arg="today">+</button>
+      <button type="button" class="nav-create" aria-label="Create story" data-i18n-aria="nav_create_aria" data-action="navigate" data-arg="today">+</button>
       <button type="button" class="nav-item" data-page="children" data-action="navigate" data-arg="children">
         <span class="nav-icon">&#128100;</span>
         <span class="nav-label" data-i18n="child_nav">Children</span>

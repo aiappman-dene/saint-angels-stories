@@ -48,14 +48,14 @@ export async function signup() {
   const originalText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Signing up...";
+    btn.textContent = t("auth_signup_loading");
   }
 
   try {
     const userCredential = await withTimeout(
       createUserWithEmailAndPassword(auth, email, password),
       AUTH_OPERATION_TIMEOUT_MS,
-      "Signup timed out. Please check your connection and try again."
+      t("auth_timeout_signup")
     );
     await setDoc(doc(db, "users", userCredential.user.uid), {
       email,
@@ -70,10 +70,10 @@ export async function signup() {
   } catch (error) {
     console.error("Signup failed:", error);
     const message =
-      error.code === "auth/email-already-in-use" ? "This email is already registered. Please log in." :
-      error.code === "auth/invalid-email" ? "Please enter a valid email address." :
-      error.code === "auth/weak-password" ? "Password must be at least 6 characters." :
-      "Signup failed. Please try again.";
+      error.code === "auth/email-already-in-use" ? t("auth_email_exists") :
+      error.code === "auth/invalid-email" ? t("auth_invalid_email") :
+      error.code === "auth/weak-password" ? t("alert_password_length") :
+      t("auth_signup_failed");
     showToast(message, "error");
   } finally {
     if (btn) {
@@ -96,7 +96,7 @@ export async function login() {
   const originalText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Logging in...";
+    btn.textContent = t("auth_login_loading");
   }
 
   const MAX_RETRIES = 2;
@@ -108,7 +108,7 @@ export async function login() {
       await withTimeout(
         signInWithEmailAndPassword(auth, email, password),
         AUTH_OPERATION_TIMEOUT_MS,
-        "Login timed out. Please check your connection and try again."
+        t("auth_timeout_login")
       );
       
       // Success!
@@ -135,7 +135,7 @@ export async function login() {
       if (error.code === "auth/network-request-failed" && attempt < MAX_RETRIES) {
         attempt++;
         const delay = attempt * 2000; // 2s, 4s
-        showToast(`Connection slow, retrying in ${attempt}s...`, "info");
+        showToast(t("auth_retry", { seconds: attempt }), "info");
         await new Promise(r => setTimeout(r, delay));
         continue;
       }
@@ -165,11 +165,11 @@ export async function login() {
     }
 
     const message =
-      error.code === "auth/user-not-found" ? "No account found with this email." :
-      error.code === "auth/wrong-password" ? "Incorrect password. Please try again." :
-      error.code === "auth/invalid-credential" ? "Incorrect email or password." :
+      error.code === "auth/user-not-found" ? t("auth_no_account") :
+      error.code === "auth/wrong-password" ? t("auth_wrong_password") :
+      error.code === "auth/invalid-credential" ? t("auth_invalid_credentials") :
       // If we have a platform-specific failure surface, surface a helpful hint
-      (error.message || "Login failed. Please try again.");
+      (error.message || t("auth_login_failed"));
 
     showToast(message, "error");
   } finally {
@@ -182,7 +182,7 @@ export async function login() {
 
 export async function logout() {
   try {
-    await withTimeout(signOut(auth), AUTH_OPERATION_TIMEOUT_MS, "Logout timed out.");
+    await withTimeout(signOut(auth), AUTH_OPERATION_TIMEOUT_MS, t("auth_timeout_logout"));
   } catch (error) {
     console.error("Logout failed:", error);
   }
@@ -191,7 +191,7 @@ export async function logout() {
 export async function resetPassword() {
   const email = document.getElementById("email")?.value;
   if (!email) {
-    showToast("Enter your email first", "error");
+    showToast(t("auth_enter_email"), "error");
     return;
   }
 
@@ -201,13 +201,13 @@ export async function resetPassword() {
       AUTH_OPERATION_TIMEOUT_MS,
       "Password reset timed out. Please try again."
     );
-    showToast("Password reset email sent ✉️", "success");
+    showToast(t("auth_reset_sent"), "success");
   } catch (err) {
     console.error("Password reset failed:", err.code, err.message);
     const msg =
-      err.code === "auth/user-not-found" ? "No account found with this email address." :
-      err.code === "auth/invalid-email" ? "Please enter a valid email address." :
-      "Couldn't send the reset email — please try again.";
+      err.code === "auth/user-not-found" ? t("auth_no_account_address") :
+      err.code === "auth/invalid-email" ? t("auth_invalid_email") :
+      t("auth_reset_failed");
     showToast(msg, "error");
   }
 }

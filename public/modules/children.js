@@ -254,19 +254,19 @@ export function updateHeroSeriesLabel() {
 
   const child = getSelectedChild();
   if (!child.name || child.name === "a little one") {
-    label.textContent = "Series: save a child profile to start one.";
+    label.textContent = t("series_start");
     resetBtn.classList.add("hidden");
     return;
   }
   const series = state.cachedSeries[child.name];
   const nightCount = series?.nightCount || 0;
   if (nightCount === 0) {
-    label.textContent = `Series: starting a new one for ${formatName(child.name)} tonight.`;
+    label.textContent = t("series_new", { name: formatName(child.name) });
     resetBtn.classList.add("hidden");
   } else {
     const nextNight = nightCount + 1;
-    const title = series?.lastTitle ? ` (last: "${series.lastTitle}")` : "";
-    label.textContent = `Series: Night ${nextNight} for ${formatName(child.name)}${title}.`;
+    const title = series?.lastTitle ? t("series_last", { title: series.lastTitle }) : "";
+    label.textContent = t("series_night", { night: nextNight, name: formatName(child.name), last: title });
     resetBtn.classList.remove("hidden");
   }
 }
@@ -275,7 +275,7 @@ export function updateHeroSeriesLabel() {
 export async function resetHeroSeries() {
   const child = getSelectedChild();
   if (!child.name || child.name === "a little one") return;
-  if (!confirm(`Start a brand-new series for ${formatName(child.name)}? Tonight will be Night 1.`)) return;
+  if (!confirm(t("series_reset_confirm", { name: formatName(child.name) }))) return;
 
   delete state.cachedSeries[child.name];
   updateHeroSeriesLabel();
@@ -376,14 +376,14 @@ export async function saveChild() {
     : null;
 
   if (!name) {
-    showToast("Please enter your child's name", "error");
+    showToast(t("child_name_required"), "error");
     return;
   }
 
   // Safety check — name and free-text fields must be family-safe
   const fieldsToCheck = [name, appearance, pet, bestFriend, favToy, interestsInput].filter(Boolean);
   if (fieldsToCheck.some(f => !isInputSafe(f))) {
-    showToast("Let's keep stories kind and magical ✨", "error");
+    showToast(t("child_safe"), "error");
     return;
   }
 
@@ -453,7 +453,7 @@ export async function saveChild() {
 
     if (state.cachedChildren.length === 1) state.selectedChildIndex = 0;
     state.guestChildMode = false;
-    showToast(wasEditing ? "Child profile updated" : "Child profile saved", "success");
+    showToast(t(wasEditing ? "child_updated" : "child_saved"), "success");
   } catch (error) {
     console.error("Save child failed:", error);
     showToast(t("alert_save_child_fail"), "error");
@@ -519,7 +519,7 @@ export async function loadChildren(snap) {
     const code = error.code || "";
     const silentCodes = ["permission-denied", "unauthenticated", "cancelled", "aborted"];
     if (!silentCodes.includes(code)) {
-      showToast("Couldn't load your data — check your connection and try again.", "info");
+      showToast(t("data_load_failed"), "info");
     }
   }
 }

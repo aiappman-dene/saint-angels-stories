@@ -940,7 +940,7 @@ async function loadUserProfile(snap) {
     return { isNewUser: false };
   } catch (err) {
     console.error("loadUserProfile failed:", err.code || err.message);
-    showToast("Couldn't load your profile — check your connection and try again.", "info");
+    showToast(t("profile_load_failed"), "info");
     return { isNewUser: false };
   }
 }
@@ -1251,11 +1251,11 @@ function showSoftPremiumUpsell(childName) {
     <div class="guest-soft-upsell-stars" aria-hidden="true">★ ✦ ★</div>
     <div class="guest-soft-upsell-content">
       <div class="guest-soft-upsell-text">
-        <p class="guest-soft-upsell-title">That was just a taste ✨</p>
-        <p class="guest-soft-upsell-subtitle">Subscribe for nightly adventures — with memory, continuing characters, and keepsake rewards that grow with ${childName || "your child"}.</p>
+        <p class="guest-soft-upsell-title">${t("upsell_taste_title")}</p>
+        <p class="guest-soft-upsell-subtitle">${t("upsell_taste_copy", { name: childName || t("your_child") })}</p>
       </div>
       <div class="guest-soft-upsell-actions">
-        <button id="softUpsellClose" class="btn secondary">Maybe later</button>
+        <button id="softUpsellClose" class="btn secondary">${t("upsell_later")}</button>
         <button id="softUpsellBuy" class="btn primary">&pound;6.99/month</button>
       </div>
     </div>
@@ -1279,22 +1279,22 @@ function openGuestOneoffPrompt(sessionId) {
   modal.innerHTML = `
     <div class="guest-oneoff-panel">
       <div class="guest-oneoff-panel-stars" aria-hidden="true">★ ✦ ★</div>
-      <h3 class="guest-oneoff-title">Payment confirmed</h3>
-      <p class="guest-oneoff-subtitle">Tell us who tonight's magical story is for.</p>
+      <h3 class="guest-oneoff-title">${t("guest_payment_confirmed")}</h3>
+      <p class="guest-oneoff-subtitle">${t("guest_story_for")}</p>
 
-      <label class="guest-oneoff-label" for="guestChildName">Child's first name</label>
-      <input id="guestChildName" class="guest-oneoff-input" type="text" maxlength="50" placeholder="e.g. Sophia" />
+      <label class="guest-oneoff-label" for="guestChildName">${t("guest_name_label")}</label>
+      <input id="guestChildName" class="guest-oneoff-input" type="text" maxlength="50" placeholder="${t("name_example")}" />
 
-      <label class="guest-oneoff-label" for="guestChildGender">Boy or girl?</label>
+      <label class="guest-oneoff-label" for="guestChildGender">${t("guest_gender_label")}</label>
       <select id="guestChildGender" class="guest-oneoff-input">
-        <option value="girl">Girl</option>
-        <option value="boy">Boy</option>
-        <option value="neutral">Other</option>
+        <option value="girl">${t("gender_girl")}</option>
+        <option value="boy">${t("gender_boy")}</option>
+        <option value="neutral">${t("guest_gender_other")}</option>
       </select>
 
       <div class="guest-oneoff-actions">
-        <button id="guestOneoffLater" class="btn secondary">Later</button>
-        <button id="guestOneoffGenerate" class="btn primary">Create magical story</button>
+        <button id="guestOneoffLater" class="btn secondary">${t("guest_later")}</button>
+        <button id="guestOneoffGenerate" class="btn primary">${t("guest_create")}</button>
       </div>
       <p id="guestOneoffStatus" class="guest-oneoff-status" aria-live="polite"></p>
     </div>
@@ -1311,20 +1311,20 @@ function openGuestOneoffPrompt(sessionId) {
     const panel = modal.querySelector(".guest-oneoff-panel");
     const statusEl = modal.querySelector("#guestOneoffStatus");
     const phases = [
-      "✨ Gathering stardust...",
-      "🌙 Weaving your magical story...",
-      "📖 Polishing every page for bedtime...",
+      t("loading_phase_1"),
+      t("loading_phase_2"),
+      t("loading_phase_3"),
     ];
     let phaseIndex = 0;
     let phaseTimer = null;
     if (!name) {
-      showToast("Please add your child's first name", "info");
+      showToast(t("guest_name_required"), "info");
       return;
     }
 
     try {
       // Show loading state inside the modal so user sees feedback immediately
-      if (genBtn) { genBtn.disabled = true; genBtn.textContent = "✨ Writing your story…"; }
+      if (genBtn) { genBtn.disabled = true; genBtn.textContent = t("guest_writing"); }
       if (laterBtn) laterBtn.disabled = true;
       if (panel) panel.style.opacity = "0.8";
       if (statusEl) {
@@ -1400,7 +1400,7 @@ function openGuestOneoffPrompt(sessionId) {
       if (phaseTimer) clearInterval(phaseTimer);
       // If generation fails and modal is still open, restore controls.
       if (modal.isConnected) {
-        if (genBtn) { genBtn.disabled = false; genBtn.textContent = "Create magical story"; }
+        if (genBtn) { genBtn.disabled = false; genBtn.textContent = t("guest_create"); }
         if (laterBtn) laterBtn.disabled = false;
         if (panel) panel.style.opacity = "1";
         if (statusEl) {
@@ -1432,14 +1432,14 @@ function showUpsell(childName) {
     <div class="upsell-overlay" aria-hidden="true"></div>
     <div class="upsell-panel card">
       <div class="upsell-stars" aria-hidden="true">★ ✦ ★</div>
-      <h2 class="upsell-title">A magical story for ${name}</h2>
-      <p class="upsell-copy">Create magical ongoing adventures that continue night after night — with memory, continuity, and a world built just for your child.</p>
-      <p class="upsell-meta">40 premium adventures/month · Story memory · Continue tomorrow · No ads</p>
+      <h2 class="upsell-title">${t("upsell_title", { name })}</h2>
+      <p class="upsell-copy">${t("upsell_copy")}</p>
+      <p class="upsell-meta">${t("upsell_meta")}</p>
       <div class="upsell-actions">
-        <button class="btn primary btn-lg" id="upsellOneOffBtn">Tonight's story — 99p</button>
-        <button class="btn secondary btn-lg" id="upsellSubBtn">Start the adventure — £6.99/month</button>
+        <button class="btn primary btn-lg" id="upsellOneOffBtn">${t("upsell_oneoff")}</button>
+        <button class="btn secondary btn-lg" id="upsellSubBtn">${t("upsell_subscription")}</button>
       </div>
-      <button class="btn ghost" id="upsellDismissBtn">Maybe later</button>
+      <button class="btn ghost" id="upsellDismissBtn">${t("upsell_later")}</button>
     </div>
   `;
 
@@ -1838,7 +1838,7 @@ function checkReturnUser() {
           "border-radius:20px;padding:12px 22px;font-size:14px;font-weight:600;" +
           "z-index:9999;white-space:nowrap;box-shadow:0 4px 20px rgba(0,0,0,0.45);" +
           "text-align:center;";
-        toast.textContent = `🌙 Welcome back! Ready for${name}'s story tonight?`;
+        toast.textContent = t("welcome_back", { name: name.trim() || t("your_child") });
         document.body.appendChild(toast);
         setTimeout(() => toast.remove(), 5000);
       }, 1800);
@@ -2167,7 +2167,7 @@ function updateHomeChildCard() {
     metaEl.textContent = parts.join(" \u2022 ");
   }
   if (greetingEl) greetingEl.textContent = getTimeGreeting();
-  if (heroTitleEl) heroTitleEl.textContent = `${formatName(child.name || "Your child")}'s stories are waiting ✨`;
+  if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: formatName(child.name || t("your_child")) });
   if (avatarEl) {
     avatarEl.textContent = (child.name || "?").charAt(0).toUpperCase();
     Object.entries(child.appearanceProfile || {}).forEach(([key, value]) => { avatarEl.dataset[key] = value || ""; });
@@ -3045,7 +3045,7 @@ async function handleGenerate(input) {
   try {
     // Block if not enough teddies (frontend UX, backend is source of truth)
     if (teddyCount !== null && teddyCount === 0) {
-      showToast("🌙 Tonight's stories are complete — come back tomorrow for more magic", "info");
+      showToast(t("stories_complete"), "info");
       generationInProgress = false;
       return;
     }
@@ -3091,7 +3091,7 @@ async function handleGenerate(input) {
         // Teddy currency block
         teddyCount = 0;
         updateTeddyCounterUI();
-        showToast("🌙 Tonight's stories are complete — come back tomorrow for more magic", "info");
+        showToast(t("stories_complete"), "info");
         if (button) { button.disabled = false; button.textContent = originalText; }
         generationInProgress = false;
         return;
@@ -3533,7 +3533,7 @@ onAuthStateChanged(auth, async (user) => {
     if (new URLSearchParams(window.location.search).get("paid") === "oneoff") {
       history.replaceState(null, "", window.location.pathname);
       setTimeout(() => {
-        showToast("✨ Payment confirmed! Let\u2019s create your story", "success");
+        showToast(`${t("guest_payment_confirmed")}! ${t("guest_create")}`, "success");
         navigateTo("create");
       }, 600);
     }
@@ -3581,7 +3581,7 @@ onAuthStateChanged(auth, async (user) => {
         history.replaceState(null, "", window.location.pathname);
       }
       setTimeout(() => {
-        showToast("Payment confirmed. Let's create your story.", "success");
+        showToast(`${t("guest_payment_confirmed")}. ${t("guest_create")}.`, "success");
         openGuestOneoffPrompt(sessionId);
       }, 250);
     }

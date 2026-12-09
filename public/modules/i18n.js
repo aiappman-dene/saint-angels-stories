@@ -399,6 +399,7 @@ export const UI_STRINGS = {
     welcome_body: "Les histoires du soir créent des souvenirs qui durent toute une vie. Nous avons créé quelque chose de magique — des histoires originales et personnelles avec votre enfant, prêtes en quelques secondes.",
     welcome_closing: "Votre histoire commence ce soir. 🌙",
     welcome_begin_btn: "Commencer ✨",
+    "bonus_story_saved": "✨ Une histoire bonus a été ajoutée à la bibliothèque de {{name}}",
   },
   "es": {
     tagline: "Historias mágicas, creadas solo para tu hijo",
@@ -609,6 +610,7 @@ export const UI_STRINGS = {
     welcome_body: "Los cuentos de buenas noches crean recuerdos que duran toda la vida. Hemos creado algo mágico — historias originales y personales con tu hijo, listas en segundos.",
     welcome_closing: "Tu historia comienza esta noche. 🌙",
     welcome_begin_btn: "Comenzar ✨",
+    "bonus_story_saved": "✨ Se ha añadido un cuento extra a la biblioteca de {{name}}",
   },
   "pt": {
     tagline: "Histórias mágicas, criadas só para o seu filho",
@@ -786,6 +788,7 @@ export const UI_STRINGS = {
     welcome_body: "As histórias de ninar criam memórias que duram a vida toda. Criámos algo mágico — histórias originais e pessoais com o seu filho, prontas em segundos.",
     welcome_closing: "A sua história começa esta noite. 🌙",
     welcome_begin_btn: "Começar ✨",
+    "bonus_story_saved": "✨ Foi adicionada uma história bónus à biblioteca de {{name}}",
   },
   "de": {
     tagline: "Magische Geschichten, genau für dein Kind gemacht",
@@ -963,6 +966,7 @@ export const UI_STRINGS = {
     welcome_body: "Gutenachtgeschichten schaffen Erinnerungen fürs Leben. Wir haben etwas Magisches geschaffen — originelle, persönliche Geschichten mit Ihrem Kind, in Sekunden fertig.",
     welcome_closing: "Ihre Geschichte beginnt heute Nacht. 🌙",
     welcome_begin_btn: "Beginnen ✨",
+    "bonus_story_saved": "✨ Eine Bonusgeschichte wurde zur Bibliothek von {{name}} hinzugefügt",
   },
   "it": {
     tagline: "Storie magiche, create apposta per il tuo bambino",
@@ -1140,6 +1144,7 @@ export const UI_STRINGS = {
     welcome_body: "Le storie della buonanotte creano ricordi che durano tutta la vita. Abbiamo creato qualcosa di magico — storie originali e personali con tuo figlio, pronte in secondi.",
     welcome_closing: "La tua storia inizia stasera. 🌙",
     welcome_begin_btn: "Inizia ✨",
+    "bonus_story_saved": "✨ Una storia bonus è stata aggiunta alla biblioteca di {{name}}",
   },
   "ja": {
     tagline: "お子様のために作られた、魔法のようなお話",
@@ -1317,6 +1322,7 @@ export const UI_STRINGS = {
     welcome_body: "就寝時のお話は一生の思い出を作ります。私たちは魔法のようなものを作りました — お子様が主人公のオリジナルのパーソナルなお話が、数秒で完成します。",
     welcome_closing: "あなたの物語は今夜から始まります。🌙",
     welcome_begin_btn: "はじめる ✨",
+    "bonus_story_saved": "✨ {{name}}のライブラリにボーナスストーリーが追加されました",
   },
   "zh-CN": {
     tagline: "神奇的故事，专为您的孩子而创",
@@ -1494,6 +1500,7 @@ export const UI_STRINGS = {
     welcome_body: "睡前故事创造终生难忘的记忆。我们创造了一些神奇的东西 — 以您的孩子为主角的原创个人故事，几秒钟即可完成。",
     welcome_closing: "您的故事从今晚开始。🌙",
     welcome_begin_btn: "开始 ✨",
+    "bonus_story_saved": "✨ 已将额外故事添加到{{name}}的故事库",
   },
   "ar": {
     tagline: "قصص سحرية، مصنوعة خصيصاً لطفلك",
@@ -1671,6 +1678,7 @@ export const UI_STRINGS = {
     welcome_body: "قصص وقت النوم تخلق ذكريات تدوم مدى الحياة. لقد بنينا شيئاً سحرياً — قصص أصلية شخصية تضم طفلك، جاهزة في ثوانٍ.",
     welcome_closing: "قصتك تبدأ الليلة. 🌙",
     welcome_begin_btn: "ابدأ ✨",
+    "bonus_story_saved": "✨ أُضيفت قصة إضافية إلى مكتبة {{name}}",
   },
   "hi": {
     tagline: "जादुई कहानियाँ, बस आपके बच्चे के लिए बनाई गई",
@@ -1848,6 +1856,7 @@ export const UI_STRINGS = {
     welcome_body: "सोने की कहानियां जीवन भर की यादें बनाती हैं। हमने कुछ जादुई बनाया है — आपके बच्चे के साथ मूल, व्यक्तिगत कहानियां, सेकंडों में तैयार।",
     welcome_closing: "आपकी कहानी आज रात से शुरू होती है। 🌙",
     welcome_begin_btn: "शुरू करें ✨",
+    "bonus_story_saved": "✨ {{name}} की लाइब्रेरी में एक बोनस कहानी जोड़ दी गई है",
   },
   "ur": {
     tagline: "جادوئی کہانیاں، صرف آپ کے بچے کے لیے بنائی گئی",
@@ -2025,6 +2034,17 @@ export const UI_STRINGS = {
     welcome_body: "سونے کی کہانیاں زندگی بھر کی یادیں بناتی ہیں۔ ہم نے کچھ جادوئی بنایا ہے — آپ کے بچے کو مرکزی کردار میں رکھ کر اصلی، ذاتی کہانیاں، سیکنڈوں میں تیار۔",
     welcome_closing: "آپ کی کہانی آج رات سے شروع ہوتی ہے۔ 🌙",
     welcome_begin_btn: "شروع کریں ✨",
+    "bonus_story_saved": "✨ {{name}} کی لائبریری میں ایک اضافی کہانی شامل کر دی گئی ہے",
+    "guest_gender_other": "دیگر",
+    "upsell_taste_title": "یہ تو بس ایک جھلک تھی ✨",
+    "upsell_taste_copy": "{{name}} کے ساتھ یادداشت، مسلسل کرداروں اور بڑھتی ہوئی یادگاری کہانیوں والی رات کی مہم جوئی کے لیے سبسکرائب کریں۔",
+    "upsell_title": "{{name}} کے لیے ایک جادوئی کہانی",
+    "upsell_copy": "ایسی جادوئی مہم جوئیاں بنائیں جو یادداشت اور تسلسل کے ساتھ ہر رات جاری رہیں — ایک ایسی دنیا میں جو خاص آپ کے بچے کے لیے بنی ہو۔",
+    "upsell_meta": "ماہانہ 40 پریمیم مہم جوئیاں · کہانی کی یادداشت · کل جاری رکھیں · اشتہارات سے پاک",
+    "upsell_oneoff": "آج رات کی کہانی — 99p",
+    "upsell_subscription": "مہم جوئی شروع کریں — £6.99 ماہانہ",
+    "welcome_back": "🌙 دوبارہ خوش آمدید! کیا آج رات {{name}} کی کہانی کے لیے تیار ہیں؟",
+    "intro_begin": "شروع کریں",
   },
 };
 /* eslint-enable quote-props */
