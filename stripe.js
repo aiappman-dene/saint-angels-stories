@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getApps } from "firebase-admin/app";
+import { calculatePaymentAllocation, getRoutingConfig } from "./finance/routing-policy.js";
 
 function getStripe() {
   if (!(process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET)) return null;
@@ -17,6 +18,36 @@ function addOneMonth(ts) {
   const d = new Date(ts);
   d.setMonth(d.getMonth() + 1);
   return d.getTime();
+}
+
+async function recordIncomingPayment(db, eventId, session, type, uid) {
+  if (!db || process.env.FINANCE_ROUTING_ENABLED !== "true") return;
+
+  try {
+    const routing = getRoutingConfig();
+    const allocation = calculatePaymentAllocation({
+      grossMinor: Number(session.amount_total || 0),
+      processorFeeMinor: null,
+      currency: session.currency || "",
+      taxReserveRate: Number(routing.taxReserveRate || 0),
+      operatingReserveRate: Number(routing.operatingReserveRate || 0),
+      refundReserveRate: Number(routing.refundReserveRate || 0),
+    });
+
+    await db.collection("financialLedger").doc(eventId).set({
+      provider: "stripe",
+      providerEventId: eventId,
+      paymentType: type || null,
+      uid: uid || null,
+      checkoutSessionId: session.id || null,
+      allocation,
+      recordedAt: FieldValue.serverTimestamp(),
+      transferStatus: "disabled",
+    }, { merge: true });
+  } catch (error) {
+    // Financial accounting errors must not grant or revoke app entitlements.
+    console.error(`[Finance] payment ledger record failed for ${eventId}: ${error.message}`);
+  }
 }
 
 export async function createCheckoutSession(req, res) {
@@ -162,6 +193,7 @@ export async function handleWebhook(req, res) {
       const type = session.metadata?.type;
 
       console.log(`[Stripe] checkout.session.completed eventId=${event.id} uid=${uid} type=${type}`);
+      await recordIncomingPayment(db, event.id, session, type, uid);
 
       if (uid) {
         if (!db) throw new Error("Firebase Admin not initialised");

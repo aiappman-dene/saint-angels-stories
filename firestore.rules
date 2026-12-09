@@ -54,6 +54,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Financial allocation records are server-only. The client never reads
+    // processor details, reserves, or profit calculations directly.
+    match /financialLedger/{eventId} {
+      allow read, write: if false;
+    }
+
     // Per-user persistent rate limit windows — server-only via Admin SDK.
     match /userRateLimits/{userId} {
       allow read, write: if false;
