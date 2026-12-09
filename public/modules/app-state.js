@@ -19,6 +19,7 @@ export const state = {
   cachedDialect: "en-GB",
   cachedIsPremium: false,
   cachedStoriesRemaining: 0,
+  shareAnonymousThemes: false,
 
   // Session
   guestOneoffSessionId: null,

@@ -404,6 +404,7 @@ async function refundStory(uid, consumed, db) {
       body("familyMagic").optional(),
       body("bedtimeHour").optional().isInt({ min: 0, max: 23 }),
       body("previousStoryIntensity").optional().isInt({ min: 1, max: 5 }),
+      body("sharedThemeConsent").optional().isBoolean(),
       body("sharedThemeKeywords").optional().isArray({ max: 10 }),
     ],
     async (req, res) => {
@@ -433,7 +434,7 @@ async function refundStory(uid, consumed, db) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeKeywords } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -620,7 +621,9 @@ async function refundStory(uid, consumed, db) {
               .map((s) => sanitizeInput(String(s || "").trim().substring(0, 100)))
               .filter(Boolean)
           : [];
-        const cleanSharedThemeKeywords = extractSharedThemeKeywords(sharedThemeKeywords);
+        const cleanSharedThemeKeywords = sharedThemeConsent === true
+          ? extractSharedThemeKeywords(sharedThemeKeywords)
+          : [];
 
         // Bedtime hour — accept from client (local device time) or fall back to server hour
         const cleanBedtimeHour = (() => {

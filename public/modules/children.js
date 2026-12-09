@@ -428,6 +428,7 @@ export async function loadChildren(snap) {
       : (data.storyLocale || data.storyDialect || "en-GB");
     state.cachedIsPremium       = !!(data.isPremium || data.isSubscribed);
     state.cachedStoriesRemaining = typeof data.storiesRemaining === "number" ? data.storiesRemaining : 0;
+    state.shareAnonymousThemes  = data.shareAnonymousThemes === true;
     state.cachedContinuation    = data.continuation && typeof data.continuation === "object"
       ? data.continuation
       : null;

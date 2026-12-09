@@ -11,14 +11,14 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'email', 'children', 'storyDialect', 'storyLocale', 'language',
           'createdAt', 'welcomeShown', 'streaks', 'series', 'library',
-          'trial', 'continuation'
+          'trial', 'continuation', 'shareAnonymousThemes'
         ]);
       allow update: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'email', 'children', 'storyDialect', 'storyLocale', 'language',
           'welcomeShown', 'streaks', 'series', 'library', 'trial',
-          'continuation'
+          'continuation', 'shareAnonymousThemes'
         ]);
     }
 

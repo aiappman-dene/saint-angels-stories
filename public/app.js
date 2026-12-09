@@ -1997,6 +1997,8 @@ function navigateTo(page) {
     }
     const sStatus = $("settingsLangStatus");
     if (sStatus) sStatus.textContent = `${t("lang_saved_status")} ${LANGUAGE_LABELS[getCurrentLanguage()] || getCurrentLanguage()}`;
+    const themeToggle = $("shareAnonymousThemesToggle");
+    if (themeToggle) themeToggle.checked = state.shareAnonymousThemes === true;
   }
 
   // Re-apply translations so page-setup functions can't override them
@@ -2855,7 +2857,10 @@ async function handleGenerate(input) {
       language: getCurrentLanguage(), dialect: state.cachedDialect,
       appearance: child.appearance || undefined,
       globalInspiration: globalIdeas.length ? globalIdeas : undefined,
-      sharedThemeKeywords: Array.isArray(child.interests) ? child.interests.slice(0, 10) : [],
+      sharedThemeConsent: state.shareAnonymousThemes === true,
+      sharedThemeKeywords: state.shareAnonymousThemes === true && Array.isArray(child.interests)
+        ? child.interests.slice(0, 10)
+        : [],
       personalWorld: buildPersonalWorld(child),
     };
     buttonId = mode === "long-surprise" ? "surpriseLongBtn" : null;
@@ -3792,6 +3797,23 @@ if (notifTimeInput) {
       const child = getSelectedChild();
       scheduleLocalBedtimeNotification(child?.name, time);
       showToast(`✨ Reminder updated to ${time}.`, "success");
+    }
+  });
+}
+
+const shareAnonymousThemesToggle = document.getElementById("shareAnonymousThemesToggle");
+if (shareAnonymousThemesToggle) {
+  shareAnonymousThemesToggle.addEventListener("change", async () => {
+    const enabled = shareAnonymousThemesToggle.checked;
+    state.shareAnonymousThemes = enabled;
+    if (!state.currentUser) return;
+    try {
+      await updateDoc(doc(db, "users", state.currentUser.uid), { shareAnonymousThemes: enabled });
+      showToast(enabled ? "Anonymous theme sharing enabled." : "Anonymous theme sharing disabled.", "success");
+    } catch (error) {
+      state.shareAnonymousThemes = !enabled;
+      shareAnonymousThemesToggle.checked = !enabled;
+      showToast("Could not save that privacy setting.", "error");
     }
   });
 }
