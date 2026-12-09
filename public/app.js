@@ -44,7 +44,7 @@ import { showToast } from './modules/toast.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20260611a';
 import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20260611a';
 import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js';
-import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209b';
+import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209c';
 
 // =============================================================================
 // APP CONFIGURATION
@@ -517,15 +517,23 @@ function showFamilyMagicOnboarding() {
   const modal = $("familyMagicModal");
   if (!modal) return;
 
-  // Reset form state
-  familyMagicMembersReset();
+  // Reopen the saved family setup when it exists. The selected child is always the hero.
+  const child = getSelectedChild();
+  const saved = child?.familyMagic?.enabled ? child.familyMagic : {};
+  const hero = child?.name && child.name !== "a little one"
+    ? [{ kind: "child", childId: child.id || child.name, childName: child.name, relationship: "child", name: child.name }]
+    : [];
+  const savedChildren = (saved.childParticipants || [])
+    .map((name) => state.cachedChildren.find((c) => c.name === name))
+    .filter((profile) => profile && profile.id !== child?.id && profile.name !== child?.name)
+    .slice(0, 3)
+    .map((profile) => ({ kind: "child", childId: profile.id || profile.name, childName: profile.name, relationship: "child", name: profile.name }));
+  _fmMembers = [...hero, ...savedChildren, ...(saved.familyMembers || [])];
   const feelingEl = $("fmCozyFeeling");
   const placeEl = $("fmMagicalPlace");
-  if (feelingEl) feelingEl.value = "";
-  if (placeEl) placeEl.value = "";
-
-  // Reset comfort item selections
-  modal.querySelectorAll(".fm-comfort-item").forEach((btn) => btn.classList.remove("selected"));
+  if (feelingEl) feelingEl.value = saved.favoriteCozyFeeling || "";
+  if (placeEl) placeEl.value = saved.favoriteMagicalPlace || "";
+  modal.querySelectorAll(".fm-comfort-item").forEach((btn) => btn.classList.toggle("selected", (saved.comfortItems || []).includes(btn.dataset.item)));
 
   renderFamilyChildList();
   modal.classList.remove("hidden");
@@ -581,21 +589,24 @@ function renderFamilyChildList() {
   const list = $("fmChildList");
   if (!list) return;
   list.replaceChildren();
-  const selected = new Set(_fmMembers.filter((m) => m.kind === "child").map((m) => m.childName));
+  const selected = new Set(_fmMembers.filter((m) => m.kind === "child").map((m) => m.childId || m.childName));
+  const hero = getSelectedChild();
   state.cachedChildren.slice(0, 4).forEach((child) => {
     if (!child?.name) return;
+    const childId = child.id || child.name;
+    const isHero = childId === (hero?.id || hero?.name);
     const label = document.createElement("label");
     label.className = "fm-child-option";
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = selected.has(child.name) || child.name === getSelectedChild().name;
-    if (child.name === getSelectedChild().name) cb.disabled = true;
+    cb.checked = selected.has(childId) || isHero;
+    if (isHero) cb.disabled = true;
     cb.addEventListener("change", () => {
-      _fmMembers = _fmMembers.filter((m) => m.kind !== "child" || m.childName !== child.name);
-      if (cb.checked) _fmMembers.push({ kind: "child", childName: child.name, relationship: "child", name: child.name });
+      _fmMembers = _fmMembers.filter((m) => m.kind !== "child" || (m.childId || m.childName) !== childId);
+      if (cb.checked) _fmMembers.push({ kind: "child", childId, childName: child.name, relationship: "child", name: child.name });
       renderFamilyMemberList();
     });
-    label.append(cb, document.createTextNode(" Include " + child.name + (child.name === getSelectedChild().name ? " (hero)" : "")));
+    label.append(cb, document.createTextNode(" Include " + child.name + (isHero ? " (hero)" : "")));
     list.appendChild(label);
   });
 }
@@ -635,7 +646,11 @@ window.saveFamilyMagicSetup = async function () {
   const familyMagic = {
     enabled: true,
     familyMembers: _fmMembers.filter((m) => m.kind !== "child"),
-    childParticipants: _fmMembers.filter((m) => m.kind === "child").map((m) => m.childName).slice(0, 4),
+    childParticipants: _fmMembers
+      .filter((m) => m.kind === "child")
+      .map((m) => state.cachedChildren.find((c) => (c.id || c.name) === (m.childId || m.childName))?.name || m.childName)
+      .filter(Boolean)
+      .slice(0, 4),
     comfortItems,
     favoriteCozyFeeling:  (feelingEl?.value || "").trim().slice(0, 100),
     favoriteMagicalPlace: (placeEl?.value || "").trim().slice(0, 100),
@@ -646,13 +661,14 @@ window.saveFamilyMagicSetup = async function () {
   if (!child?.name) return;
 
   const updatedChildren = state.cachedChildren.map((c) =>
-    c.name === child.name ? { ...c, familyMagic } : c
+    (c.id || c.name) === (child.id || child.name) ? { ...c, familyMagic } : c
   );
 
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { children: updatedChildren });
     state.cachedChildren = updatedChildren;
+    showToast("Family story participants saved", "success");
     closeFamilyMagicModal();
     // Launch story immediately after saving
     handleGenerate({ mode: "family-magic" });
@@ -2352,10 +2368,10 @@ function renderChildrenList() {
   // Hide the add-child form when at the limit and not currently editing
   const formCard = $("childFormCard");
   if (formCard) {
-    const atLimit = state.cachedChildren.length >= 10 && editingChildIndex === null;
+    const atLimit = state.cachedChildren.length >= 4 && editingChildIndex === null;
     formCard.style.display = atLimit ? "none" : "";
     if (atLimit) {
-      showToast("Maximum of 10 children reached.", "info");
+      showToast("Maximum of 4 children reached.", "info");
     }
   }
 }

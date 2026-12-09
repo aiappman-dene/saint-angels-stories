@@ -12,7 +12,6 @@ import {
   getDoc,
   updateDoc,
   setDoc,
-  arrayUnion,
   deleteField,
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
@@ -32,6 +31,11 @@ let _renderDialectControls = null;
 let _ensureTrialInitialised = null;
 let _renderTrialState = null;
 let _normalizeDialect = null;
+
+function createChildId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `child-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function configure({
   updateHomeChildCard,
@@ -277,6 +281,7 @@ export async function resetHeroSeries() {
   updateHeroSeriesLabel();
 
   if (!state.currentUser) return;
+  const wasEditing = editingChildIndex !== null;
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { [`series.${child.name}`]: null });
@@ -389,7 +394,9 @@ export async function saveChild() {
     return;
   }
 
+  const previousRecord = editingChildIndex === null ? null : state.cachedChildren[editingChildIndex];
   const nextRecord = {
+    id: previousRecord?.id || createChildId(),
     name,
     age,
     gender: gender || "neutral",
@@ -412,11 +419,13 @@ export async function saveChild() {
       editingChildIndex = null;
     }
 
+    let updated;
     if (editingChildIndex === null) {
-      await setDoc(userRef, { children: arrayUnion(nextRecord) }, { merge: true });
+      updated = [...state.cachedChildren, nextRecord].slice(0, 4);
+      await setDoc(userRef, { children: updated }, { merge: true });
     } else {
       const prev    = state.cachedChildren[editingChildIndex] || {};
-      const updated = state.cachedChildren.map((c, i) => (i === editingChildIndex ? nextRecord : c));
+      updated = state.cachedChildren.map((c, i) => (i === editingChildIndex ? nextRecord : c));
       const updates = { children: updated };
       // Migrate per-child keys when a child is renamed
       if (prev.name && prev.name !== name) {
@@ -433,6 +442,8 @@ export async function saveChild() {
       await setDoc(userRef, updates, { merge: true });
     }
 
+    // Update the in-memory profile immediately so the UI cannot appear to lose a saved child.
+    state.cachedChildren = updated || state.cachedChildren;
     clearChildForm();
     setEditMode(null);
     await loadChildren();
@@ -442,6 +453,7 @@ export async function saveChild() {
 
     if (state.cachedChildren.length === 1) state.selectedChildIndex = 0;
     state.guestChildMode = false;
+    showToast(wasEditing ? "Child profile updated" : "Child profile saved", "success");
   } catch (error) {
     console.error("Save child failed:", error);
     showToast(t("alert_save_child_fail"), "error");
@@ -456,7 +468,12 @@ export async function loadChildren(snap) {
     if (!userSnap.exists()) return;
 
     const data = userSnap.data();
-    state.cachedChildren        = Array.isArray(data.children) ? data.children.slice(0, 4) : [];
+    state.cachedChildren        = Array.isArray(data.children)
+      ? data.children.slice(0, 4).map((child) => ({
+          ...child,
+          id: child?.id || createChildId(),
+        }))
+      : [];
     state.guestChildMode       = false;
     state.cachedStreaks          = data.streaks && typeof data.streaks === "object" ? data.streaks : {};
     state.cachedLibrary         = Array.isArray(data.library) ? data.library : [];
