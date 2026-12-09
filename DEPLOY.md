@@ -15,8 +15,12 @@ GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
 BASE_URL=https://<cloud-run-service-url-from-deploy>
 ALLOWED_ORIGINS=https://localhost,capacitor://localhost
+ADMIN_ORIGINS=https://<cloud-run-service-url>
 REQUIRE_AUTH_FOR_AI_ROUTES=true
 REQUIRE_APP_CHECK=true
+ADMIN_EMAILS=<comma-separated Firebase admin email addresses>
+ADMIN_UIDS=<optional comma-separated Firebase admin UIDs>
+ADMIN_DIAGNOSTICS_ENABLED=false
 GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app
 GOOGLE_PLAY_BILLING_ENABLED=false
 ```
@@ -43,6 +47,10 @@ gcloud run deploy saint-angels-stories-api \
 ```
 
 Replace `<cloud-run-service-url-from-deploy>` with the HTTPS URL returned by `gcloud run deploy`. Use that same URL as `VITE_API_BASE_URL` when building Android.
+
+## Private admin console
+
+The same Cloud Run service serves the private operations console at `/admin`. It uses the existing Firebase Authentication project, but access is denied unless the verified Firebase ID token has the `admin` custom claim or its email/UID is listed in `ADMIN_EMAILS` or `ADMIN_UIDS`. Keep `ADMIN_DIAGNOSTICS_ENABLED=false` until the diagnostic event flow has been reviewed; the console remains available for health, user-count, and job summaries without it.
 
 ## Android development and debug APK
 

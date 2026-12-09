@@ -75,13 +75,18 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "https://localhost,capac
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
+const ADMIN_ORIGINS = (process.env.ADMIN_ORIGINS || process.env.BASE_URL || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+const CORS_ALLOWED_ORIGINS = new Set([...ALLOWED_ORIGINS, ...ADMIN_ORIGINS]);
 
 const corsMiddleware = cors({
   origin(origin, callback) {
     // No Origin header → same-origin browser request, curl, or a native
     // mobile app (Capacitor uses capacitor:// which omits Origin). Allow it.
     if (!origin) return callback(null, true);
-    if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    if (CORS_ALLOWED_ORIGINS.has(origin)) return callback(null, true);
     // In dev with no allowlist configured, accept anything so local testing
     // doesn't require fiddling with env. Production preflight refuses to
     // boot when the allowlist is empty, so this branch is dev-only.
@@ -160,6 +165,11 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "";
 const REQUIRE_AUTH_FOR_AI_ROUTES = process.env.REQUIRE_AUTH_FOR_AI_ROUTES !== "false";
 const REQUIRE_APP_CHECK = true;
 const USE_FULL_AI_PIPELINE = false;
+const ADMIN_EMAILS = new Set((process.env.ADMIN_EMAILS || "")
+  .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+const ADMIN_UIDS = new Set((process.env.ADMIN_UIDS || "")
+  .split(",").map((value) => value.trim()).filter(Boolean));
+const ADMIN_DIAGNOSTICS_ENABLED = process.env.ADMIN_DIAGNOSTICS_ENABLED === "true";
 
 // Only broad, child-safe themes may enter the shared inspiration pool. Never
 // store names, locations, family details, photos, or free-form profile text.
@@ -819,6 +829,43 @@ async function requireAiAuth(req, res, next) {
     logEvent(`Auth verification failed on ${req.path} from ${req.ip}: ${error.message}`);
     return res.status(401).json({ error: "Please log in to generate stories." });
   }
+}
+
+async function requireAdmin(req, res, next) {
+  const authHeader = req.headers.authorization || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) return res.status(401).json({ error: "Admin sign-in required." });
+  try {
+    const decodedToken = await getFirebaseAdminInstance().verifyIdToken(match[1]);
+    const email = String(decodedToken.email || "").toLowerCase();
+    const isAdmin = decodedToken.admin === true
+      || ADMIN_UIDS.has(String(decodedToken.uid || ""))
+      || ADMIN_EMAILS.has(email);
+    if (!isAdmin) {
+      logEvent(`[ADMIN] denied uid=${decodedToken.uid || "unknown"}`);
+      return res.status(403).json({ error: "Admin access is not enabled for this account." });
+    }
+    req.authUser = decodedToken;
+    return next();
+  } catch (error) {
+    logEvent(`[ADMIN] auth verification failed: ${error.message}`);
+    return res.status(401).json({ error: "Admin sign-in required." });
+  }
+}
+
+function maskAdminEmail(email) {
+  const value = String(email || "");
+  const at = value.indexOf("@");
+  if (at < 2) return value ? "masked" : "—";
+  return `${value.slice(0, 2)}•••${value.slice(at)}`;
+}
+
+function adminDate(value) {
+  if (!value) return null;
+  if (typeof value.toDate === "function") return value.toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 async function requireAppCheck(req, res, next) {
@@ -1849,6 +1896,82 @@ app.get("/health", (req, res) => {
     timestamp: new Date().toISOString(),
     aiEnabled: AI_ENABLED,
   });
+});
+
+// Private operations console. The page is harmless without a Firebase session;
+// all data routes below require a verified token and an explicit admin allowlist
+// or Firebase custom claim. No customer routes are exposed through this page.
+app.get("/admin", (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.sendFile(path.join(PUBLIC_DIR, "admin.html"));
+});
+
+app.get("/api/admin/overview", requireAdmin, async (req, res) => {
+  try {
+    const db = getFirestoreDb();
+    const [usersSnap, jobsSnap, eventsSnap] = await Promise.all([
+      db.collection("users").orderBy("createdAt", "desc").limit(50).get(),
+      db.collection("jobs").orderBy("createdAt", "desc").limit(50).get(),
+      ADMIN_DIAGNOSTICS_ENABLED
+        ? db.collection("diagnosticEvents").orderBy("createdAt", "desc").limit(50).get()
+        : Promise.resolve({ docs: [] }),
+    ]);
+    const users = usersSnap.docs.map((doc) => {
+      const data = doc.data() || {};
+      return {
+        id: doc.id.slice(0, 8),
+        email: maskAdminEmail(data.email),
+        children: Array.isArray(data.children) ? data.children.length : 0,
+        createdAt: adminDate(data.createdAt),
+      };
+    });
+    const jobs = jobsSnap.docs.map((doc) => {
+      const data = doc.data() || {};
+      return {
+        status: String(data.status || "unknown").slice(0, 30),
+        mode: String(data.mode || data.storyMode || "unknown").slice(0, 30),
+        createdAt: adminDate(data.createdAt),
+      };
+    });
+    const events = eventsSnap.docs.map((doc) => {
+      const data = doc.data() || {};
+      return {
+        event: String(data.event || "diagnostic").slice(0, 80),
+        status: String(data.status || "recorded").slice(0, 80),
+        createdAt: adminDate(data.createdAt),
+      };
+    });
+    return res.json({
+      health: { status: "ok", aiEnabled: AI_ENABLED },
+      summary: { users: usersSnap.size, jobs: jobsSnap.size },
+      users,
+      jobs,
+      events,
+    });
+  } catch (error) {
+    logEvent(`[ADMIN] overview failed: ${error.message}`);
+    return res.status(503).json({ error: "Admin data is temporarily unavailable." });
+  }
+});
+
+app.post("/api/admin/diagnostic-event", requireAdmin, express.json({ limit: "2kb" }), async (req, res) => {
+  if (!ADMIN_DIAGNOSTICS_ENABLED) return res.status(404).json({ error: "Diagnostics are disabled." });
+  const event = String(req.body?.event || "").replace(/[^a-z0-9_.:-]/gi, "").slice(0, 80);
+  if (!event) return res.status(400).json({ error: "A diagnostic event is required." });
+  try {
+    const db = getFirestoreDb();
+    await db.collection("diagnosticEvents").add({
+      event,
+      status: String(req.body?.status || "recorded").slice(0, 80),
+      appVersion: String(req.body?.appVersion || "unknown").slice(0, 40),
+      uidHash: crypto.createHash("sha256").update(String(req.authUser.uid)).digest("hex").slice(0, 16),
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    return res.json({ ok: true });
+  } catch (error) {
+    logEvent(`[ADMIN] diagnostic event failed: ${error.message}`);
+    return res.status(503).json({ error: "Diagnostic event could not be recorded." });
+  }
 });
 
 // =============================================================================

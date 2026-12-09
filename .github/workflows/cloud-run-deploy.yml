@@ -2,6 +2,17 @@ name: Cloud Run Deploy
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "server.js"
+      - "public/admin.html"
+      - "public/admin.js"
+      - "public/admin.css"
+      - "DEPLOY.md"
+      - "deploy.env.example"
+      - "Dockerfile"
+      - ".github/workflows/cloud-run-deploy.yml"
 
 permissions:
   contents: read
@@ -41,6 +52,11 @@ jobs:
       - name: Configure Docker authentication
         run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
 
+      - name: Run repository tests
+        run: |
+          npm ci
+          npm test
+
       - name: Build and push container
         run: |
           set -euo pipefail
@@ -59,7 +75,7 @@ jobs:
             --allow-unauthenticated \
             --min=0 \
             --max=3 \
-            --set-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,ALLOWED_ORIGINS=https://localhost\\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false" \
+            --set-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,ALLOWED_ORIGINS=https://localhost\\,capacitor://localhost,ADMIN_EMAILS=aiappman@gmail.com,ADMIN_DIAGNOSTICS_ENABLED=false,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false" \
             --set-secrets="GEMINI_API_KEY=GEMINI_API_KEY:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest" \
             --quiet
 

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Saint Angels Stories — Admin Console</title>
+  <link rel="stylesheet" href="/admin.css" />
+  <script src="/runtime-config.js"></script>
+</head>
+<body>
+  <main class="admin-shell">
+    <section id="loginPanel" class="panel auth-panel">
+      <div class="eyebrow">Saint Angels Stories</div>
+      <h1>Admin Console</h1>
+      <p class="muted">Private diagnostics and support tools. Customer data is masked by default.</p>
+      <form id="loginForm">
+        <label>Email<input id="email" type="email" autocomplete="username" required /></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" required /></label>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p id="loginError" class="error" role="alert"></p>
+    </section>
+
+    <section id="dashboard" class="hidden">
+      <header class="topbar">
+        <div><div class="eyebrow">Saint Angels Stories</div><h1>Operations Console</h1></div>
+        <div class="topbar-actions"><span id="adminEmail" class="muted"></span><button id="logoutBtn" class="secondary">Sign out</button></div>
+      </header>
+      <div id="status" class="status" role="status"></div>
+      <section class="metrics" aria-label="System summary">
+        <article class="metric"><span>Service</span><strong id="serviceStatus">—</strong></article>
+        <article class="metric"><span>Users</span><strong id="userCount">—</strong></article>
+        <article class="metric"><span>Jobs</span><strong id="jobCount">—</strong></article>
+        <article class="metric"><span>AI</span><strong id="aiStatus">—</strong></article>
+      </section>
+      <section class="grid">
+        <article class="panel"><div class="section-head"><h2>Recent users</h2><button id="refreshBtn" class="secondary">Refresh</button></div><div id="users" class="table-wrap"></div></article>
+        <article class="panel"><div class="section-head"><h2>Recent jobs</h2></div><div id="jobs" class="table-wrap"></div></article>
+      </section>
+      <section class="panel"><div class="section-head"><h2>Diagnostics</h2><span class="muted">Sanitised events only</span></div><div id="events" class="event-list"></div></section>
+      <footer class="muted footer">Admin access is allowlisted server-side. Do not paste passwords, tokens, story text, or child details into support notes.</footer>
+    </section>
+  </main>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>
