@@ -54,15 +54,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CLOUD_RUN_URL="$(printf '%s' "$CLOUD_RUN_URL" | tr -d '\r\n' | xargs)"
-          export CLOUD_RUN_URL
+          CLOUD_RUN_URL="$(printf '%s' "$CLOUD_RUN_URL" | tr -d '[:space:]')"
+          CLOUD_RUN_URL="${CLOUD_RUN_URL#\"}"
+          CLOUD_RUN_URL="${CLOUD_RUN_URL%\"}"
+          CLOUD_RUN_URL="${CLOUD_RUN_URL#\'}"
+          CLOUD_RUN_URL="${CLOUD_RUN_URL%\'}"
           test -n "$CLOUD_RUN_URL" || { echo "CLOUD_RUN_URL is required" >&2; exit 1; }
           test -n "$GOOGLE_SERVICES_JSON" || { echo "GOOGLE_SERVICES_JSON is required" >&2; exit 1; }
           test -n "$KEYSTORE_PASSWORD" || { echo "KEYSTORE_PASSWORD is required" >&2; exit 1; }
           test -n "$KEY_ALIAS" || { echo "KEY_ALIAS is required" >&2; exit 1; }
           test -n "$KEY_PASSWORD" || { echo "KEY_PASSWORD is required" >&2; exit 1; }
           test -n "$PLAY_UPLOAD_CERT_SHA256" || { echo "PLAY_UPLOAD_CERT_SHA256 is required" >&2; exit 1; }
-          [[ "$CLOUD_RUN_URL" =~ ^https://[^[:space:]]+$ ]] || { echo "CLOUD_RUN_URL must be an HTTPS URL" >&2; exit 1; }
+          case "$CLOUD_RUN_URL" in
+            https://?*) ;;
+            *) echo "CLOUD_RUN_URL must be an HTTPS URL" >&2; exit 1 ;;
+          esac
+          printf 'CLOUD_RUN_URL=%s\n' "$CLOUD_RUN_URL" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci
