@@ -117,9 +117,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ACTUAL="$(keytool -list -v -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED="$(printf '%s' "$PLAY_UPLOAD_CERT_SHA256" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
-          test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED" || { echo "Release certificate does not match PLAY_UPLOAD_CERT_SHA256" >&2; exit 1; }
+          ACTUAL="$(keytool -list -v -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -cd '[:xdigit:]' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED="$(printf '%s' "$PLAY_UPLOAD_CERT_SHA256" | tr -cd '[:xdigit:]' | tr '[:lower:]' '[:upper:]')"
+          test "${#ACTUAL}" -eq 64 && test "$ACTUAL" = "$EXPECTED" || { echo "Release certificate does not match PLAY_UPLOAD_CERT_SHA256" >&2; exit 1; }
 
       - name: Sync Capacitor Android project
         run: npx cap sync android
