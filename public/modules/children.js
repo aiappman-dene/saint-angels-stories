@@ -321,7 +321,8 @@ export async function saveChild() {
 
   const name         = document.getElementById("childName")?.value.trim() || "";
   const ageInput     = document.getElementById("childAge")?.value.trim() || "";
-  const gender       = (document.getElementById("childGender")?.value || "neutral").trim().toLowerCase();
+  const genderValue  = (document.getElementById("childGender")?.value || "neutral").trim().toLowerCase();
+  const gender       = ["girl", "boy", "neutral"].includes(genderValue) ? genderValue : "neutral";
   const interestsInput = document.getElementById("childInterests")?.value.trim() || "";
   const appearance   = (document.getElementById("childAppearance")?.value || "").trim().slice(0, 200);
   const pet          = (document.getElementById("childPet")?.value || "").trim().slice(0, 60);
@@ -399,6 +400,8 @@ export async function saveChild() {
     clearChildForm();
     setEditMode(null);
     await loadChildren();
+    const savedIndex = state.cachedChildren.findIndex((child) => child?.name === name);
+    if (savedIndex >= 0) state.selectedChildIndex = savedIndex;
     _renderChildrenList?.();
 
     if (state.cachedChildren.length === 1) state.selectedChildIndex = 0;
