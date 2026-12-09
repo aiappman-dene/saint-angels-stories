@@ -28,6 +28,7 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      PLAY_UPLOAD_CERT_SHA256: ${{ secrets.PLAY_UPLOAD_CERT_SHA256 }}
       ANDROID_VERSION_CODE: ${{ github.run_number }}
       ANDROID_VERSION_NAME: "1.0.${{ github.run_number }}"
 
@@ -57,6 +58,7 @@ jobs:
           test -n "$KEYSTORE_PASSWORD" || { echo "KEYSTORE_PASSWORD is required" >&2; exit 1; }
           test -n "$KEY_ALIAS" || { echo "KEY_ALIAS is required" >&2; exit 1; }
           test -n "$KEY_PASSWORD" || { echo "KEY_PASSWORD is required" >&2; exit 1; }
+          test -n "$PLAY_UPLOAD_CERT_SHA256" || { echo "PLAY_UPLOAD_CERT_SHA256 is required" >&2; exit 1; }
           [[ "$CLOUD_RUN_URL" =~ ^https://[^[:space:]]+$ ]] || { echo "CLOUD_RUN_URL must be an HTTPS URL" >&2; exit 1; }
 
       - name: Install dependencies
@@ -71,7 +73,7 @@ jobs:
           const fs = require("node:fs");
           const raw = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
           const project = raw.project_info || {};
-          const client = (raw.client || []).find((item) => item.client_info?.android_client_info?.package_name === "com.saintangelsstories.app") || raw.client?.[0];
+          const client = (raw.client || []).find((item) => item.client_info?.android_client_info?.package_name === "com.saintangelsstories.app");
           if (!client) throw new Error("No Firebase Android client found in GOOGLE_SERVICES_JSON");
           const apiKey = client.api_key?.[0]?.current_key || "";
           const appId = client.client_info?.mobilesdk_app_id || "";
@@ -100,6 +102,14 @@ jobs:
           keyAlias=${KEY_ALIAS}
           keyPassword=${KEY_PASSWORD}
           EOF
+
+      - name: Assert Play signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL="$(keytool -list -v -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED="$(printf '%s' "$PLAY_UPLOAD_CERT_SHA256" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
+          test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED" || { echo "Release certificate does not match PLAY_UPLOAD_CERT_SHA256" >&2; exit 1; }
 
       - name: Sync Capacitor Android project
         run: npx cap sync android

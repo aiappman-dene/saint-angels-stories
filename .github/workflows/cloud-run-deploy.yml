@@ -48,18 +48,8 @@ jobs:
           docker push "$IMAGE"
 
       - name: Deploy Cloud Run service
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
         run: |
           set -euo pipefail
-          test -n "$GEMINI_API_KEY" || { echo "GEMINI_API_KEY is required" >&2; exit 1; }
-          ENV_VARS="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,ALLOWED_ORIGINS=https://localhost\\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false"
-          if [ -n "${STRIPE_SECRET_KEY:-}" ]; then
-            test -n "${STRIPE_WEBHOOK_SECRET:-}" || { echo "STRIPE_WEBHOOK_SECRET is required when STRIPE_SECRET_KEY is set" >&2; exit 1; }
-            ENV_VARS="$ENV_VARS,STRIPE_SECRET_KEY=$STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET"
-          fi
           gcloud run deploy "$SERVICE" \
             --project="$PROJECT_ID" \
             --region="$REGION" \
@@ -69,7 +59,8 @@ jobs:
             --allow-unauthenticated \
             --min=0 \
             --max=3 \
-            --set-env-vars="$ENV_VARS" \
+            --set-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,ALLOWED_ORIGINS=https://localhost\\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false" \
+            --set-secrets="GEMINI_API_KEY=GEMINI_API_KEY:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest" \
             --quiet
 
       - name: Set BASE_URL and verify health

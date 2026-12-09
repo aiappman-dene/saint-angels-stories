@@ -57,7 +57,7 @@ export async function signup() {
       AUTH_OPERATION_TIMEOUT_MS,
       "Signup timed out. Please check your connection and try again."
     );
-    setDoc(doc(db, "users", userCredential.user.uid), {
+    await setDoc(doc(db, "users", userCredential.user.uid), {
       email,
       subscribed: false,
       children: [],
@@ -66,7 +66,7 @@ export async function signup() {
       language: null,
       createdAt: new Date().toISOString(),
       welcomeShown: false,
-    }).catch(err => console.warn("Profile write failed (non-blocking):", err));
+    });
   } catch (error) {
     console.error("Signup failed:", error);
     const message =

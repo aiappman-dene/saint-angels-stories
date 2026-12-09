@@ -96,18 +96,16 @@ function _saveClientDiagnostic(key, obj) {
   try { localStorage.setItem(key, JSON.stringify(obj)); } catch { /* ignore */ }
 }
 
-// Persistence is an enhancement, never a prerequisite for authentication.
-// Some WebViews and sandboxed browsers never settle setPersistence().
-// Start it without awaiting it so Auth listeners and sign-in remain usable.
-setPersistence(auth, browserLocalPersistence)
+// Auth consumers await this promise before loading profile state. This avoids
+// the first observer racing Firebase's persistence setup in Android WebView.
+export const authReady = setPersistence(auth, browserLocalPersistence)
   .then(() => _saveClientDiagnostic('dt-last-auth-diagnostic', {
     time: new Date().toISOString(),
     persistence: 'browserLocalPersistence',
   }))
-  .catch((e) => console.warn('[Firebase] persistence unavailable (non-fatal):', e?.message || e));
-
-// Kept for backward compatibility with older modules; never gates app startup.
-export const authReady = Promise.resolve();
+  .catch((e) => {
+    console.warn('[Firebase] persistence unavailable (non-fatal):', e?.message || e);
+  });
 
 export async function getAppCheckToken() {
   // If App Check is disabled or not initialized, return null immediately.

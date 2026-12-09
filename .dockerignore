@@ -1,0 +1,16 @@
+.git
+.github
+.env
+.env.*
+*.jks
+keystore.properties
+google-services.json
+node_modules
+artifacts
+coverage
+*.log
+SAINT_ANGELS_STORIES_*REPORT.md
+SAINT_ANGELS_STORIES_BLOCKER_AUDIT.md
+PRODUCTION_READINESS.md
+TODO.md
+.assessment-sources-*.md

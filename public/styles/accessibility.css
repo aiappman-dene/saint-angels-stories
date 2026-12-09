@@ -76,7 +76,19 @@ body.neuro * {
   cursor: pointer;
 }
 .toggle-label input[type="checkbox"] {
-  display: none;
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.toggle-label input[type="checkbox"]:focus-visible + .toggle-slider {
+  outline: 3px solid var(--sa-gold-soft, #ffe6a3);
+  outline-offset: 3px;
 }
 .toggle-slider {
   width: 38px;
@@ -104,4 +116,3 @@ body.neuro * {
 .toggle-label input[type="checkbox"]:checked + .toggle-slider::before {
   transform: translateX(16px);
 }
-

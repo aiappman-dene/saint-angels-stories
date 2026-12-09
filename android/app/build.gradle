@@ -29,8 +29,10 @@ android {
         // Google Play requires every uploaded release to have a higher versionCode.
         // CI supplies the monotonically increasing workflow run number; local builds
         // keep a safe default for development and device testing.
-        versionCode (System.getenv("ANDROID_VERSION_CODE") ?: "1").toInteger()
-        versionName (System.getenv("ANDROID_VERSION_NAME") ?: "1.0")
+        def configuredVersionCode = System.getenv("ANDROID_VERSION_CODE") ?: "1"
+        def configuredVersionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0"
+        versionCode configuredVersionCode.toInteger()
+        versionName configuredVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -7,6 +7,7 @@
 // All Firebase functions exported from one source to prevent instance duplication
 import {
   auth,
+  authReady,
   db,
   onAuthStateChanged,
   doc,
@@ -3408,6 +3409,7 @@ function beginFromIntro() {
 window.beginFromIntro = beginFromIntro;
 
 onAuthStateChanged(auth, async (user) => {
+  await authReady;
   if (user) {
     state.currentUser = user;
     const offlineLibrary = await window.OfflineLibrary?.hydrate?.(user.uid);
