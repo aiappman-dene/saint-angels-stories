@@ -166,3 +166,154 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 @keyframes sa-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 380px) { .page-scroll { padding-left: 14px; padding-right: 14px; } .story-section-v2 { padding-left: 14px; padding-right: 14px; } #welcomeBanner h2 { font-size: 2rem; } .nav-label { font-size: .58rem; } .home-hero-v2 { min-height: 500px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* --------------------------------------------------------------------------
+   World-class visual polish: a quiet celestial atmosphere with Saint Angels
+   gold as the signature accent. Decorative layers are GPU-friendly and never
+   intercept touch input.
+   -------------------------------------------------------------------------- */
+:root {
+  --sa-gold: #f7c968;
+  --sa-gold-light: #fff0bd;
+  --sa-purple: #9277ff;
+  --sa-pink: #ee86d2;
+  --sa-surface: rgba(24, 27, 66, .82);
+  --sa-line: rgba(255, 255, 255, .14);
+}
+
+.app-shell {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% -18%, rgba(92, 88, 205, .52) 0, transparent 42%),
+    radial-gradient(ellipse at 0% 68%, rgba(54, 132, 164, .16) 0, transparent 36%),
+    radial-gradient(ellipse at 100% 42%, rgba(194, 86, 174, .13) 0, transparent 35%),
+    linear-gradient(160deg, #11153b 0%, var(--sa-bg) 52%, var(--sa-bg-deep) 100%);
+}
+
+.app-shell::before {
+  opacity: .34;
+  background-image:
+    radial-gradient(circle at 12% 16%, rgba(255,255,255,.95) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 82% 20%, rgba(255,240,189,.9) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 68% 64%, rgba(255,255,255,.9) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 24% 74%, rgba(255,255,255,.8) 0 1px, transparent 1.6px);
+  animation: sa-star-drift 22s ease-in-out infinite alternate;
+}
+
+.app-shell::after {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 22% 30%, rgba(118, 93, 255, .10), transparent 25%),
+    radial-gradient(ellipse at 78% 76%, rgba(238, 134, 210, .08), transparent 26%);
+  filter: blur(28px);
+  animation: sa-aurora-breathe 12s ease-in-out infinite alternate;
+}
+
+.brand h1, .lang-title, .wizard-brand, .page-title,
+.welcome-logo, .intro-title, .hv2-brand-name, .section-title,
+.sg-prompt h2 {
+  background: linear-gradient(115deg, #fff5cf 0%, var(--sa-gold) 42%, #fff8dc 72%, #eab458 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 28px rgba(247, 201, 104, .14);
+}
+
+.brand-icon, .hv2-brand-icon { filter: drop-shadow(0 0 10px rgba(247, 201, 104, .42)); }
+
+.home-hero-v2 {
+  border-bottom-color: rgba(247, 201, 104, .40);
+  background:
+    radial-gradient(circle at 84% 16%, rgba(238, 134, 210, .24), transparent 24%),
+    radial-gradient(circle at 16% 34%, rgba(102, 136, 255, .20), transparent 28%),
+    linear-gradient(145deg, #303474 0%, #171b48 46%, #0b0e25 100%);
+  box-shadow: 0 22px 56px rgba(4, 5, 22, .30);
+}
+
+.home-hero-v2::before {
+  content: '';
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  right: -68px;
+  top: 56px;
+  border: 1px solid rgba(255, 240, 189, .24);
+  border-radius: 50%;
+  box-shadow: 0 0 0 18px rgba(255, 240, 189, .035), 0 0 0 40px rgba(255, 240, 189, .02);
+  pointer-events: none;
+}
+
+.hv2-overlay {
+  background:
+    radial-gradient(circle at 78% 18%, rgba(255, 231, 167, .15), transparent 12%),
+    radial-gradient(circle at 18% 42%, rgba(111, 136, 255, .12), transparent 22%),
+    linear-gradient(180deg, rgba(10, 13, 42, .02) 16%, rgba(5, 7, 20, .90) 100%);
+}
+
+.hv2-profile, .sg-prompt, .card, .child-list-item, #libraryCard {
+  border-color: rgba(255, 240, 189, .16);
+  background: linear-gradient(145deg, rgba(38, 42, 91, .78), rgba(13, 16, 42, .84));
+  box-shadow: 0 18px 42px rgba(3, 4, 18, .22), inset 0 1px 0 rgba(255,255,255,.06);
+}
+
+.story-mode-card {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(255, 240, 189, .16);
+  box-shadow: 0 14px 28px rgba(3, 4, 18, .18), inset 0 1px 0 rgba(255,255,255,.06);
+  transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+.story-mode-card::after {
+  content: '';
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  right: -44px;
+  top: -44px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.08);
+  filter: blur(2px);
+}
+.story-mode-card:hover, .story-mode-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgba(247, 201, 104, .46);
+  box-shadow: 0 20px 38px rgba(3, 4, 18, .28), 0 0 24px rgba(247, 201, 104, .08);
+}
+
+.btn.primary, .wizard-next-btn, .intro-btn, .save-btn {
+  background: linear-gradient(120deg, #8b6cff 0%, #b477ef 46%, #ee86d2 100%);
+  box-shadow: 0 14px 30px rgba(139, 108, 255, .26), inset 0 1px 0 rgba(255,255,255,.24);
+}
+.btn.secondary, .share-btn {
+  background: linear-gradient(135deg, rgba(247, 201, 104, .14), rgba(247, 201, 104, .05));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+}
+
+.bottom-nav {
+  height: 72px;
+  padding: 7px 9px;
+  border-color: rgba(247, 201, 104, .28);
+  background: linear-gradient(135deg, rgba(22, 25, 62, .88), rgba(8, 11, 32, .90));
+  box-shadow: 0 18px 42px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.nav-item { position: relative; border-radius: 16px; transition: color .2s ease, background .2s ease; }
+.nav-item.active { background: rgba(247, 201, 104, .10); }
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sa-gold);
+  box-shadow: 0 0 10px rgba(247, 201, 104, .7);
+}
+.nav-item.active .nav-icon { filter: none; text-shadow: 0 0 12px rgba(247, 201, 104, .5); }
+.nav-create { border-color: rgba(255,255,255,.35); box-shadow: 0 9px 22px rgba(238, 134, 210, .34), 0 0 0 5px rgba(247, 201, 104, .06); }
+
+@keyframes sa-star-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -8px, 0); } }
+@keyframes sa-aurora-breathe { from { opacity: .62; transform: scale(1); } to { opacity: 1; transform: scale(1.06); } }
