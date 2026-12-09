@@ -54,6 +54,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          CLOUD_RUN_URL="$(printf '%s' "$CLOUD_RUN_URL" | tr -d '\r\n' | xargs)"
+          export CLOUD_RUN_URL
           test -n "$CLOUD_RUN_URL" || { echo "CLOUD_RUN_URL is required" >&2; exit 1; }
           test -n "$GOOGLE_SERVICES_JSON" || { echo "GOOGLE_SERVICES_JSON is required" >&2; exit 1; }
           test -n "$KEYSTORE_PASSWORD" || { echo "KEYSTORE_PASSWORD is required" >&2; exit 1; }
