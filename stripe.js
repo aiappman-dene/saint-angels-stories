@@ -317,6 +317,28 @@ export async function validateAndConsumeGuestOneoff(checkoutSessionId) {
   return { ok: true };
 }
 
+export async function refundGuestOneoffClaim(checkoutSessionId) {
+  if (!checkoutSessionId || !getApps().length) return false;
+
+  const db = getFirestore();
+  const claimRef = db.collection("guestOneoffClaims").doc(checkoutSessionId);
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(claimRef);
+      if (!snap.exists || snap.data()?.used !== true) return;
+      tx.set(claimRef, {
+        used: false,
+        refundedAt: Date.now(),
+      }, { merge: true });
+    });
+    return true;
+  } catch (error) {
+    console.error(`[Stripe] failed to release guest one-off claim: ${error.message}`);
+    return false;
+  }
+}
+
 export async function cancelSubscription(subscriptionId) {
   if (!subscriptionId) return;
   const stripe = getStripe();

@@ -148,7 +148,7 @@ import {
   generateSafeFallbackStory, 
   logAutonomousAction 
 } from "./middleware/autonomous-recovery.js";
-import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, cancelSubscription } from "./stripe.js";
+import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, refundGuestOneoffClaim, cancelSubscription } from "./stripe.js";
 import { generateStory as generateGeminiStory, createLocalFallback } from "./services/ai-service.js";
 
 // =============================================================================
@@ -2072,6 +2072,8 @@ app.post(
     body("dialect").optional().custom(isSupportedStoryLocale),
   ],
   async (req, res) => {
+    let checkoutSessionId = "";
+    let purchase = null;
     try {
       if (!AI_ENABLED) {
         return res.status(503).json({
@@ -2085,8 +2087,8 @@ app.post(
         return res.status(400).json({ error: "Please provide valid child details." });
       }
 
-      const checkoutSessionId = String(req.body?.checkoutSessionId || "").trim();
-      const purchase = await validateAndConsumeGuestOneoff(checkoutSessionId);
+      checkoutSessionId = String(req.body?.checkoutSessionId || "").trim();
+      purchase = await validateAndConsumeGuestOneoff(checkoutSessionId);
       if (!purchase.ok) {
         return res.status(purchase.status || 400).json({ error: purchase.error || "Purchase validation failed." });
       }
@@ -2145,7 +2147,18 @@ app.post(
       return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary, qualityScore: result.qualityScore });
     } catch (error) {
       logEvent(`Guest one-off generation error: ${error.message}`);
-      return res.status(500).json({ error: "Something went wrong. Please try again." });
+      if (purchase?.ok) {
+        await refundGuestOneoffClaim(checkoutSessionId).catch((refundError) => {
+          logEvent(`Guest one-off claim release failed: ${refundError.message}`);
+        });
+      }
+      if (error?.code === "QUALITY_GATE_FAILED") {
+        return res.status(503).json({
+          error: "We could not create a high-quality story this time. Your purchase was restored; please try again.",
+          code: "quality_gate_failed",
+        });
+      }
+      return res.status(500).json({ error: "Something went wrong. Your purchase was restored; please try again." });
     }
   }
 );
