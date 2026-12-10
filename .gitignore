@@ -40,5 +40,12 @@ GoogleService-Info.plist
 # ── Build outputs ──────────────────────────────────────────────────────────
 dist/
 build/
+artifacts/
 
 # Firebase service-account variants — never commit
+
+# Terraform local state and variable files — never commit
+infra/**/.terraform/
+infra/**/terraform.tfstate*
+infra/**/*.tfvars
+infra/**/*.tfvars.json

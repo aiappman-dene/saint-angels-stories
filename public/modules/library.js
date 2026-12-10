@@ -18,6 +18,7 @@ import { formatName } from "./utils.js";
 
 let _displayStory = null;
 let _enterReadingMode = null;
+let librarySaveInFlight = false;
 
 export function configure({ displayStory, enterReadingMode }) {
   _displayStory = displayStory;
@@ -251,6 +252,7 @@ export async function saveStoryToLibrary({ childName, title, text, mode, ageBand
 
 export async function saveCurrentStoryToLibrary() {
   const btn = document.getElementById("saveToLibraryBtn");
+  if (librarySaveInFlight) return;
   if (!state.currentStoryText || !state.currentStoryChildName) {
     showToast(t("library_choose_child"), "error");
     return;
@@ -266,25 +268,29 @@ export async function saveCurrentStoryToLibrary() {
 
   const child = state.cachedChildren.find(c => c.name === state.currentStoryChildName) || {};
 
-  const ok = await saveStoryToLibrary({
-    childName: state.currentStoryChildName,
-    title: state.currentStoryTitle,
-    text: state.currentStoryText,
-    mode: state.currentStoryMode || "random",
-    ageBand: state.currentStoryAgeBand || "",
-    interests: Array.isArray(child.interests) ? child.interests : [],
-    usedSeed: state.currentStoryUsedSeed,
-  });
+  librarySaveInFlight = true;
+  if (btn) btn.disabled = true;
+  try {
+    const ok = await saveStoryToLibrary({
+      childName: state.currentStoryChildName,
+      title: state.currentStoryTitle,
+      text: state.currentStoryText,
+      mode: state.currentStoryMode || "random",
+      ageBand: state.currentStoryAgeBand || "",
+      interests: Array.isArray(child.interests) ? child.interests : [],
+      usedSeed: state.currentStoryUsedSeed,
+    });
 
-  if (ok) {
-    showToast(t("library_story_saved"), "success");
-    setTimeout(() => showToast(t("library_sweet_dreams", { name: state.currentStoryChildName }), "success"), 1800);
-    if (btn) {
-      btn.textContent = t("library_saved");
-      btn.disabled = true;
+    if (ok) {
+      showToast(t("library_story_saved"), "success");
+      setTimeout(() => showToast(t("library_sweet_dreams", { name: state.currentStoryChildName }), "success"), 1800);
+      if (btn) btn.textContent = t("library_saved");
+    } else {
+      showToast(t("library_save_failed"), "error");
+      if (btn) btn.disabled = false;
     }
-  } else {
-    showToast(t("library_save_failed"), "error");
+  } finally {
+    librarySaveInFlight = false;
   }
 }
 

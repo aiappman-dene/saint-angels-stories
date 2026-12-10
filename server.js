@@ -339,41 +339,48 @@ function getTotalCredits(userData = {}) {
   return subBucket + extras + oneOff;
 }
 
-// Consume one story credit — checks access and deducts atomically.
-// Returns { ok, consumed, message }.
+// Consume one story credit in a Firestore transaction so concurrent Cloud Run
+// instances cannot spend the same balance or drive a bucket negative.
 async function consumeStory(uid, userData, db) {
-  if (!userData.isSubscribed) {
-    if (userData.oneOffAvailable) {
-      await db.collection("users").doc(uid).update({ oneOffAvailable: false });
-      return { ok: true, consumed: "oneOff" };
+  const ref = db.collection("users").doc(uid);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.exists ? snap.data() : (userData || {});
+    if (!current.isSubscribed) {
+      if (current.oneOffAvailable === true) {
+        tx.update(ref, { oneOffAvailable: false });
+        return { ok: true, consumed: "oneOff" };
+      }
+      return { ok: false, message: "✨ Unlock a story to begin your child's adventure" };
     }
-    return { ok: false, message: "✨ Unlock a story to begin your child's adventure" };
-  }
-
-  if ((userData.storiesRemaining || 0) > 0) {
-    await db.collection("users").doc(uid).update({ storiesRemaining: FieldValue.increment(-1) });
-    return { ok: true, consumed: "storiesRemaining" };
-  }
-
-  if ((userData.extraStoryCredits || 0) > 0) {
-    await db.collection("users").doc(uid).update({ extraStoryCredits: FieldValue.increment(-1) });
-    return { ok: true, consumed: "extraStoryCredits" };
-  }
-
-  return {
-    ok: false,
-    message: "🌙 Tonight's stories are complete. Continue the magic with 10 more stories, or rest until tomorrow.",
-  };
+    if (Number(current.storiesRemaining || 0) > 0) {
+      tx.update(ref, { storiesRemaining: FieldValue.increment(-1) });
+      return { ok: true, consumed: "storiesRemaining" };
+    }
+    if (Number(current.extraStoryCredits || 0) > 0) {
+      tx.update(ref, { extraStoryCredits: FieldValue.increment(-1) });
+      return { ok: true, consumed: "extraStoryCredits" };
+    }
+    return { ok: false, message: "🌙 Tonight's stories are complete. Continue the magic with 10 more stories, or rest until tomorrow." };
+  });
 }
 
-// Reverse a consumption on pipeline failure so users aren't charged for broken generations.
-async function refundStory(uid, consumed, db) {
+// Reverse a consumption once on pipeline failure. The per-job ledger prevents
+// worker/sweeper races from returning the same credit twice.
+async function refundStory(uid, consumed, db, jobId = null) {
   if (!consumed) return;
-  if (consumed === "oneOff") {
-    await db.collection("users").doc(uid).update({ oneOffAvailable: true });
-  } else {
-    await db.collection("users").doc(uid).update({ [consumed]: FieldValue.increment(1) });
-  }
+  if (!db) return;
+  const userRef = db.collection("users").doc(uid);
+  const ledgerRef = jobId ? db.collection("creditRefunds").doc(jobId) : null;
+  await db.runTransaction(async (tx) => {
+    if (ledgerRef) {
+      const existing = await tx.get(ledgerRef);
+      if (existing.exists) return;
+    }
+    if (consumed === "oneOff") tx.update(userRef, { oneOffAvailable: true });
+    else tx.update(userRef, { [consumed]: FieldValue.increment(1) });
+    if (ledgerRef) tx.create(ledgerRef, { uid, consumed, refundedAt: Date.now() });
+  });
   logEvent(`[REFUND] ${consumed} refunded for ${uid}`);
 }
 
@@ -685,7 +692,7 @@ async function refundStory(uid, consumed, db) {
             const provisionalJobId = crypto.randomUUID();
             const lock = await acquireGenerationLock(uid, provisionalJobId, db);
             if (!lock.ok) {
-              await refundStory(uid, consumption.consumed, db).catch(refundErr =>
+              await refundStory(uid, consumption.consumed, db, provisionalJobId).catch(refundErr =>
                 logEvent(`[REFUND] lock conflict refund failed uid=${uid}: ${refundErr.message}`)
               );
               activeRequests.delete(uid);
@@ -740,7 +747,7 @@ async function refundStory(uid, consumed, db) {
           if (db && hasPersistentLock && uid && jobId) {
             await releaseGenerationLock(uid, jobId, db);
           }
-          await refundStory(uid, consumption.consumed, db).catch(refundErr =>
+            await refundStory(uid, consumption.consumed, db, jobId).catch(refundErr =>
             logEvent(`[REFUND] inline refund after createJob fail: ${refundErr.message}`)
           );
           return res.status(500).json({ error: "Something went wrong. Please try again." });
@@ -772,7 +779,7 @@ async function refundStory(uid, consumed, db) {
               logEvent(`[GENERATE] job=${jobId} failed uid=${uid}: ${err.message}`);
               let refunded = false;
               try {
-                await refundStory(uid, consumption.consumed, db);
+                await refundStory(uid, consumption.consumed, db, jobId);
                 refunded = true;
                 logEvent(`[REFUND] job=${jobId} uid=${uid} bucket=${consumption.consumed || "none"}`);
               } catch (refundErr) {
@@ -1388,7 +1395,7 @@ async function enforcePersistentUserRateLimit(uid, db) {
     });
   } catch (e) {
     logEvent(`[RATE] persistent limiter failed for uid=${uid}: ${e.message}`);
-    return { limited: false };
+    return { limited: true, reason: "unavailable" };
   }
 }
 
@@ -1568,7 +1575,7 @@ async function processFirestoreJob(jobId, db) {
     let refunded = false;
     if (uid && consumed) {
       try {
-        await refundStory(uid, consumed, db);
+        await refundStory(uid, consumed, db, jobId);
         refunded = true;
         logEvent(`[REFUND] job=${jobId} uid=${uid} bucket=${consumed}`);
       } catch (refundErr) {
@@ -1715,7 +1722,7 @@ async function sweepStalePendingJobs() {
     }
     if (didRefund && data.consumed) {
       try {
-        await refundStory(data.uid, data.consumed, db);
+        await refundStory(data.uid, data.consumed, db, doc.id);
         await releaseGenerationLock(data.uid, doc.id, db);
         logEvent(`[SWEEPER] Refunded abandoned job ${doc.id} for uid=${data.uid} bucket=${data.consumed}`);
       } catch (e) {
@@ -1898,6 +1905,20 @@ app.get("/health", (req, res) => {
   });
 });
 
+app.get("/ready", async (req, res) => {
+  if (!AI_ENABLED || !hasFirebaseAdminConfigured()) {
+    return res.status(503).json({ status: "not_ready", reason: "dependencies_unconfigured" });
+  }
+  try {
+    const db = getFirestoreDb();
+    await db.collection("users").limit(1).get();
+    return res.json({ status: "ready" });
+  } catch (error) {
+    logEvent(`[READY] dependency check failed: ${error.message}`);
+    return res.status(503).json({ status: "not_ready", reason: "dependency_unavailable" });
+  }
+});
+
 // Private operations console. The page is harmless without a Firebase session;
 // all data routes below require a verified token and an explicit admin allowlist
 // or Firebase custom claim. No customer routes are exposed through this page.
@@ -2002,6 +2023,10 @@ app.post(
       const cleanDialect = resolveLanguageCode(dialect);
       const polishMode = mode === "rewrite" ? "rewrite" : "edit";
 
+      if (containsSuspiciousContent(story) || isUnsafeForChildren(story) || containsPromptInjection(story)) {
+        return res.status(400).json({ error: "Please provide a safe bedtime story." });
+      }
+
       logEvent(`Polish endpoint: ${polishMode} pass on procedural story`);
 
       // Rewrite mode = aggressive Disney-grade rewrite of a rough procedural
@@ -2022,6 +2047,10 @@ app.post(
       });
       const polished = polishedResult.sections.join("\n\n");
       const finalStory = finalizeStoryLocally(polished, cleanDialect, "Polish endpoint output");
+
+      if (!isStoryOutputSafe(finalStory) || isUnsafeForChildren(finalStory)) {
+        return res.status(422).json({ error: "Story could not be polished to quality standard." });
+      }
 
       logEvent("Polish endpoint: complete");
       res.json({ story: finalStory });
@@ -2215,12 +2244,15 @@ app.post(
       }
 
       checkoutSessionId = String(req.body?.checkoutSessionId || "").trim();
+      const cleanName = sanitizeInput(req.body?.name || "").slice(0, 50) || "Little Star";
+      if (containsSuspiciousContent(cleanName) || isUnsafeForChildren(cleanName) || containsPromptInjection(cleanName)) {
+        return res.status(400).json({ error: "Let's keep stories kind and magical ✨", unsafe: true });
+      }
       purchase = await validateAndConsumeGuestOneoff(checkoutSessionId);
       if (!purchase.ok) {
         return res.status(purchase.status || 400).json({ error: purchase.error || "Purchase validation failed." });
       }
 
-      const cleanName = sanitizeInput(req.body?.name || "").slice(0, 50) || "Little Star";
       const cleanGender = ["boy", "girl", "neutral"].includes(req.body?.gender) ? req.body.gender : "neutral";
       const cleanDialect = resolveLanguageCode(req.body?.dialect || req.body?.language || "en-GB");
       const cleanInterests =
@@ -2364,6 +2396,13 @@ async function runStoryPipeline(storyInputs, options = {}) {
       story = fallback.sections.join("\n\n");
     }
     try { story = (await applyPostProcessing({ story, childName: cleanName, mode })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
+
+    // Post-processing is untrusted transformation: validate the final text,
+    // not only the pre-processed draft that entered the quality gate.
+    if (!isStoryOutputSafe(story) || isUnsafeForChildren(story)) {
+      feedback = "The final text failed the child-safety check after post-processing. Rewrite it safely.";
+      continue;
+    }
 
     const quality = scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode });
     logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 passed=${quality.passed} child=${cleanName}`);

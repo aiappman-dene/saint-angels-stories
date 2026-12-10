@@ -31,6 +31,7 @@ let _renderDialectControls = null;
 let _ensureTrialInitialised = null;
 let _renderTrialState = null;
 let _normalizeDialect = null;
+let saveChildInFlight = false;
 
 function createChildId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -346,6 +347,7 @@ export function cancelEditChild() {
 }
 
 export async function saveChild() {
+  if (saveChildInFlight) return;
   if (!state.currentUser) {
     showToast(t("alert_delete_logged_in"), "error");
     return;
@@ -408,6 +410,9 @@ export async function saveChild() {
   };
 
   const wasEditing = editingChildIndex !== null;
+  saveChildInFlight = true;
+  const saveButton = document.getElementById("saveChildBtn");
+  if (saveButton) saveButton.disabled = true;
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
 
@@ -457,6 +462,9 @@ export async function saveChild() {
   } catch (error) {
     console.error("Save child failed:", error);
     showToast(t("alert_save_child_fail"), "error");
+  } finally {
+    saveChildInFlight = false;
+    if (saveButton) saveButton.disabled = false;
   }
 }
 

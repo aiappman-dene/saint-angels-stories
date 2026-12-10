@@ -3,7 +3,7 @@
 This checklist captures the final production wiring, deployment readiness, Android release preparation, Firebase integration, Crashlytics validation, and operational safety checks for Saint Angels Stories.
 
 ## 1. Android release signing
-- [ ] Generate Android release keystore (`bedtalez-release.jks`).
+- [ ] Generate Android release keystore (`saint-angels-stories-release.jks`).
 - [ ] Store keystore securely offline.
 - [ ] Add `android/keystore.properties` with:
   - `storeFile`

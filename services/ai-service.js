@@ -7,7 +7,10 @@ import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const GEMINI_TEMPERATURE = 0.95;
+// A lower temperature keeps the structured bedtime contract more consistent,
+// reducing avoidable quality-gate failures while preserving creative variety
+// through the independently generated seed dimensions.
+const GEMINI_TEMPERATURE = 0.65;
 
 // Independent dimensions create thousands of premises without cycling through
 // a short list of reusable story templates.
@@ -206,12 +209,13 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       : "",
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
     ageGuidance(inputs.age),
-    "The child must make the key observation or choice and solve the gentle problem. Use exactly five page-like sections. The final section must be the sleepiest 20%: fewer new details, slower rhythm, reassurance, and a quiet ending.",
+    "The child must make the key observation or choice and solve the gentle problem. Use exactly five page-like sections, with a complete beginning, middle, resolution, and ending. Aim for the requested age-appropriate length without padding; keep each section substantial enough to form one part of a complete story. The final section must be the sleepiest 20%: fewer new details, slower rhythm, reassurance, and a quiet ending.",
+    "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
     "Return only the requested JSON object; no markdown and no commentary.",
   ].join("\n");
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(4200, RUNTIME_LIMITS.maxTokensPerStory) } });
+    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(3000, RUNTIME_LIMITS.maxTokensPerStory) } });
     const result = normalizeStoryResult(response.text || "", fallbackInputs);
     addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
     return result;

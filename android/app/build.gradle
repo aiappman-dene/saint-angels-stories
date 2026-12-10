@@ -18,6 +18,13 @@ def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
+def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+if (isReleaseTask && !keystorePropertiesFile.exists()) {
+    throw new GradleException('Release signing requires android/keystore.properties; refusing to build an unsigned production artifact.')
+}
+if (isReleaseTask && !(System.getenv('ANDROID_VERSION_CODE') ?: '').isInteger()) {
+    throw new GradleException('Release builds require a numeric ANDROID_VERSION_CODE supplied by CI.')
+}
 
 android {
     namespace = "com.saintangelsstories.app"
