@@ -65,10 +65,7 @@ jobs:
           test -n "$KEY_ALIAS" || { echo "KEY_ALIAS is required" >&2; exit 1; }
           test -n "$KEY_PASSWORD" || { echo "KEY_PASSWORD is required" >&2; exit 1; }
           test -n "$PLAY_UPLOAD_CERT_SHA256" || { echo "PLAY_UPLOAD_CERT_SHA256 is required" >&2; exit 1; }
-          case "$CLOUD_RUN_URL" in
-            https://?*) ;;
-            *) echo "CLOUD_RUN_URL must be an HTTPS URL" >&2; exit 1 ;;
-          esac
+          [[ "$CLOUD_RUN_URL" == https://* ]] || { echo "CLOUD_RUN_URL must be an HTTPS URL" >&2; exit 1; }
           printf 'CLOUD_RUN_URL=%s\n' "$CLOUD_RUN_URL" >> "$GITHUB_ENV"
 
       - name: Install dependencies
