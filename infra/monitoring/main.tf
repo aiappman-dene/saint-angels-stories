@@ -143,7 +143,17 @@ resource "google_monitoring_alert_policy" "health_uptime" {
   display_name          = "Saint Angels Stories - API uptime below 99.5%"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "Health check failure"
@@ -169,7 +179,17 @@ resource "google_monitoring_alert_policy" "readiness_uptime" {
   display_name          = "Saint Angels Stories - readiness failure"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "Readiness check failure"
@@ -195,7 +215,17 @@ resource "google_monitoring_alert_policy" "cloud_run_5xx" {
   display_name          = "Saint Angels Stories - Cloud Run 5xx errors"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "At least 5 server errors in 5 minutes"
@@ -222,7 +252,17 @@ resource "google_monitoring_alert_policy" "cloud_run_latency" {
   display_name          = "Saint Angels Stories - Cloud Run p95 latency above 8 seconds"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "p95 request latency above 8 seconds"
@@ -249,7 +289,17 @@ resource "google_monitoring_alert_policy" "cloud_run_memory" {
   display_name          = "Saint Angels Stories - Cloud Run memory above 80%"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "Instance memory utilization above 80%"
@@ -276,7 +326,17 @@ resource "google_monitoring_alert_policy" "story_job_failures" {
   display_name          = "Saint Angels Stories - story job failures"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "At least 3 failed story jobs in 5 minutes"
@@ -303,7 +363,17 @@ resource "google_monitoring_alert_policy" "quality_gate_failures" {
   display_name          = "Saint Angels Stories - quality gate failures"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "At least 2 quality gate failures in 10 minutes"
@@ -330,7 +400,17 @@ resource "google_monitoring_alert_policy" "refund_spike" {
   display_name          = "Saint Angels Stories - story refund spike"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "At least 3 refunds in 10 minutes"
@@ -357,7 +437,17 @@ resource "google_monitoring_alert_policy" "readiness_failures" {
   display_name          = "Saint Angels Stories - readiness dependency failures"
   combiner              = "OR"
   notification_channels = local.effective_notification_channels
-  user_labels           = local.common_labels
+
+  # Notify immediately when an incident opens, suppress closure-email noise,
+  # and remind at most weekly while a serious incident remains open.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+    notification_channel_strategy {
+      notification_channel_names = local.effective_notification_channels
+      renotify_interval          = "604800s"
+    }
+  }
+  user_labels = local.common_labels
 
   conditions {
     display_name = "Readiness failures in 5 minutes"
