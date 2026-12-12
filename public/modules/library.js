@@ -9,18 +9,38 @@ import {
   updateDoc,
   arrayUnion,
   arrayRemove,
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+} from "../vendor/firebase/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t, getCurrentLanguage } from "./i18n.js?v=20261209f";
+import { t, getCurrentLanguage } from "./i18n.js";
 import { showToast } from "./toast.js";
 import { formatName } from "./utils.js";
+import { storedStoryLanguage, normalizeContentLanguage } from "./story-locale.js";
+import { createStoryReader, createStoryViewGuard, storyDisplayPresentation } from "./story-reader.js";
 
 let _displayStory = null;
 let _enterReadingMode = null;
 let librarySaveInFlight = false;
+let _translateStory = null;
+let storage = null;
+try { storage = localStorage; } catch {}
+const reader = createStoryReader({ translate: (...args) => _translateStory?.(...args), storage });
+const readGuard = createStoryViewGuard(getCurrentLanguage, () => state.currentUser?.uid || null);
+let renderEpoch = 0;
 
-export function configure({ displayStory, enterReadingMode }) {
+export function getSavedStoryTitle(entry) {
+  return storyDisplayPresentation(reader, entry, getCurrentLanguage(), state.currentUser?.uid, t("story_saved_title")).title;
+}
+export async function translateStoryForReading(entry, language = getCurrentLanguage()) {
+  return reader.read(entry, language, state.currentUser?.uid);
+}
+window.addEventListener("sas:languagechange", () => {
+  readGuard.invalidate();
+  renderLibrary();
+});
+
+export function configure({ displayStory, enterReadingMode, translateStory }) {
+  _translateStory = translateStory;
   _displayStory = displayStory;
   _enterReadingMode = enterReadingMode;
 }
@@ -68,22 +88,22 @@ const INTEREST_TINTS = {
 };
 
 const AGE_BAND_LABELS = {
-  young:  "Ages 3–5",
-  middle: "Ages 6–8",
-  older:  "Ages 9–12",
+  young: "library_age_young",
+  middle: "library_age_middle",
+  older: "library_age_older",
 };
 
 const MODE_LABELS = {
-  sleepy:         "Drift Off",
-  adventure:      "Adventure",
-  hero:           "Hero Story",
-  feelings:       "Feelings",
-  today:          "Story From Today",
-  "family-magic": "Family Magic",
-  keepsake:       "✨ Keepsake",
-  random:         "Bedtime Story",
-  create:         "Custom Story",
-  quick:          "Quick Story",
+  sleepy:         "library_mode_sleepy",
+  adventure:      "library_mode_adventure",
+  hero:           "library_mode_hero",
+  feelings:       "library_mode_feelings",
+  today:          "library_mode_today",
+  "family-magic": "library_mode_family_magic",
+  keepsake:       "library_mode_keepsake",
+  random:         "library_mode_random",
+  create:         "library_mode_create",
+  quick:          "library_mode_quick",
 };
 
 function getCoverPalette(mode, interests = []) {
@@ -123,6 +143,9 @@ function buildCoverArt(palette, title) {
 // =============================================================================
 
 export function renderLibrary() {
+  const epoch = ++renderEpoch;
+  const language = getCurrentLanguage();
+  const uid = state.currentUser?.uid;
   const list = document.getElementById("libraryList");
   const hint = document.getElementById("libraryHint");
   if (!list) return;
@@ -165,17 +188,18 @@ export function renderLibrary() {
     const ks = items.filter(i => i.isKeepsake).length;
     const regular = items.length - ks;
     const parts = [];
-    if (regular > 0) parts.push(`${regular} ${regular === 1 ? "story" : "stories"}`);
-    if (ks > 0) parts.push(`${ks} keepsake`);
-    hint.textContent = `${formatName(name)}'s library — ${parts.join(" · ")}`;
+    if (regular > 0) parts.push(t(regular === 1 ? "library_count_story" : "library_count_stories", { count: regular }));
+    if (ks > 0) parts.push(t(ks === 1 ? "library_count_keepsake" : "library_count_keepsakes", { count: ks }));
+    hint.textContent = t("library_child_summary", { name: formatName(name), counts: parts.join(" · ") });
   }
 
   items.forEach((item) => {
     const mode = item.mode || "random";
     const interests = item.interests || childInterests;
     const palette = getCoverPalette(mode, interests);
-    const modeLabel = MODE_LABELS[mode] || "Bedtime Story";
-    const ageBandLabel = AGE_BAND_LABELS[item.ageBand] || "";
+    const modeLabel = t(MODE_LABELS[mode] || "library_mode_random");
+    const ageBandLabel = AGE_BAND_LABELS[item.ageBand] ? t(AGE_BAND_LABELS[item.ageBand]) : "";
+    const title = getSavedStoryTitle(item);
     const dateStr = formatSavedDate(item.savedAt);
     const isKeepsake = !!item.isKeepsake;
 
@@ -184,15 +208,15 @@ export function renderLibrary() {
     card.dataset.id = item.id;
 
     card.innerHTML = `
-      ${buildCoverArt(palette, item.title || "Story")}
+      ${buildCoverArt(palette, title)}
       <div class="story-book-info">
         <div class="story-book-badges">
           <span class="story-book-badge mode-badge">${modeLabel}</span>
-          <span class="story-book-badge">AI-generated</span>
+          <span class="story-book-badge">${t("story_ai_generated")}</span>
           ${ageBandLabel ? `<span class="story-book-badge age-badge">${ageBandLabel}</span>` : ""}
-          ${isKeepsake ? `<span class="story-book-badge keepsake-badge">✨ Keepsake</span>` : ""}
+          ${isKeepsake ? `<span class="story-book-badge keepsake-badge">${t("library_mode_keepsake")}</span>` : ""}
         </div>
-        <h3 class="story-book-title">${item.title || "Untitled Story"}</h3>
+        <h3 class="story-book-title"></h3>
         <p class="story-book-meta">${dateStr}</p>
       </div>
       <div class="story-book-actions">
@@ -203,28 +227,50 @@ export function renderLibrary() {
       </div>
     `;
 
+    card.querySelector(".story-book-title").textContent = title;
     card.querySelector(".story-book-read-btn").addEventListener("click", () => reReadFromLibrary(item.id));
     const delBtn = card.querySelector(".story-book-del-btn");
     if (delBtn) delBtn.addEventListener("click", (e) => { e.stopPropagation(); deleteFromLibrary(item.id); });
 
     list.appendChild(card);
   });
+
+  // Translate in a bounded queue through the same private, authenticated AI
+  // route used for reading. Originals remain visible and stored unchanged.
+  if (uid && _translateStory) {
+    let next = 0;
+    const refreshTitles = async () => {
+      while (next < items.length && epoch === renderEpoch && language === getCurrentLanguage() && uid === state.currentUser?.uid) {
+        const item = items[next++];
+        try {
+          const translated = await reader.read(item, language, uid);
+          if (epoch !== renderEpoch || language !== getCurrentLanguage() || uid !== state.currentUser?.uid) return;
+          const card = [...list.children].find((node) => node.dataset.id === String(item.id));
+          if (card) card.querySelector(".story-book-title").textContent = translated.title;
+          window.dispatchEvent(new CustomEvent("sas:storytitlechange", { detail: { id: item.id } }));
+        } catch { /* Offline: keep the saved original, never discard the story. */ }
+      }
+    };
+    void refreshTitles();
+    void refreshTitles();
+  }
 }
 
 // =============================================================================
 // Save / delete
 // =============================================================================
 
-export async function saveStoryToLibrary({ childName, title, text, mode, ageBand, interests, isKeepsake, usedSeed }) {
+export async function saveStoryToLibrary({ childName, title, text, mode, ageBand, interests, isKeepsake, usedSeed, language, sourceEntryId }) {
   if (!state.currentUser || !childName || !text) return false;
 
-  if (state.cachedLibrary.some((s) => s.childName === childName && s.text === text)) return false;
+  if (state.cachedLibrary.some((s) => s.id === sourceEntryId || (s.childName === childName && s.text === text))) return false;
 
   const entry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     childName,
     title: title || t("your_story"),
     text,
+    language: normalizeContentLanguage(language || state.currentStoryLanguage || getCurrentLanguage()),
     mode: mode || "random",
     ageBand: ageBand || "",
     interests: interests || [],
@@ -259,7 +305,7 @@ export async function saveCurrentStoryToLibrary() {
   }
 
   const dupe = state.cachedLibrary.find(
-    (s) => s.childName === state.currentStoryChildName && s.text === state.currentStoryText
+    (s) => s.id === state.currentStorySourceEntryId || (s.childName === state.currentStoryChildName && s.text === state.currentStoryText)
   );
   if (dupe) {
     showToast(t("library_duplicate"), "info");
@@ -267,21 +313,26 @@ export async function saveCurrentStoryToLibrary() {
   }
 
   const child = state.cachedChildren.find(c => c.name === state.currentStoryChildName) || {};
+  // Saving a display translation must never replace the generated original.
+  const original = state.currentStoryOriginal || { title: state.currentStoryTitle, text: state.currentStoryText, language: state.currentStoryLanguage };
 
   librarySaveInFlight = true;
   if (btn) btn.disabled = true;
   try {
     const ok = await saveStoryToLibrary({
       childName: state.currentStoryChildName,
-      title: state.currentStoryTitle,
-      text: state.currentStoryText,
+      title: original.title,
+      text: original.text,
       mode: state.currentStoryMode || "random",
       ageBand: state.currentStoryAgeBand || "",
       interests: Array.isArray(child.interests) ? child.interests : [],
       usedSeed: state.currentStoryUsedSeed,
+      language: storedStoryLanguage(original) || state.currentStoryLanguage,
+      sourceEntryId: state.currentStorySourceEntryId,
     });
 
     if (ok) {
+      state.currentStorySourceEntryId = state.cachedLibrary.find((entry) => entry.childName === state.currentStoryChildName && entry.text === original.text)?.id || null;
       showToast(t("library_story_saved"), "success");
       setTimeout(() => showToast(t("library_sweet_dreams", { name: state.currentStoryChildName }), "success"), 1800);
       if (btn) btn.textContent = t("library_saved");
@@ -302,7 +353,7 @@ export async function deleteFromLibrary(id) {
     showToast(t("library_permanent"), "info");
     return;
   }
-  if (!confirm(t("library_remove_confirm", { title: entry.title }))) return;
+  if (!confirm(t("library_remove_confirm", { title: getSavedStoryTitle(entry) }))) return;
 
   const prev = state.cachedLibrary;
   state.cachedLibrary = state.cachedLibrary.filter((s) => s.id !== id);
@@ -320,9 +371,27 @@ export async function deleteFromLibrary(id) {
   }
 }
 
-export function reReadFromLibrary(id) {
+export async function reReadFromLibrary(id) {
   const entry = state.cachedLibrary.find((s) => s.id === id);
   if (!entry) return;
-  _displayStory?.(entry.title, entry.text, { childName: entry.childName, mode: entry.mode });
-  _enterReadingMode?.();
+  readGuard.invalidate();
+  const token = readGuard.capture();
+  const context = { childName: entry.childName, mode: entry.mode, ageBand: entry.ageBand, sourceEntry: entry, sourceEntryId: entry.id, usedSeed: entry.usedSeed };
+  try {
+    if (!reader.peek(entry, token.language, token.uid)) showToast(t("story_translating"), "info");
+    const translated = await reader.read(entry, token.language, token.uid);
+    if (!readGuard.isCurrent(token) || !state.cachedLibrary.some((story) => story.id === id)) return;
+    _displayStory?.(translated.title, translated.text, { ...context, language: translated.language });
+    _enterReadingMode?.();
+  } catch {
+    if (!readGuard.isCurrent(token)) return;
+    showToast(t("story_translation_unavailable"), "info");
+    // Explicit original-language reading is available offline. Never silently
+    // pretend an untranslated original is in the newly selected language.
+    if (confirm(t("story_read_original_confirm"))) {
+      if (!readGuard.isCurrent(token)) return;
+      _displayStory?.(entry.title || t("story_untitled"), entry.text, { ...context, language: storedStoryLanguage(entry), originalLanguage: true });
+      _enterReadingMode?.();
+    }
+  }
 }

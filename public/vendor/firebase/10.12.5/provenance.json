@@ -1,0 +1,40 @@
+{
+  "version": "10.12.5",
+  "upstream": "https://github.com/firebase/firebase-js-sdk/tree/firebase%4010.12.5",
+  "license": {
+    "file": "LICENSE",
+    "source": "https://raw.githubusercontent.com/firebase/firebase-js-sdk/firebase%4010.12.5/LICENSE",
+    "sha256": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
+  },
+  "transform": "Replace the exact same-version absolute firebase-app.js import with ./firebase-app.js; no other SDK changes. Original local sourceMappingURL comments are retained; maps are not runtime dependencies and are not shipped.",
+  "files": [
+    {
+      "file": "firebase-app.js",
+      "source": "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js",
+      "upstreamSha256": "7ffa909c4c1d4218f383a756292d353de9d0b90c3d5dd385215d6bdc8497d778",
+      "sha256": "7c16e039631476431535c6436f48aac54c2521a748e4d8627529941559cf0cae",
+      "bytes": 102208
+    },
+    {
+      "file": "firebase-auth.js",
+      "source": "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js",
+      "upstreamSha256": "df1fc0886a24df9574f0430ee87fcfd7d8145b7429a8d23d20756aab8511d4db",
+      "sha256": "40700f7048de28a549695ef850159248e80fcf78466cb118430fb6eab6dbbbff",
+      "bytes": 150957
+    },
+    {
+      "file": "firebase-app-check.js",
+      "source": "https://www.gstatic.com/firebasejs/10.12.5/firebase-app-check.js",
+      "upstreamSha256": "bab74bf07294525f8e6aaab5b3bd473e810cd84ca93852e5ce654ccafc9a2ca2",
+      "sha256": "6d0122c86878a6c9214ffa9ad9ed14f1f7692b6f351c86fb0bad51077237f0db",
+      "bytes": 24998
+    },
+    {
+      "file": "firebase-firestore.js",
+      "source": "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js",
+      "upstreamSha256": "6f278e39d2be64133cd06925e9e5be7a18e6a006f18d2341ce127e3a33da5732",
+      "sha256": "49abfe28e1f5a0a137e90d31b7629ae3e3823a8cf8939d46a034a3274bd8b7ff",
+      "bytes": 438019
+    }
+  ]
+}

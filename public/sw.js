@@ -1,7 +1,7 @@
 // Saint Angels Stories Service Worker
 // Offline shell caching, push notifications, keepsake offline storage.
 
-const SW_VERSION   = '20261209f';
+const SW_VERSION   = '20261211-locale';
 // Capacitor serves these files from the installed APK, including offline.
 const NATIVE_BUNDLE = self.location.origin === 'https://localhost';
 const OFFLINE_URL  = '/offline.html';
@@ -19,7 +19,8 @@ self.addEventListener('install', event => {
     (async () => {
       if (!NATIVE_BUNDLE) {
         const cache = await caches.open(OFFLINE_CACHE);
-        await cache.addAll([OFFLINE_URL, INDEX_URL, OFFLINE_SCRIPT]);
+        await cache.addAll([OFFLINE_URL, INDEX_URL, OFFLINE_SCRIPT, '/static-localization.js',
+          '/modules/i18n.js', '/modules/settings-i18n.js', '/modules/runtime-catalog.js']);
       }
       await self.skipWaiting();
     })()
@@ -78,9 +79,22 @@ async function fetchWithCacheFallback(request) {
   }
 }
 
+// Store app-owned notification copy, never names, stories or account data.
+const NOTICE_PREFS = 'sas-notification-locale-v1';
+async function noticeLocale() {
+  const saved = await (await caches.open(NOTICE_PREFS)).match('/__locale');
+  return saved ? saved.json() : {};
+}
 self.addEventListener('message', event => {
   if (!event.data) return;
 
+  if (event.data.type === 'LOCALE_COPY') {
+    const { lang, body } = event.data;
+    if (typeof lang === 'string' && typeof body === 'string' && body.length < 500) {
+      event.waitUntil(caches.open(NOTICE_PREFS).then(cache => cache.put('/__locale', new Response(JSON.stringify({lang, body})))));
+    }
+    return;
+  }
   if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
     return;
@@ -90,9 +104,11 @@ self.addEventListener('message', event => {
   if (event.data.type === 'SCHEDULE_NOTIFICATION') {
     const { delayMs, title, body, tag } = event.data;
     if (!delayMs || delayMs <= 0) return;
-    setTimeout(() => {
+    setTimeout(async () => {
+      const current = await noticeLocale();
       self.registration.showNotification(title || 'Saint Angels Stories ✨', {
-        body: body || 'A magical bedtime story is waiting 🌙',
+        body: (event.data.language && event.data.language === current.lang ? body : current.body) || '',
+        lang: current.lang,
         icon: '/icons/icon-192.png',
         badge: '/icons/icon-96.png',
         tag: tag || 'dt-bedtime',
@@ -120,11 +136,11 @@ self.addEventListener('message', event => {
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data?.json() || {}; } catch {}
-  const title = data.title || 'Saint Angels Stories ✨';
-  const body  = data.body  || 'A magical bedtime story is waiting tonight 🌙';
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
+  event.waitUntil(noticeLocale().then(current => {
+    const same = data.language && data.language === current.lang;
+    return self.registration.showNotification(same && data.title || 'Saint Angels Stories ✨', {
+      body: (same ? data.body : current.body) || '',
+      lang: current.lang,
       icon:     '/icons/icon-192.png',
       badge:    '/icons/icon-96.png',
       tag:      data.tag || 'dt-bedtime',
@@ -132,7 +148,7 @@ self.addEventListener('push', event => {
       data:     { url: data.url || '/' },
       vibrate:  [100, 50, 100],
     })
-  );
+  }));
 });
 
 // Notification click — open or focus the app

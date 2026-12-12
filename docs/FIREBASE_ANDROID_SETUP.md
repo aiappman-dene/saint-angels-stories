@@ -15,9 +15,10 @@
 - In Firebase Console → Project Settings → Android app, add the **SHA-256** fingerprint from your release keystore (see `docs/ANDROID_RELEASE_SHA256.md`).
 - This fingerprint is required for features like App Links, App Check, and some Firebase services.
 
-4) App Check (future)
+4) App Check (required in production)
 
-- The project currently does not require App Check for the mobile release. When enabling App Check, register the app and update the server's allowed tokens flow.
+- Production enforces `REQUIRE_APP_CHECK=true`. Android uses a native Play Integrity bridge, including inside the `https://localhost` Capacitor WebView. Register the Android app with Play Integrity in Firebase App Check and verify the Play Console project link.
+- Use the certificate that signs the installed app: Play App Signing certificate for Play installs, or the actual APK signing certificate for sideloads. A certificate registration alone does not make a sideloaded APK eligible. See `docs/NATIVE_APP_CHECK.md` for verified setup blockers, distribution requirements, and tests.
 
 5) Verify
 

@@ -88,6 +88,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Official Firebase SDK; only Play Integrity is packaged, never a debug provider.
+    implementation "com.google.firebase:firebase-appcheck-playintegrity:19.0.1"
+    // Bundled identification; translation sends no family text to a server.
+    implementation "com.google.mlkit:language-id:17.0.6"
+    implementation "com.google.mlkit:translate:17.0.3"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

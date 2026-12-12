@@ -62,7 +62,7 @@ export function start(opts = {}) {
   rotateTimer = window.setInterval(() => {
     if (!isOpen || !titleEl) return;
     currentIndex = (currentIndex + 1) % LOADING_MESSAGES.length;
-    fadeSwap(titleEl, resolveLoadingMessage(LOADING_MESSAGES[currentIndex]));
+    fadeSwap(titleEl, LOADING_MESSAGES[currentIndex]);
   }, ROTATE_INTERVAL_MS);
 }
 
@@ -86,12 +86,12 @@ export function isVisible() {
 
 // ───── internals ─────
 
-function fadeSwap(el, nextText) {
+function fadeSwap(el, entry) {
   // Two-stage fade: out (CSS transition), swap text, fade in.
   el.classList.add("dt-loading-fade-out");
   if (fadeTimer) window.clearTimeout(fadeTimer);
   fadeTimer = window.setTimeout(() => {
-    el.textContent = nextText;
+    el.textContent = resolveLoadingMessage(entry);
     el.classList.remove("dt-loading-fade-out");
   }, FADE_MS);
 }

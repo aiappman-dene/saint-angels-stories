@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Saint Angels Stories — No Connection</title>
+  <title data-i18n="static_offline_saint_angels_stories_no_connection">Saint Angels Stories — No Connection</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -44,13 +44,14 @@
     }
     button:active { opacity: 0.8; }
   </style>
+  <script type="module" src="/static-localization.js"></script>
 </head>
 <body>
   <div class="card">
     <span class="moon">🌙</span>
-    <h1>No Connection</h1>
-    <p>Check your internet connection and try again. Your saved stories are still there.</p>
-    <button id="retry-btn">Try Again</button>
+    <h1 data-i18n="static_offline_no_connection">No Connection</h1>
+    <p data-i18n="static_offline_check_your_internet_connection_and_try_again_your_saved_stories_ar">Check your internet connection and try again. Your saved stories are still there.</p>
+    <button id="retry-btn" data-i18n="static_offline_retry_btn">Try Again</button>
   </div>
   <script src="/offline.js"></script>
 </body>

@@ -13,10 +13,10 @@ import {
   updateDoc,
   setDoc,
   deleteField,
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+} from "../vendor/firebase/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20261209f";
+import { t } from "./i18n.js";
 import { showToast } from "./toast.js";
 import { formatName } from "./utils.js";
 import { siblingRelation } from "./story-engine.js?v=20261209f";
@@ -145,6 +145,9 @@ export function selectChild(index) {
   _updateHomeChildCard?.();
   _updateStreakDisplay?.();
   _renderLibrary?.();
+  _renderChildrenList?.();
+  renderHeroSiblings();
+  updateHeroSeriesLabel();
 }
 
 export function buildPersonalWorld(child) {
@@ -206,6 +209,7 @@ export function renderHeroSiblings() {
   const child = getSelectedChild();
   const siblings = getSiblingsFor(child);
 
+  const selectedNames = new Set(Array.from(list.querySelectorAll('input:checked'), (box) => box.value));
   list.innerHTML = "";
   if (!child.name || child.name === "a little one" || siblings.length === 0) {
     wrap.classList.add("hidden");
@@ -213,9 +217,8 @@ export function renderHeroSiblings() {
   }
 
   wrap.classList.remove("hidden");
-  const gender = child.gender || "neutral";
   siblings.forEach((s) => {
-    const rel = siblingRelation(s, gender);
+    const rel = t(s.gender === "boy" ? "child_sibling_brother" : s.gender === "girl" ? "child_sibling_sister" : "child_sibling_neutral");
     const label = document.createElement("label");
     label.className = "sibling-option";
     const cb = document.createElement("input");
@@ -223,8 +226,9 @@ export function renderHeroSiblings() {
     cb.value = s.name;
     cb.dataset.age = String(s.age || "");
     cb.dataset.gender = s.gender || "neutral";
+    cb.checked = selectedNames.has(s.name);
     const nameSpan = document.createElement("span");
-    nameSpan.textContent = `Include ${formatName(s.name)}`;
+    nameSpan.textContent = t("child_include_sibling", { name: s.name });
     const metaSpan = document.createElement("span");
     metaSpan.className = "sibling-meta";
     metaSpan.textContent = s.age ? `(${rel}, ${s.age})` : `(${rel})`;
@@ -262,12 +266,12 @@ export function updateHeroSeriesLabel() {
   const series = state.cachedSeries[child.name];
   const nightCount = series?.nightCount || 0;
   if (nightCount === 0) {
-    label.textContent = t("series_new", { name: formatName(child.name) });
+    label.textContent = t("series_new", { name: child.name });
     resetBtn.classList.add("hidden");
   } else {
     const nextNight = nightCount + 1;
     const title = series?.lastTitle ? t("series_last", { title: series.lastTitle }) : "";
-    label.textContent = t("series_night", { night: nextNight, name: formatName(child.name), last: title });
+    label.textContent = t("series_night", { night: nextNight, name: child.name, last: title });
     resetBtn.classList.remove("hidden");
   }
 }
@@ -276,7 +280,7 @@ export function updateHeroSeriesLabel() {
 export async function resetHeroSeries() {
   const child = getSelectedChild();
   if (!child.name || child.name === "a little one") return;
-  if (!confirm(t("series_reset_confirm", { name: formatName(child.name) }))) return;
+  if (!confirm(t("series_reset_confirm", { name: child.name }))) return;
 
   delete state.cachedSeries[child.name];
   updateHeroSeriesLabel();
@@ -319,14 +323,24 @@ export async function advanceHeroSeries(childName, title, storyText) {
 // Index of the child currently being edited, or null for "add new" mode.
 let editingChildIndex = null;
 
+export function getChildEditIndex() {
+  return editingChildIndex;
+}
+
 export function setEditMode(index) {
   editingChildIndex = index;
   const saveBtn   = document.getElementById("saveChildBtn");
   const cancelBtn = document.getElementById("cancelEditBtn");
   const heading   = document.getElementById("childFormHeading");
-  if (saveBtn)   saveBtn.textContent   = index === null ? t("save_child") : t("update_child");
+  if (saveBtn) {
+    saveBtn.dataset.i18n = index === null ? "save_child" : "update_child";
+    saveBtn.textContent = t(saveBtn.dataset.i18n);
+  }
   if (cancelBtn) cancelBtn.classList.toggle("hidden", index === null);
-  if (heading)   heading.textContent   = index === null ? t("add_child_heading") : t("edit_child_heading");
+  if (heading) {
+    heading.dataset.i18n = index === null ? "add_child_heading" : "edit_child_heading";
+    heading.textContent = t(heading.dataset.i18n);
+  }
 }
 
 export function clearChildForm() {
@@ -349,7 +363,7 @@ export function cancelEditChild() {
 export async function saveChild() {
   if (saveChildInFlight) return;
   if (!state.currentUser) {
-    showToast(t("alert_delete_logged_in"), "error");
+    showToast(t("child_login_required"), "error");
     return;
   }
 
@@ -467,6 +481,12 @@ export async function saveChild() {
     if (saveButton) saveButton.disabled = false;
   }
 }
+
+window.addEventListener("sas:languagechange", () => {
+  setEditMode(editingChildIndex);
+  renderHeroSiblings();
+  updateHeroSeriesLabel();
+});
 
 export async function loadChildren(snap) {
   if (!state.currentUser) return;

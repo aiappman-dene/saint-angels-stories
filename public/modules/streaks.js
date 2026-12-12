@@ -7,10 +7,10 @@
 import {
   doc,
   updateDoc,
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+} from "../vendor/firebase/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20261209f";
+import { t } from "./i18n.js";
 import { showToast } from "./toast.js";
 
 // Injected callback — triggers keepsake story generation (wired in app.js)
@@ -41,26 +41,26 @@ const MILESTONES = {
   3: {
     stars: "✨✨✨",
     headline: (name) => t("streak_3_headline", { name }),
-    body: t("streak_3_body"),
+    bodyKey: "streak_3_body",
     color: "#7b61ff",
   },
   7: {
     stars: "⭐⭐⭐⭐⭐",
     headline: (name) => t("streak_7_headline", { name }),
-    body: t("streak_7_body"),
+    bodyKey: "streak_7_body",
     color: "#f6c453",
     isKeepsake: true,
   },
   14: {
     stars: "🌟🌟🌟🌟🌟🌟🌟",
     headline: (name) => t("streak_14_headline", { name }),
-    body: t("streak_14_body"),
+    bodyKey: "streak_14_body",
     color: "#ff6ec7",
   },
   30: {
     stars: "💫💫💫💫💫💫💫💫💫💫",
     headline: (name) => t("streak_30_headline", { name }),
-    body: t("streak_30_body"),
+    bodyKey: "streak_30_body",
     color: "#f6c453",
   },
 };
@@ -125,19 +125,20 @@ export function showMilestoneCelebration(childName, count) {
   overlay.className = "milestone-overlay";
 
   const isKeepsake = !!milestone.isKeepsake;
+  overlay.dataset.childName = childName;
+  overlay.dataset.count = String(count);
 
   overlay.innerHTML = `
     <div class="milestone-content${isKeepsake ? " milestone-keepsake" : ""}">
       <div class="milestone-particles" aria-hidden="true"></div>
       <div class="milestone-stars">${milestone.stars}</div>
-      <h2 class="milestone-headline">${milestone.headline(childName)}</h2>
-      <p class="milestone-body">${milestone.body}</p>
-      ${isKeepsake ? `<p class="milestone-keepsake-hint">${t("streak_library_hint")}</p>` : ""}
-      <button class="milestone-close btn primary">
-        ${isKeepsake ? t("streak_see_library") : t("streak_continue")}
-      </button>
+      <h2 class="milestone-headline"></h2>
+      <p class="milestone-body"></p>
+      ${isKeepsake ? '<p class="milestone-keepsake-hint"></p>' : ""}
+      <button class="milestone-close btn primary"></button>
     </div>
   `;
+  refreshMilestoneText(overlay);
 
   // Spawn floating particles
   const particleContainer = overlay.querySelector(".milestone-particles");
@@ -172,6 +173,21 @@ export function showMilestoneCelebration(childName, count) {
     }
   }, isKeepsake ? 20000 : 12000);
 }
+
+function refreshMilestoneText(overlay) {
+  const milestone = MILESTONES[Number(overlay.dataset.count)];
+  if (!milestone) return;
+  overlay.querySelector(".milestone-headline").textContent = milestone.headline(overlay.dataset.childName);
+  overlay.querySelector(".milestone-body").textContent = t(milestone.bodyKey);
+  const hint = overlay.querySelector(".milestone-keepsake-hint");
+  if (hint) hint.textContent = t("streak_library_hint");
+  overlay.querySelector(".milestone-close").textContent = t(milestone.isKeepsake ? "streak_see_library" : "streak_continue");
+}
+
+window.addEventListener("sas:languagechange", () => {
+  updateStreakDisplay();
+  document.querySelectorAll(".milestone-overlay").forEach(refreshMilestoneText);
+});
 
 // =============================================================================
 // Streak display
@@ -214,6 +230,7 @@ export function updateStreakDisplay() {
 
   // Highlight approaching milestone
   const nextMilestone = [3, 7, 14, 30].find(m => m > count);
+  el.removeAttribute("title");
   if (nextMilestone && nextMilestone - count <= 2) {
     const nights = nextMilestone - count;
     el.title = nights === 1

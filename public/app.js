@@ -35,22 +35,28 @@ import {
   getActiveReveal as dtGetActiveReveal
 } from "./components/story-reveal.js?v=20261209f";
 
-import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, LS_LANG_KEY, SUPPORTED_LANGUAGES, LANGUAGE_LABELS, RTL_LANGUAGES } from './modules/i18n.js?v=20261209f';
+import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, getLanguageLabel, LS_LANG_KEY, SUPPORTED_LANGUAGES, RTL_LANGUAGES } from './modules/i18n.js';
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
 import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js?v=20261209f';
 import { state } from './modules/app-state.js';
+import { normalizeContentLanguage, storedStoryLanguage, isEnglishContent } from './modules/story-locale.js';
+import { createStoryViewGuard } from './modules/story-reader.js';
 import { showToast } from './modules/toast.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20261209f';
-import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, configure as configureLibrary } from './modules/library.js?v=20261209f';
+import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, getSavedStoryTitle, translateStoryForReading, configure as configureLibrary } from './modules/library.js?v=20261209f';
 import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
-import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
+import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, getChildEditIndex, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
+import { configureProfileLocalization, displayProfileInterests, translatePrivateText } from './modules/profile-localization.js?v=20261209f';
 
 // =============================================================================
 // APP CONFIGURATION
 // =============================================================================
 
-const APP_VERSION = "2026.06.11";
+const APP_VERSION = "2026.12.11";
+
+// Display-only names stay in memory, never in HTML interpolation or attributes.
+const upsellChildNames = new WeakMap();
 
 let isGenerating = false;
 let loadingInterval = null;
@@ -70,19 +76,15 @@ window.logout = () => authLogout();
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     // Instrument local API calls and the configured Cloud Run API endpoint.
     const shouldInstrument = url.startsWith('/') || url.includes(window.location.hostname) || url.includes('/api');
-    if (!shouldInstrument) return _origFetch(input, init);
+    if (!shouldInstrument || url.includes('/api/story/translate')) return _origFetch(input, init);
 
-    // Record request headers if present
-    try {
-      const hdrs = (init && init.headers) || {};
-      localStorage.setItem('dt-last-request-headers', JSON.stringify({ time: new Date().toISOString(), url, headers: hdrs, userAgent: navigator.userAgent }));
-    } catch (e) {}
+    // Never persist authorization, attestation tokens or family content in diagnostics.
+    try { localStorage.removeItem('dt-last-request-headers'); } catch {}
 
     try {
       const res = await _origFetch(input, init);
       if (!res.ok) {
-        const text = await res.text().catch(() => null);
-        try { localStorage.setItem('dt-last-fetch-error', JSON.stringify({ time: new Date().toISOString(), url, status: res.status, statusText: res.statusText, body: text })); } catch (e) {}
+        try { localStorage.setItem('dt-last-fetch-error', JSON.stringify({ time: new Date().toISOString(), path: new URL(url, location.href).pathname, status: res.status })); } catch (e) {}
       }
       return res;
     } catch (err) {
@@ -213,12 +215,12 @@ function updateTeddyCounterUI() {
   }
   // Low/zero teddy messages
   if (teddyCount !== null && teddyCount <= 3) {
-    teddyBtn.title = teddyCount === 0
-      ? "All stories used — subscribe to continue 🌙"
-      : "Running low on stories! 🧸";
+    teddyBtn.dataset.i18nTitle = teddyCount === 0 ? "home_no_stories" : "home_low_stories";
+    teddyBtn.title = t(teddyBtn.dataset.i18nTitle);
     teddyBtn.style.filter = teddyCount === 0 ? 'grayscale(0.7)' : '';
   } else {
-    teddyBtn.title = "Stories remaining";
+    teddyBtn.dataset.i18nTitle = "home_stories_remaining";
+    teddyBtn.title = t("home_stories_remaining");
     teddyBtn.style.filter = '';
   }
 }
@@ -435,10 +437,10 @@ window.toggleFeelings = function () {
 // Big Feelings removed from UI — kept internally for feelings chips / startFeeling()
 // titleKey/subKey reference i18n keys so cards re-render in the active language
 const STORY_TYPES = [
-  { type: "sleepy",       icon: "🌙", title: "Quick Dream", sub: "A short, gentle bedtime story" },
-  { type: "adventure",    icon: "🏰", title: "Magic Adventure", sub: "A full magical journey" },
-  { type: "hero",         icon: "💫", title: "Sleepy Story", sub: "Calm and soothing" },
-  { type: "family-magic", icon: "👨‍👩‍👧‍👦", title: "Family Stories", sub: "Bring Mum, Dad, brothers and sisters along", badge: "New" },
+  { type: "sleepy",       icon: "🌙", titleKey: "home_card_quick_title", subKey: "home_card_quick_sub" },
+  { type: "adventure",    icon: "🏰", titleKey: "home_card_adventure_title", subKey: "home_card_adventure_sub" },
+  { type: "hero",         icon: "💫", titleKey: "home_card_sleepy_title", subKey: "home_card_sleepy_sub" },
+  { type: "family-magic", icon: "👨‍👩‍👧‍👦", titleKey: "home_card_family_title", subKey: "home_card_family_sub", badgeKey: "home_card_new" },
 ];
 
 function renderStoryCards() {
@@ -463,18 +465,21 @@ function renderStoryCards() {
     headerEl.className = "story-mode-header";
 
     const titleEl = document.createElement("h3");
-    titleEl.textContent = card.title || t(card.titleKey);
+    titleEl.dataset.i18n = card.titleKey;
+    titleEl.textContent = t(card.titleKey);
     headerEl.appendChild(titleEl);
 
-    if (card.badge || card.badgeKey) {
+    if (card.badgeKey) {
       const badgeEl = document.createElement("span");
       badgeEl.className = "mode-badge";
-      badgeEl.textContent = card.badge || t(card.badgeKey);
+      badgeEl.dataset.i18n = card.badgeKey;
+      badgeEl.textContent = t(card.badgeKey);
       headerEl.appendChild(badgeEl);
     }
 
     const subEl = document.createElement("p");
-    subEl.textContent = card.sub || t(card.subKey);
+    subEl.dataset.i18n = card.subKey;
+    subEl.textContent = t(card.subKey);
 
     contentEl.appendChild(headerEl);
     contentEl.appendChild(subEl);
@@ -518,7 +523,7 @@ window.startCustomStory = function () {
   const idea = document.getElementById("storyInput")?.value?.trim();
 
   if (!idea) {
-    showToast("Type something magical first ✨", "info");
+    showToast(t("home_story_idea_required"), "info");
     return;
   }
 
@@ -537,7 +542,7 @@ window.startHeroStory = function () {
 window.skipChildProfile = function () {
   createRandomChild();
   navigateTo("home");
-  showToast("A magical new hero is ready for tonight's story ✨", "success");
+  showToast(t("home_random_hero_ready"), "success");
 };
 
 window.startSleepyStory = function () {
@@ -620,11 +625,11 @@ window.addFamilyMember = function () {
   const name = (nameEl?.value || "").trim();
 
   if (!rel || !name) {
-    showToast("Please enter both a relationship and a name ✨", "info");
+    showToast(t("family_relationship_name_required"), "info");
     return;
   }
   if (_fmMembers.length >= 8) {
-    showToast("Maximum 8 adult family members", "info");
+    showToast(t("family_member_limit"), "info");
     return;
   }
 
@@ -660,7 +665,7 @@ function renderFamilyChildList() {
       if (cb.checked) _fmMembers.push({ kind: "child", childId, childName: child.name, relationship: "child", name: child.name });
       renderFamilyMemberList();
     });
-    label.append(cb, document.createTextNode(" Include " + child.name + (isHero ? " (hero)" : "")));
+    label.append(cb, document.createTextNode(" " + t(isHero ? "family_include_hero" : "family_include_child", { name: child.name })));
     list.appendChild(label);
   });
 }
@@ -674,9 +679,9 @@ function renderFamilyMemberList() {
     const chip = document.createElement("div");
     chip.className = "fm-member-chip";
     const span = document.createElement("span");
-    span.textContent = `${m.relationship} — ${m.name}`;
+    span.textContent = `${m.kind === "child" ? t("family_relationship_child") : m.relationship} — ${m.name}`;
     const removeBtn = document.createElement("button");
-    removeBtn.setAttribute("aria-label", "Remove");
+    removeBtn.setAttribute("aria-label", t("remove"));
     removeBtn.textContent = "✕";
     removeBtn.addEventListener("click", () => removeFamilyMember(i));
     chip.appendChild(span);
@@ -722,13 +727,13 @@ window.saveFamilyMagicSetup = async function () {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { children: updatedChildren });
     state.cachedChildren = updatedChildren;
-    showToast("Family story participants saved", "success");
+    showToast(t("family_participants_saved"), "success");
     closeFamilyMagicModal();
     // Launch story immediately after saving
     handleGenerate({ mode: "family-magic" });
   } catch (err) {
     console.error("Family Magic save failed:", err.code || err.message);
-    showToast("Couldn't save Family Magic settings — check your connection.", "info");
+    showToast(t("family_save_failed"), "info");
   }
 };
 
@@ -770,6 +775,14 @@ window.addEventListener("unhandledrejection", () => {
 // Empty is retained for local same-origin development only.
 const API_BASE = String(window.API_BASE_URL || "").replace(/\/$/, "");
 const IS_NATIVE_ANDROID = window.SaintAngelsNative?.isAndroid?.() === true;
+
+configureProfileLocalization({
+  getUser: () => state.currentUser,
+  getLanguage: getCurrentLanguage,
+  getHeaders: buildAuthenticatedJsonHeaders,
+  getChildren: () => state.cachedChildren,
+  apiBase: API_BASE,
+});
 
 // =============================================================================
 // App State — all mutable session state lives in the shared state object.
@@ -875,7 +888,7 @@ function getCurrentDialect() {
 }
 
 function getDialectLabel(dialect = getCurrentDialect()) {
-  return dialect === DIALECT_AMERICAN ? "American English" : "British English";
+  return t(dialect === DIALECT_AMERICAN ? "dialect_american" : "dialect_british");
 }
 
 // =============================================================================
@@ -1093,9 +1106,7 @@ function renderTrialState() {
   lockLongHeroOption(true);
   const warn = status.daysLeft <= 2 || status.storiesLeft <= 2;
   banner.classList.toggle("warning", warn);
-  const dayTxt = status.daysLeft === 1 ? "1 day" : `${status.daysLeft} days`;
-  const storyTxt = status.storiesLeft === 1 ? "1 story" : `${status.storiesLeft} stories`;
-  banner.textContent = "Subscribe for immediate access — £5.99/month";
+  banner.textContent = t("access_subscribe_banner");
   banner.classList.remove("hidden");
 }
 
@@ -1108,15 +1119,15 @@ function lockLongHeroOption(locked) {
   if (locked) {
     longOpt.disabled = true;
     longOpt.classList.add("option-locked");
-    if (!longOpt.textContent.includes("Subscribe")) {
-      longOpt.textContent = "Long (about 10 min read) — Subscribe to unlock";
-    }
+    longOpt.dataset.i18n = "access_long_locked";
+    longOpt.textContent = t("access_long_locked");
     // If currently selected, fall back to medium
     if (select.value === "long") select.value = "medium";
   } else {
     longOpt.disabled = false;
     longOpt.classList.remove("option-locked");
-    longOpt.textContent = "Long (about 10 min read)";
+    longOpt.dataset.i18n = "access_long";
+    longOpt.textContent = t("access_long");
   }
 }
 
@@ -1161,8 +1172,8 @@ async function handleSubscribe(type = "subscription") {
   const btn = isSub
     ? $("subscribeBtn")
     : ($("oneOffBtn") || $("authOneOffBtn"));
-  const originalText = btn?.textContent || "";
-  if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
+  const originalKey = btn?.dataset.i18n || (isSub ? "subscribe_home_btn" : "oneoff_home_btn");
+  if (btn) { btn.disabled = true; btn.dataset.i18n = "purchase_loading"; btn.textContent = t("purchase_loading"); }
 
   try {
     if (window.requireParentalGate && !window.requireParentalGate("make a purchase")) return;
@@ -1171,11 +1182,11 @@ async function handleSubscribe(type = "subscription") {
     if (IS_NATIVE_ANDROID) {
       const billing = window.SaintAngelsBilling;
       if (typeof billing?.purchase !== "function") {
-        showToast("Google Play billing is not available yet. Please try again shortly.", "info");
+        showToast(t("purchase_billing_unavailable"), "info");
         return;
       }
       if (!token) {
-        showToast("Please log in or sign up first to purchase.", "info");
+        showToast(t("purchase_login_required"), "info");
         return;
       }
       const purchase = await billing.purchase(type);
@@ -1195,7 +1206,7 @@ async function handleSubscribe(type = "subscription") {
       const verification = await verifyResponse.json().catch(() => ({}));
       if (!verifyResponse.ok) throw new Error(verification.error || "Google Play purchase verification failed.");
       trackEvent("google_play_purchase_verified", { type });
-      showToast("Purchase complete. Your stories are ready.", "success");
+      showToast(t("purchase_verified"), "success");
       return;
     }
 
@@ -1210,7 +1221,7 @@ async function handleSubscribe(type = "subscription") {
     const data = await res.json();
 
     if (res.status === 401 && type !== "oneoff") {
-      showToast("Please log in or sign up first to buy your 99p story", "info");
+      showToast(t("purchase_oneoff_login_required"), "info");
       return;
     }
 
@@ -1226,7 +1237,7 @@ async function handleSubscribe(type = "subscription") {
     console.error("Checkout error:", err);
     showPaymentComingSoon();
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = originalText; }
+    if (btn) { btn.disabled = false; btn.dataset.i18n = originalKey; btn.textContent = t(originalKey); }
   }
 }
 
@@ -1251,15 +1262,17 @@ function showSoftPremiumUpsell(childName) {
     <div class="guest-soft-upsell-stars" aria-hidden="true">★ ✦ ★</div>
     <div class="guest-soft-upsell-content">
       <div class="guest-soft-upsell-text">
-        <p class="guest-soft-upsell-title">${t("upsell_taste_title")}</p>
-        <p class="guest-soft-upsell-subtitle">${t("upsell_taste_copy", { name: childName || t("your_child") })}</p>
+        <p class="guest-soft-upsell-title" data-i18n="upsell_taste_title">${t("upsell_taste_title")}</p>
+        <p class="guest-soft-upsell-subtitle"></p>
       </div>
       <div class="guest-soft-upsell-actions">
-        <button id="softUpsellClose" class="btn secondary">${t("upsell_later")}</button>
-        <button id="softUpsellBuy" class="btn primary">&pound;5.99/month</button>
+        <button id="softUpsellClose" class="btn secondary" data-i18n="upsell_later">${t("upsell_later")}</button>
+        <button id="softUpsellBuy" class="btn primary" data-i18n="purchase_monthly_price">${t("purchase_monthly_price")}</button>
       </div>
     </div>
   `;
+  upsellChildNames.set(card, childName);
+  card.querySelector(".guest-soft-upsell-subtitle").textContent = t("upsell_taste_copy", { name: childName || t("your_child") });
   document.body.appendChild(card);
   card.querySelector("#softUpsellClose")?.addEventListener("click", () => card.remove());
   card.querySelector("#softUpsellBuy")?.addEventListener("click", () => {
@@ -1306,6 +1319,7 @@ function openGuestOneoffPrompt(sessionId) {
   modal.querySelector("#guestOneoffGenerate")?.addEventListener("click", async () => {
     const name = (modal.querySelector("#guestChildName")?.value || "").trim();
     const gender = modal.querySelector("#guestChildGender")?.value || "neutral";
+    const requestToken = { ...storyLocaleGuard.capture(), displayRevision: storyDisplayRevision };
     const genBtn = modal.querySelector("#guestOneoffGenerate");
     const laterBtn = modal.querySelector("#guestOneoffLater");
     const panel = modal.querySelector(".guest-oneoff-panel");
@@ -1340,8 +1354,8 @@ function openGuestOneoffPrompt(sessionId) {
         checkoutSessionId: sessionId,
         name,
         gender,
-        language: getCurrentLanguage(),
-        dialect: state.cachedDialect,
+        language: requestToken.language,
+        dialect: requestToken.language,
       };
 
       const _guestAcToken = await getAppCheckToken().catch(() => null);
@@ -1369,7 +1383,7 @@ function openGuestOneoffPrompt(sessionId) {
           if (!isTransient || attempt === 2) throw err;
         }
       }
-      if (!res) throw lastErr || new Error("Could not generate your one-off story.");
+      if (!res) throw lastErr || new Error(t("story_guest_error"));
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1380,21 +1394,18 @@ function openGuestOneoffPrompt(sessionId) {
       localStorage.removeItem("dt-guest-oneoff-cs");
       state.guestOneoffSessionId = null;
 
-      state.currentStoryUsedSeed = data?.usedSeed || null;
-    const story = typeof data?.story === "string" && data.story.trim()
-        ? applyDialectToText(data.story, getCurrentLanguage())
-        : "No story was returned. Please try again.";
-      const title = applyDialectToText(data?.title || t("story_for", { name }), getCurrentLanguage());
-      displayStory(title, story, { childName: name, mode: "random" });
+      const prepared = await prepareGeneratedStory(data, { ...requestToken, childName: name });
+      if (!prepared) return;
+      displayStory(prepared.title, prepared.text, { childName: name, mode: "random", language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed });
       enterReadingMode();
       showSoftPremiumUpsell(name);
     } catch (error) {
       const msg = String(error?.message || "");
       const paymentError = /payment|checkout|purchase validation/i.test(msg);
       if (paymentError) {
-        showToast(msg || "Payment validation failed. Please try again.", "error");
+        showToast(t("story_guest_payment_error"), "error");
       } else {
-        showToast(msg || "Could not generate your one-off story. Please try again.", "error");
+        showToast(t("story_guest_error"), "error");
       }
     } finally {
       if (phaseTimer) clearInterval(phaseTimer);
@@ -1417,13 +1428,13 @@ function showPaymentComingSoon() {
   const el = document.createElement("div");
   el.className = "card coming-soon-toast";
   el.style.cssText = "position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:9999;padding:14px 24px;text-align:center;";
-  el.textContent = "Payments coming soon — check back shortly!";
+  el.dataset.i18n = "purchase_coming_soon";
+  el.textContent = t("purchase_coming_soon");
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 3500);
 }
 
 function showUpsell(childName) {
-  const name = childName || "your little one";
   document.querySelector(".upsell-card")?.remove();
 
   const el = document.createElement("div");
@@ -1432,17 +1443,19 @@ function showUpsell(childName) {
     <div class="upsell-overlay" aria-hidden="true"></div>
     <div class="upsell-panel card">
       <div class="upsell-stars" aria-hidden="true">★ ✦ ★</div>
-      <h2 class="upsell-title">${t("upsell_title", { name })}</h2>
-      <p class="upsell-copy">${t("upsell_copy")}</p>
-      <p class="upsell-meta">${t("upsell_meta")}</p>
+      <h2 class="upsell-title"></h2>
+      <p class="upsell-copy" data-i18n="upsell_copy">${t("upsell_copy")}</p>
+      <p class="upsell-meta" data-i18n="upsell_meta">${t("upsell_meta")}</p>
       <div class="upsell-actions">
-        <button class="btn primary btn-lg" id="upsellOneOffBtn">${t("upsell_oneoff")}</button>
-        <button class="btn secondary btn-lg" id="upsellSubBtn">${t("upsell_subscription")}</button>
+        <button class="btn primary btn-lg" id="upsellOneOffBtn" data-i18n="upsell_oneoff">${t("upsell_oneoff")}</button>
+        <button class="btn secondary btn-lg" id="upsellSubBtn" data-i18n="upsell_subscription">${t("upsell_subscription")}</button>
       </div>
-      <button class="btn ghost" id="upsellDismissBtn">${t("upsell_later")}</button>
+      <button class="btn ghost" id="upsellDismissBtn" data-i18n="upsell_later">${t("upsell_later")}</button>
     </div>
   `;
 
+  upsellChildNames.set(el, childName);
+  el.querySelector(".upsell-title").textContent = t("upsell_title", { name: childName || t("your_little_one") });
   document.body.appendChild(el);
   el.querySelector("#upsellOneOffBtn").addEventListener("click", () => { el.remove(); handleSubscribe("oneoff"); });
   el.querySelector("#upsellSubBtn").addEventListener("click", () => { el.remove(); handleSubscribe("subscription"); });
@@ -1475,27 +1488,27 @@ function formatStory(text) {
 // =============================================================================
 
 async function shareStory() {
-  const title = state.currentStoryTitle || "A Bedtime Story";
+  const title = state.currentStoryTitle || t("your_story");
   const text = state.currentStoryText || "";
   const childName = state.currentStoryChildName;
 
   const approved = state.cachedLibrary.some(
-    (entry) => entry.childName === childName && entry.text === text
+    (entry) => entry.id === state.currentStorySourceEntryId || (entry.childName === childName && entry.text === text)
   );
   if (!approved) {
-    showToast("Please review and save this story before sharing it.", "info");
+    showToast(t("story_share_review_first"), "info");
     return;
   }
 
   if (!text) {
-    showToast("Nothing to share yet — generate a story first.", "info");
+    showToast(t("story_share_empty"), "info");
     return;
   }
 
   // Sentimental intro line, not a promotional tagline
   const intro = childName
-    ? `✨ A magical bedtime story for ${childName}`
-    : `✨ A magical bedtime story`;
+    ? t("story_share_intro_child", { name: childName })
+    : t("story_share_intro");
 
   const fullText = `${intro}\n"${title}"\n\n${text}`;
 
@@ -1517,10 +1530,10 @@ async function shareStory() {
   // Clipboard fallback
   try {
     await navigator.clipboard.writeText(fullText);
-    showToast("✨ Story copied — paste anywhere to share the magic.", "success");
+    showToast(t("story_share_copied"), "success");
     trackEvent("story_shared", { method: "clipboard", childName });
   } catch {
-    showToast("Select the story text and copy it to share.", "info");
+    showToast(t("story_share_copy_hint"), "info");
   }
 }
 
@@ -1537,7 +1550,7 @@ function enterReadingMode() {
 
   // Continuation is a subscription-only feature — hide the button for guests and oneoff users
   if (saveBtn) {
-    const isQuick = state.currentStoryTitle === "Quick Story";
+    const isQuick = state.currentStoryMode === "quick";
     const isOneoff = state.currentStoryIsOneoff === true;
     saveBtn.classList.toggle("hidden", isQuick || !state.cachedIsPremium || isOneoff);
   }
@@ -1545,7 +1558,7 @@ function enterReadingMode() {
   // Share button — shown for any AI-generated story (not Quick Story placeholder)
   const shareBtn = $("shareStoryBtn");
   if (shareBtn) {
-    shareBtn.classList.toggle("hidden", !state.currentStoryText || state.currentStoryTitle === "Quick Story");
+    shareBtn.classList.toggle("hidden", !state.currentStoryText || state.currentStoryMode === "quick");
   }
 
   // Restore saved preferences (dark mode + dyslexia font) before showing
@@ -1661,6 +1674,7 @@ function setupReadingModeEvents() {
       const continuation = {
         title: state.currentStoryTitle || "",
         summary,
+        language: state.currentStoryLanguage,
         childName: state.currentStoryChildName || "",
         mode: state.currentStoryMode || "hero",
         ageBand: state.currentStoryAgeBand || "",
@@ -1678,7 +1692,7 @@ function setupReadingModeEvents() {
       // Firestore-backed sync — survives reinstalls and device switches
       await saveContinuationToFirestore(continuation);
 
-      saveProgressBtn.textContent = "✓ Saved — the adventure continues tonight ✨";
+      saveProgressBtn.textContent = t("story_continuation_saved");
       saveProgressBtn.disabled = true;
       setTimeout(() => {
         saveProgressBtn.textContent = t("continue_tomorrow");
@@ -1733,11 +1747,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 90000) {
 // First check fires after 800ms so a fast lean job is visible quickly,
 // then every 1500ms — short enough to feel snappy, long enough to avoid
 // thrashing Firestore reads.
-async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000) {
+async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.currentUser?.uid || null) {
   const start = Date.now();
   let delay = 800;
   while (Date.now() - start < maxWaitMs) {
     await new Promise((r) => setTimeout(r, delay));
+    if (ownerUid !== (state.currentUser?.uid || null)) throw Object.assign(new Error("Story account changed"), { storyStale: true });
     delay = 1500;
     try {
       const headers = {};
@@ -1748,7 +1763,7 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000) {
         } catch {}
       }
       const res = await fetch(`${API_BASE}/api/job/${jobId}`, { headers });
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 403) {
         throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
       }
       const data = await res.json();
@@ -1758,7 +1773,7 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000) {
       }
       // status === "pending" — keep polling
     } catch (err) {
-      if (err.proceduralFallback) throw err;
+      if (err.proceduralFallback || err.storyStale) throw err;
       // Network blip — keep trying
     }
   }
@@ -1774,18 +1789,20 @@ document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") return;
   const pendingJobId = localStorage.getItem("dt-pending-job");
   if (!pendingJobId || !generationInProgress) return;
+  let pending;
+  try { pending = JSON.parse(localStorage.getItem("dt-pending-job-context") || "null"); } catch {}
+  if (!pending || pending.jobId !== pendingJobId || pending.uid !== (state.currentUser?.uid || null)) return;
 
   try {
-    const data = await pollJob(pendingJobId);
+    const data = await pollJob(pendingJobId, 5 * 60 * 1000, pending.uid);
     // If the main flow already handled this job while we were polling, bail.
     // localStorage ops are synchronous; this check is safe across concurrent microtasks.
     if (!localStorage.getItem("dt-pending-job")) return;
     localStorage.removeItem("dt-pending-job");
     if (data?.story) {
-      const story = applyDialectToText(data.story, getCurrentLanguage());
-      const title = applyDialectToText(data.title || "Your Story", getCurrentLanguage());
-      const child = getSelectedChild();
-      displayStory(title, story, { childName: child?.name, mode: state.currentStoryMode || "random" });
+      const prepared = await prepareGeneratedStory(data, pending.token);
+      if (!prepared) return;
+      displayStory(prepared.title, prepared.text, { childName: pending.childName, mode: pending.mode, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
       document.body.style.overflow = "";
       document.getElementById("story-loading")?.classList.add("hidden");
       generationInProgress = false;
@@ -1856,71 +1873,29 @@ function checkReturnUser() {
 
 const HOT_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 
-function _hotKey(childName, length) {
-  return `dt-hot-${childName}-${length}`;
+function _hotKey(childName, length, language = getCurrentLanguage(), uid = state.currentUser?.uid || "") {
+  return `dt-hot-v2-${JSON.stringify([uid, childName, length, language])}`;
 }
-
-function getHotCachedStory(childName, length) {
+function getHotCachedStory(childName, length, language = getCurrentLanguage()) {
   try {
-    const raw = localStorage.getItem(_hotKey(childName, length));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (Date.now() - parsed.ts > HOT_CACHE_TTL) {
-      localStorage.removeItem(_hotKey(childName, length));
-      return null;
-    }
+    const parsed = JSON.parse(localStorage.getItem(_hotKey(childName, length, language)) || "null");
+    if (!parsed || parsed.language !== language || parsed.uid !== state.currentUser?.uid || Date.now() - parsed.ts > HOT_CACHE_TTL) return null;
     return parsed;
   } catch { return null; }
 }
-
-function saveHotCachedStory(childName, length, title, text) {
-  try {
-    localStorage.setItem(_hotKey(childName, length), JSON.stringify({ title, text, ts: Date.now() }));
-  } catch {}
+function saveHotCachedStory(childName, length, title, text, language = getCurrentLanguage(), uid = state.currentUser?.uid) {
+  if (!uid) return;
+  try { localStorage.setItem(_hotKey(childName, length, language, uid), JSON.stringify({ title, text, language, uid, ts: Date.now() })); } catch {}
+}
+function clearHotCachedStory(childName, length, language = getCurrentLanguage()) {
+  try { localStorage.removeItem(_hotKey(childName, length, language)); } catch {}
+}
+async function preloadHotStory() {
+  // Do not spend a story credit for speculative background generations.
+  // Explicit generation is the only source of new paid stories.
 }
 
-function clearHotCachedStory(childName, length) {
-  try { localStorage.removeItem(_hotKey(childName, length)); } catch {}
-}
-
-async function preloadHotStory(child, storyLength) {
-  if (!state.currentUser || !child?.name || child.name === "a little one") return;
-  if (generationInProgress) return;
-  if (getHotCachedStory(child.name, storyLength)) return; // already cached
-
-  try {
-    const token = await state.currentUser.getIdToken();
-    if (!token) return;
-    const baseInterests = child.interests?.length
-      ? child.interests.join(", ")
-      : "adventure, animals, magic";
-    const res = await fetch(`${API_BASE}/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-      body: JSON.stringify({
-        name: formatName(child.name),
-        age: String(child.age || 5),
-        interests: enrichInterestsWithContext(baseInterests, child),
-        length: storyLength,
-        mode: "random",
-        language: getCurrentLanguage(),
-        dialect: state.cachedDialect,
-        appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
-        personalWorld: buildPersonalWorld(child),
-      }),
-    });
-    const remaining = Number(res.headers.get("X-RateLimit-Remaining") ?? 99);
-    if (remaining < 4) return;
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data?.fallback || !data?.story) return;
-    saveHotCachedStory(child.name, storyLength,
-      data.title || `${child.name}'s Story`,
-      applyDialectToText(data.story, getCurrentLanguage())
-    );
-  } catch { /* silent — user never knows this ran */ }
-}
-
+// =============================================================================
 // =============================================================================
 // Onboarding Wizard (new users: name → age/gender → interests → first story)
 // =============================================================================
@@ -1935,6 +1910,7 @@ function wizardNext(step) {
     _wizardData.name = nameVal;
     const displays = document.querySelectorAll("#wizardNameDisplay, #wizardNameDisplay3");
     displays.forEach((el) => { el.textContent = nameVal; });
+    refreshWizardLabels();
     $("wizardStep1")?.classList.add("hidden");
     $("wizardStep2")?.classList.remove("hidden");
     _wizardDots(2);
@@ -1970,6 +1946,7 @@ function wizardToggleChip(chip) {
     _wizardData.interests.splice(idx, 1);
     chip.classList.remove("selected");
   }
+  chip.setAttribute("aria-pressed", String(chip.classList.contains("selected")));
   const btn3 = $("wizardNext3");
   if (btn3) btn3.disabled = _wizardData.interests.length === 0;
 }
@@ -1981,7 +1958,91 @@ function _wizardDots(active) {
     if (!dot) continue;
     dot.classList.toggle("active", i === active);
     dot.classList.toggle("done", i < active);
+    dot.setAttribute("aria-label", t("wizard_progress", { step: i, total: 3 }));
+    if (i === active) dot.setAttribute("aria-current", "step");
+    else dot.removeAttribute("aria-current");
   }
+}
+
+const WIZARD_INTERESTS = {
+  dinosaurs: "🦖", space: "🌟", fairies: "✨", animals: "🐾",
+  pirates: "⚓", dragons: "🐉", mermaids: "🧜", superheroes: "🦸",
+  princesses: "👑", robots: "🤖", magic: "🏰", sport: "⚽",
+};
+
+function refreshWizardLabels() {
+  // The static bootstrap owns translated slot headings; update only their name
+  // nodes so reordering translations never destroy IDs or alter family names.
+  document.querySelectorAll("#wizardNameDisplay, #wizardNameDisplay3").forEach((span) => {
+    span.textContent = _wizardData.name || "";
+  });
+  // Older markup did not have slots. Render its variable headings safely.
+  document.querySelectorAll('#pageWizard [data-i18n="wizard_age_title"], #pageWizard [data-i18n="wizard_love_title"]').forEach((heading) => {
+    heading.textContent = t(heading.dataset.i18n, { name: _wizardData.name || t("your_child") });
+  });
+  document.querySelectorAll("#wizardChips [data-interest]").forEach((chip) => {
+    const interest = chip.dataset.interest;
+    if (!Object.prototype.hasOwnProperty.call(WIZARD_INTERESTS, interest)) return;
+    // Keep canonical data-interest and existing selection intact.
+    chip.textContent = `${WIZARD_INTERESTS[interest]} ${t(`interest_${interest}`)}`;
+    chip.setAttribute("aria-pressed", String(chip.classList.contains("selected")));
+  });
+  const active = document.querySelector(".wizard-dot.active");
+  _wizardDots(Number(active?.id.replace("wDot", "")) || 1);
+}
+
+function refreshDynamicLabels() {
+  document.querySelectorAll('[data-action="startCustomStory"], #customAdventureGo, #customHelpGo').forEach((button) => {
+    button.dataset.i18n = "home_go";
+    button.textContent = t("home_go");
+  });
+  refreshWizardLabels();
+  updateHomeChildCard();
+  updateStreakDisplay();
+  updateTeddyCounterUI();
+  renderTrialState();
+  renderDialectControls();
+  const child = getSelectedChild();
+  ["todayChildLabel", "createChildLabel"].forEach((id) => {
+    const label = $(id);
+    if (label) label.textContent = child.name && child.name !== "a little one" ? t("story_for", { name: child.name }) : "";
+  });
+  const title = $("createPageTitle");
+  if (title) {
+    title.dataset.i18n = $("createLength")?.value === "long" ? "long_my_idea" : "medium_my_idea";
+    title.textContent = t(title.dataset.i18n);
+  }
+  const status = $("settingsLangStatus");
+  if (status) status.textContent = `${t("lang_saved_status")} ${getLanguageLabel(getCurrentLanguage())}`;
+  // These renderers do not clear profile inputs or mutate family membership.
+  renderFamilyChildList();
+  renderFamilyMemberList();
+  document.querySelectorAll(".guest-soft-upsell, .upsell-card").forEach((card) => {
+    const childName = upsellChildNames.get(card);
+    const softSubtitle = card.querySelector(".guest-soft-upsell-subtitle");
+    if (softSubtitle) softSubtitle.textContent = t("upsell_taste_copy", { name: childName || t("your_child") });
+    const title = card.querySelector(".upsell-title");
+    if (title) title.textContent = t("upsell_title", { name: childName || t("your_little_one") });
+  });
+}
+
+window.addEventListener("sas:languagechange", () => {
+  renderStoryCards();
+  refreshDynamicLabels();
+  renderChildrenList();
+});
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== LS_LANG_KEY && event.key !== null) return;
+  const language = event.key === null ? "en-GB" : event.newValue;
+  setCurrentLanguage(SUPPORTED_LANGUAGES.includes(language) ? language : "en-GB");
+});
+
+// The module is deferred in index.html; support both deferred and late boot.
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => { renderStoryCards(); refreshDynamicLabels(); }, { once: true });
+} else {
+  queueMicrotask(() => { renderStoryCards(); refreshDynamicLabels(); });
 }
 
 async function wizardFinish() {
@@ -2096,7 +2157,7 @@ function navigateTo(page) {
       });
     }
     const sStatus = $("settingsLangStatus");
-    if (sStatus) sStatus.textContent = `${t("lang_saved_status")} ${LANGUAGE_LABELS[getCurrentLanguage()] || getCurrentLanguage()}`;
+    if (sStatus) sStatus.textContent = `${t("lang_saved_status")} ${getLanguageLabel(getCurrentLanguage())}`;
     const themeToggle = $("shareAnonymousThemesToggle");
     if (themeToggle) themeToggle.checked = state.shareAnonymousThemes === true;
     const gentleOnlyToggle = $("gentleOnlyToggle");
@@ -2107,6 +2168,7 @@ function navigateTo(page) {
 
   // Re-apply translations so page-setup functions can't override them
   applyUILanguage();
+  refreshDynamicLabels();
 
   // Scroll to top of the new page
   const targetEl = $(targetId);
@@ -2149,6 +2211,10 @@ function updateHomeChildCard() {
     if (childCard) childCard.classList.add("hidden");
     if (choicesEl) choicesEl.classList.add("hidden");
     if (welcomeEl) welcomeEl.classList.remove("hidden");
+    if (nameEl) nameEl.textContent = "";
+    if (metaEl) metaEl.textContent = "";
+    if (greetingEl) greetingEl.textContent = getTimeGreeting();
+    if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: t("your_child") });
     return;
   }
 
@@ -2159,7 +2225,7 @@ function updateHomeChildCard() {
   const child = state.cachedChildren[state.selectedChildIndex] || {};
 
   if (childCard) childCard.classList.remove("hidden");
-  if (nameEl) nameEl.textContent = child.name || "Child";
+  if (nameEl) nameEl.textContent = child.name || t("child_fallback_name");
   if (metaEl) {
     const parts = [`${t("age_label")} ${child.age || "?"}`];
     const g = (child.gender || "").toLowerCase();
@@ -2167,7 +2233,7 @@ function updateHomeChildCard() {
     metaEl.textContent = parts.join(" \u2022 ");
   }
   if (greetingEl) greetingEl.textContent = getTimeGreeting();
-  if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: formatName(child.name || t("your_child")) });
+  if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: child.name || t("your_child") });
   if (avatarEl) {
     avatarEl.textContent = (child.name || "?").charAt(0).toUpperCase();
     Object.entries(child.appearanceProfile || {}).forEach(([key, value]) => { avatarEl.dataset[key] = value || ""; });
@@ -2219,7 +2285,7 @@ function updateContinueSection() {
   }
 
   const last = stories[0];
-  if (titleEl) titleEl.textContent = last.title || "Untitled Story";
+  if (titleEl) titleEl.textContent = getSavedStoryTitle(last);
   if (metaEl) metaEl.textContent = formatSavedDate(last.savedAt) || t("continue_last_meta");
   if (playBtn) playBtn.onclick = () => reReadFromLibrary(last.id);
 
@@ -2233,7 +2299,7 @@ function updateContinueSection() {
     const hasSequel = savedState && savedState.childName === child.name;
     sequelBtn.classList.toggle("hidden", !hasSequel);
     if (hasSequel && savedState) {
-      sequelBtn.textContent = t("continue_sequel_dynamic", { title: savedState.title || t("continue_last_meta") });
+      sequelBtn.textContent = t("continue_sequel_dynamic", { title: getSavedStoryTitle(stories.find((entry) => entry.title === savedState.title) || { title: savedState.title }) });
     }
   }
 
@@ -2251,7 +2317,7 @@ function continueLastStory() {
     try { saved = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
   }
   if (!saved || !saved.childName) {
-    showToast("No saved story to continue — save a story first.", "info");
+    showToast(t("story_no_continuation"), "info");
     return;
   }
 
@@ -2286,6 +2352,7 @@ function continueLastStory() {
 async function generateKeepsake(childName) {
   const child = state.cachedChildren.find(c => c.name === childName);
   if (!child || !state.currentUser) return;
+  const requestToken = { ...storyLocaleGuard.capture(), displayRevision: storyDisplayRevision };
 
   // Build a rich keepsake brief — pulls everything we know about the child
   const interests = Array.isArray(child.interests) ? child.interests.join(", ") : "magical adventures";
@@ -2310,10 +2377,10 @@ async function generateKeepsake(childName) {
         age: String(child.age || 5),
         interests,
         length: "long",
-        mode: "keepsake",
+        mode: "hero",
         storyType: "keepsake",
-        language: getCurrentLanguage(),
-        dialect: state.cachedDialect,
+        language: requestToken.language,
+        dialect: requestToken.language,
         customIdea: keepsakeIdea,
         appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
@@ -2324,10 +2391,10 @@ async function generateKeepsake(childName) {
     const initData = await res.json();
     if (!initData?.jobId) return;
 
-    const data = await pollJob(initData.jobId);
-    if (!data?.story) return;
+    const data = await pollJob(initData.jobId, 5 * 60 * 1000, requestToken.uid);
+    if (!data?.story || requestToken.uid !== state.currentUser?.uid) return;
 
-    const title = data.title || `${child.name}'s Keepsake Story ✨`;
+    const title = data.title || t("story_for", { name: child.name });
     const text = data.story;
 
     await saveStoryToLibrary({
@@ -2338,9 +2405,11 @@ async function generateKeepsake(childName) {
       ageBand: state.currentStoryAgeBand || "",
       interests: Array.isArray(child.interests) ? child.interests : [],
       isKeepsake: true,
+      language: data.language || requestToken.language,
+      usedSeed: data.usedSeed,
     });
 
-    showToast("✨ A special keepsake story has been added to your magical library tonight.", "success", 7000);
+    showToast(t("story_keepsake_added"), "success", 7000);
   } catch (e) {
     console.error("Keepsake generation failed:", e.message);
   }
@@ -2361,16 +2430,18 @@ function renderChildrenList() {
     const info = document.createElement("div");
     info.className = "child-list-info";
     const name = document.createElement("h3");
-    name.textContent = child.name || "Child";
+    name.textContent = child.name || t("child_fallback_name");
     const meta = document.createElement("p");
     const parts = [`${t("age_label")} ${child.age || "?"}`];
     const g = (child.gender || "").toLowerCase();
     if (g === "girl" || g === "boy") parts.push(t(`gender_${g}`));
-    if (child.interests?.length) {
-      const interestStr = Array.isArray(child.interests) ? child.interests.join(", ") : child.interests;
-      parts.push(interestStr);
-    }
     meta.textContent = parts.join(" \u2022 ");
+    if (child.interests?.length) {
+      const interestSpan = document.createElement("span");
+      interestSpan.className = "child-profile-interests";
+      meta.append(document.createTextNode(" \u2022 "), interestSpan);
+      displayProfileInterests(interestSpan, child);
+    }
     info.appendChild(name);
     info.appendChild(meta);
 
@@ -2416,11 +2487,8 @@ function renderChildrenList() {
   // Hide the add-child form when at the limit and not currently editing
   const formCard = $("childFormCard");
   if (formCard) {
-    const atLimit = state.cachedChildren.length >= 4 && editingChildIndex === null;
+    const atLimit = state.cachedChildren.length >= 4 && getChildEditIndex() === null;
     formCard.style.display = atLimit ? "none" : "";
-    if (atLimit) {
-      showToast("Maximum of 4 children reached.", "info");
-    }
   }
 }
 
@@ -2469,8 +2537,8 @@ function editChildByIndex(index) {
 async function deleteChildByIndex(index) {
   if (!state.currentUser || index < 0 || index >= state.cachedChildren.length) return;
   const child = state.cachedChildren[index];
-  const childName = child?.name || "this child";
-  if (!confirm(`Remove ${childName}? Their saved stories and series will also be cleared.`)) return;
+  const childName = child?.name || t("your_child");
+  if (!confirm(t("child_remove_confirm", { name: childName }))) return;
 
   const updated = state.cachedChildren.filter((_, i) => i !== index);
   try {
@@ -2577,7 +2645,120 @@ function renderStoryWithReveal(text, revealMode = "auto") {
 // UI — Display story
 // =============================================================================
 
+const storyLocaleGuard = createStoryViewGuard(getCurrentLanguage, () => state.currentUser?.uid || null);
+let currentStorySource = null;
+let currentStoryContext = {};
+let storyDisplayRevision = 0;
+
+async function requestStoryTranslation(payload, uid) {
+  if (!uid || state.currentUser?.uid !== uid) throw new Error(t("story_translation_sign_in"));
+  try {
+    if (navigator.onLine === false) throw new Error("offline");
+    const headers = await buildAuthenticatedJsonHeaders();
+    if (state.currentUser?.uid !== uid || !headers.Authorization) throw new Error(t("story_translation_sign_in"));
+    const response = await fetchWithTimeout(`${API_BASE}/api/story/translate`, {
+      method: "POST", headers, body: JSON.stringify(payload), cache: "no-store",
+    }, 95000);
+    if (state.currentUser?.uid !== uid || !response.ok) throw new Error(t("story_translation_unavailable"));
+    return await response.json();
+  } catch {
+    // On-device ML Kit only. Story text never goes to a public translator.
+    if (state.currentUser?.uid !== uid) throw new Error(t("story_translation_sign_in"));
+    let sourceLanguage = payload.sourceLanguage;
+    if (!sourceLanguage) {
+      const cap = globalThis.Capacitor;
+      const plugin = cap?.Plugins?.PrivateTranslation || (cap?.isPluginAvailable?.("PrivateTranslation") ? cap.registerPlugin?.("PrivateTranslation") : null);
+      if (plugin?.detect) {
+        const detected = await plugin.detect({ text: String(payload.text || "").slice(0, 12000) });
+        if (detected?.status === "ready") sourceLanguage = detected.language;
+      }
+    }
+    const options = { sourceLanguage, preserveNames: payload.preserveNames || [], allowDownload: navigator.onLine !== false, wifiOnly: true };
+    const title = await translatePrivateText(payload.title || t("your_story"), payload.language, options);
+    if (title.status !== "ready") throw new Error(t("story_translation_unavailable"));
+    const paragraphs = String(payload.text || "").split(/\n\s*\n/u);
+    const translated = [];
+    for (const paragraph of paragraphs) {
+      if (state.currentUser?.uid !== uid) throw new Error(t("story_translation_sign_in"));
+      const result = await translatePrivateText(paragraph, payload.language, options);
+      if (result.status !== "ready") throw new Error(t("story_translation_unavailable"));
+      translated.push(result.text);
+    }
+    return { title: title.text, text: translated.join("\n\n"), language: payload.language };
+  }
+}
+
+async function prepareGeneratedStory(data, requestToken) {
+  if (requestToken.uid !== (state.currentUser?.uid || null)) return null;
+  if (typeof data?.story !== "string" || !data.story.trim()) throw new Error(t("story_no_result"));
+  const original = { title: data.title || t("your_story"), text: data.story, childName: data.childName || requestToken.childName || "", language: normalizeContentLanguage(data.language || requestToken.language) };
+  if (requestToken.displayRevision === storyDisplayRevision && storyLocaleGuard.isCurrent(requestToken) && original.language === getCurrentLanguage()) return { ...original, sourceEntry: original };
+  // Keep a paid result in its original language even if a language switch or
+  // a translation failure prevents immediate display. Do not silently lose it.
+  state.pendingStoryResults ||= [];
+  if (!state.pendingStoryResults.some((entry) => entry.text === original.text && entry.language === original.language)) state.pendingStoryResults.push(original);
+  if (state.pendingStoryResults.length > 10) state.pendingStoryResults.shift();
+  if (requestToken.displayRevision !== storyDisplayRevision) return null;
+  const token = storyLocaleGuard.capture();
+  try {
+    const translated = await translateStoryForReading(original, token.language);
+    if (!storyLocaleGuard.isCurrent(token) || requestToken.displayRevision !== storyDisplayRevision) return null;
+    return { ...translated, sourceEntry: original };
+  } catch {
+    if (storyLocaleGuard.isCurrent(token) && requestToken.displayRevision === storyDisplayRevision) {
+      showToast(t("story_language_changed_ready"), "info");
+      if (confirm(t("story_read_original_confirm")) && storyLocaleGuard.isCurrent(token)) return { ...original, sourceEntry: original };
+    }
+    return null;
+  }
+}
+
+window.addEventListener("sas:storytitlechange", () => updateContinueSection());
+window.addEventListener("sas:languagechange", async () => {
+  storyLocaleGuard.invalidate();
+  window.StoryCache?.updateOfflineIndicator?.();
+  updateContinueSection();
+  if (!currentStorySource || currentStoryContext.ownerUid !== (state.currentUser?.uid || null)) return;
+  const token = storyLocaleGuard.capture();
+  const source = currentStorySource;
+  const revision = storyDisplayRevision;
+  const readingOpen = isReadingModeOpen();
+  // Mask the old language immediately. Keep source/original untouched in memory.
+  state.currentStoryTitle = t("story_saved_title");
+  state.currentStoryText = "";
+  state.currentStoryLanguage = token.language;
+  dtCancelReveal();
+  for (const element of [$("storyTitle"), $("readingTitle")]) if (element) element.textContent = t("story_saved_title");
+  for (const element of [$("storyOutput"), $("readingText")]) {
+    if (element) { element.textContent = t("story_translating"); element.lang = token.language; element.dir = RTL_LANGUAGES.has(token.language) ? "rtl" : "auto"; }
+  }
+  $("saveToLibraryBtn")?.classList.add("hidden");
+  try {
+    const translated = await translateStoryForReading(source, token.language);
+    if (!storyLocaleGuard.isCurrent(token) || revision !== storyDisplayRevision) return;
+    displayStory(translated.title, translated.text, { ...currentStoryContext, language: translated.language, sourceEntry: source, _keepOneoffFlag: true });
+    if (readingOpen) enterReadingMode();
+  } catch {
+    if (storyLocaleGuard.isCurrent(token) && revision === storyDisplayRevision) {
+      for (const element of [$("storyOutput"), $("readingText")]) if (element) element.textContent = t("story_translation_unavailable");
+      showToast(t("story_translation_unavailable"), "info");
+      // An explicit original-language choice is required; never auto-reveal it.
+      if (confirm(t("story_read_original_confirm")) && storyLocaleGuard.isCurrent(token) && revision === storyDisplayRevision) {
+        displayStory(source.title || t("story_untitled"), source.text, { ...currentStoryContext, sourceEntry: source, language: storedStoryLanguage(source), originalLanguage: true, _keepOneoffFlag: true });
+        if (readingOpen) enterReadingMode();
+      }
+    }
+  }
+});
+
 function displayStory(title, text, context = {}) {
+  storyDisplayRevision += 1;
+  currentStoryContext = { ...context, ownerUid: state.currentUser?.uid || null };
+  currentStorySource = context.sourceEntry || { title, text, language: context.language || getCurrentLanguage() };
+  state.currentStoryLanguage = context.originalLanguage ? storedStoryLanguage(currentStorySource) : normalizeContentLanguage(context.language || getCurrentLanguage());
+  state.currentStorySourceEntryId = context.sourceEntryId || null;
+  state.currentStoryOriginal = currentStorySource;
+  state.currentStoryUsedSeed = context.usedSeed || null;
   state.currentStoryTitle = title;
   state.currentStoryText = text;
   state.currentStoryChildName = context.childName || state.currentStoryChildName || "";
@@ -2591,14 +2772,17 @@ function displayStory(title, text, context = {}) {
   const storyOutput = $("storyOutput");
   const saveLibBtn = $("saveToLibraryBtn");
 
-  if (storyTitle) storyTitle.textContent = title;
+  if (storyTitle) { storyTitle.textContent = title; storyTitle.lang = state.currentStoryLanguage || ""; storyTitle.dir = RTL_LANGUAGES.has(state.currentStoryLanguage) ? "rtl" : "auto"; }
+  for (const element of [storyOutput, $("readingText"), $("readingTitle")]) {
+    if (element) { element.lang = state.currentStoryLanguage || ""; element.dir = RTL_LANGUAGES.has(state.currentStoryLanguage) ? "rtl" : "auto"; }
+  }
 
   if (storyOutput) renderStoryWithReveal(formatStory(text), getReadingMode());
 
   if (saveLibBtn) {
-    const isError = title === "Oops!" || !text || text.startsWith("No story was returned");
+    const isError = !text || context.error === true;
     saveLibBtn.classList.toggle("hidden", isError);
-    saveLibBtn.textContent = "★ Save to Library";
+    saveLibBtn.textContent = t("story_save_to_library");
     saveLibBtn.disabled = false;
   }
 
@@ -2609,7 +2793,7 @@ function displayStory(title, text, context = {}) {
 
   // Gentle "what next" nudge — builds bedtime habit without pushing
   setTimeout(() => {
-    if (state.currentPage === "story") showToast("🌙 Another story tomorrow… or continue the magic", "info");
+    if (state.currentPage === "story") showToast(t("story_tomorrow_nudge"), "info");
   }, 2500);
 
   // Soft upsell — shown 30s after story displays, only for non-premium users
@@ -2632,6 +2816,8 @@ function displayStory(title, text, context = {}) {
 let generationInProgress = false;
 // Expose to story-cache.js so background fill pauses during user generation
 window._dtGenerationInProgress = () => generationInProgress;
+window._sasStoryContext = () => ({ language: getCurrentLanguage(), uid: state.currentUser?.uid || null });
+window._sasStoryT = (key, params) => t(key, params);
 
 // isClientInputSafe — thin wrapper around the shared safety module so all
 // existing call-sites continue to work without change.
@@ -2665,6 +2851,7 @@ function applyModeUI(mode) {
 
 async function handleGenerate(input) {
   const startTime = Date.now();
+  const requestToken = { ...storyLocaleGuard.capture(), displayRevision: storyDisplayRevision };
 
   let mode = typeof input === "string" ? input : input?.mode;
   let idea = input?.idea || "";
@@ -2691,7 +2878,7 @@ async function handleGenerate(input) {
 
   const now = Date.now();
   if (now - lastGenerationTime < COOLDOWN_MS) {
-    showToast("🌙 Just a moment… finishing the magic", "info");
+    showToast(t("story_cooldown"), "info");
     return;
   }
   lastGenerationTime = now;
@@ -2708,11 +2895,11 @@ async function handleGenerate(input) {
   }
 
   if (mode === "sleepy") {
-    showLoading("🌙 Creating a calm bedtime story...");
+    showLoading(t("story_loading_calm"));
   } else if (mode === "therapeutic") {
-    showLoading("❤️ Creating a gentle story...");
+    showLoading(t("story_loading_gentle"));
   } else {
-    showLoading("✨ Creating your story...");
+    showLoading(t("story_loading_create"));
   }
 
   try {
@@ -2765,7 +2952,7 @@ async function handleGenerate(input) {
       length: "medium",
       mode: "hero",
       storyType: "hero",
-      language: getCurrentLanguage(), dialect: state.cachedDialect,
+      language: requestToken.language, dialect: requestToken.language,
       customIdea: heroIdea,
       seriesContext: _seriesContextOverride || undefined,
       appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
@@ -2808,7 +2995,7 @@ async function handleGenerate(input) {
         length: "medium",
         mode: "custom",
         storyType: "custom",
-        language: getCurrentLanguage(), dialect: state.cachedDialect,
+        language: requestToken.language, dialect: requestToken.language,
         customIdea: rawIdea,
         seriesContext: seriesContext || undefined,
         appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
@@ -2818,7 +3005,7 @@ async function handleGenerate(input) {
     } else if (mode === "therapeutic") {
       const therapeuticSituation = (situation || "").trim();
       if (!therapeuticSituation) {
-        showToast("Please enter a situation or feeling.", "error");
+        showToast(t("story_situation_required"), "error");
         generationInProgress = false;
         return;
       }
@@ -2839,7 +3026,7 @@ async function handleGenerate(input) {
         length: "medium",
         mode: "therapeutic",
         storyType: "custom",
-        language: getCurrentLanguage(), dialect: state.cachedDialect,
+        language: requestToken.language, dialect: requestToken.language,
         therapeuticSituation,
         appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
@@ -2887,7 +3074,7 @@ async function handleGenerate(input) {
       length: "medium",
       mode: "today",
       storyType: "quick",
-      language: getCurrentLanguage(), dialect: state.cachedDialect,
+      language: requestToken.language, dialect: requestToken.language,
       dayBeats,
       dayMood: dayMood || undefined,
       appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
@@ -2915,7 +3102,7 @@ async function handleGenerate(input) {
       length: "medium",
       mode: "family-magic",
       storyType: "family-magic",
-      language: getCurrentLanguage(), dialect: state.cachedDialect,
+      language: requestToken.language, dialect: requestToken.language,
       appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       personalWorld: buildPersonalWorld(child),
       familyMagic: child.familyMagic?.enabled ? child.familyMagic : undefined,
@@ -2937,7 +3124,7 @@ async function handleGenerate(input) {
       || (state.storySensitivity?.avoidTopics || []).length > 0;
     if (hotStory && !hasSensitivityPreferences) {
       clearHotCachedStory(child.name, storyLength);
-      displayStory(hotStory.title, hotStory.text, { childName: child.name, mode: "random" });
+      displayStory(hotStory.title, hotStory.text, { childName: child.name, mode: "random", language: requestToken.language });
       recordStoryUsed();
       try { localStorage.setItem("dt-first-story", "1"); } catch {}
       enterReadingMode();
@@ -2967,7 +3154,7 @@ async function handleGenerate(input) {
       length: storyLength,
       mode: mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "long-surprise" : "random",
       storyType: mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "magic" : "quick",
-      language: getCurrentLanguage(), dialect: state.cachedDialect,
+      language: requestToken.language, dialect: requestToken.language,
       appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       globalInspiration: globalIdeas.length ? globalIdeas : undefined,
       sharedThemeConsent: state.shareAnonymousThemes === true,
@@ -3012,7 +3199,7 @@ async function handleGenerate(input) {
       length: storyLength,
       mode: "custom",
       storyType: "custom",
-      language: getCurrentLanguage(), dialect: state.cachedDialect,
+      language: requestToken.language, dialect: requestToken.language,
       customIdea: rawIdea,
       seriesContext: seriesContext || undefined,
       appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
@@ -3032,6 +3219,7 @@ async function handleGenerate(input) {
 
   // Phase 4: inject adaptive intelligence fields — device local time for bedtime-aware pacing
   payload.bedtimeHour = new Date().getHours();
+  if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
   // ---- Shared AI generation flow ----
   const button = $(buttonId);
@@ -3127,9 +3315,11 @@ async function handleGenerate(input) {
     const jobId = initData?.jobId;
     if (!jobId) throw new Error("No jobId returned from server");
     localStorage.setItem("dt-pending-job", jobId);
+    localStorage.setItem("dt-pending-job-context", JSON.stringify({ jobId, uid: requestToken.uid, token: requestToken, childName: payload.name, mode }));
 
     // Poll until done (up to 5 minutes, 3s intervals)
-    const data = await pollJob(jobId);
+    const data = await pollJob(jobId, 5 * 60 * 1000, requestToken.uid);
+    if (localStorage.getItem("dt-pending-job") !== jobId) return;
     localStorage.removeItem("dt-pending-job");
 
     if (data?.fallback) {
@@ -3143,17 +3333,16 @@ async function handleGenerate(input) {
     // After successful story, refresh teddy state (with sparkle)
     refreshTeddyState(true);
 
-    state.currentStoryUsedSeed = data?.usedSeed || null;
-    const story = typeof data?.story === "string" && data.story.trim()
-      ? applyDialectToText(data.story, getCurrentLanguage())
-      : "No story was returned. Please try again.";
-    const title = applyDialectToText(data?.title || t("story_for", { name: payload.name }), getCurrentLanguage());
+    const prepared = await prepareGeneratedStory(data, { ...requestToken, childName: payload.name });
+    if (!prepared) return;
+    const story = applyDialectToText(prepared.text, prepared.language);
+    const title = applyDialectToText(prepared.title, prepared.language);
 
-    const storyChildName = getSelectedChild()?.name || payload.name;
+    const storyChildName = payload.name;
     const storyChildObj = state.cachedChildren.find(c => c.name === storyChildName) || {};
     const storyMode = (mode === "create" || mode === "hero") ? "hero" : mode === "today" ? "today" : "random";
     const storyAgeBand = data?.ageBand || state.currentStoryAgeBand || "";
-    displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand });
+    displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
 
     // Generated stories remain pending until the parent explicitly taps Save to Library.
 
@@ -3172,7 +3361,7 @@ async function handleGenerate(input) {
     }
 
     // Count this story against the current access limit
-    if (story && !story.startsWith("No story was returned")) {
+    if (story) {
       recordStoryUsed();
     }
 
@@ -3181,6 +3370,7 @@ async function handleGenerate(input) {
     enterReadingMode();
   } catch (error) {
     localStorage.removeItem("dt-pending-job");
+    if (error.storyStale || !storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
     if (error?.name === "AbortError") {
       if (button) { button.disabled = false; button.textContent = originalText; }
@@ -3191,7 +3381,7 @@ async function handleGenerate(input) {
     // Rate limit — calm message, stop without falling back to a free local story
     if (error?.rateLimited) {
       const waitMins = error.waitMins || 5;
-      showToast(`🌙 Story time is resting — ready again in about ${waitMins} minute${waitMins === 1 ? "" : "s"}`, "info", 8000);
+      showToast(t("story_rate_limit", { minutes: waitMins }), "info", 8000);
       if (button) { button.disabled = false; button.textContent = originalText; }
       generationInProgress = false;
       return;
@@ -3199,7 +3389,7 @@ async function handleGenerate(input) {
 
     if (!error?.proceduralFallback) {
       console.warn("AI generation unavailable, using procedural fallback.", error);
-      showToast("✨ Creating a magical story just for you…", "info", 4000);
+      showToast(t("story_creating_fallback"), "info", 4000);
     }
 
     // PAYWALL GATE: any local fallback (offline cache or procedural engine)
@@ -3225,14 +3415,18 @@ async function handleGenerate(input) {
         const offlineMode = (mode === "create" || mode === "hero") ? "hero" : mode === "long-surprise" ? "long" : "medium";
         const cached = await window.StoryCache.claimCachedStory(
           offlineChild?.name || "",
-          offlineMode
+          offlineMode,
+          requestToken.language,
+          requestToken.uid
         );
+        if (!storyLocaleGuard.isCurrent(requestToken)) return;
         if (cached) {
-          const storyText = applyDialectToText(cached.text, getCurrentDialect());
-          const storyTitle = applyDialectToText(cached.title, getCurrentDialect());
+          const storyText = applyDialectToText(cached.text, requestToken.language);
+          const storyTitle = applyDialectToText(cached.title, requestToken.language);
           displayStory(storyTitle, storyText, {
             childName: offlineChild?.name,
             mode: offlineMode,
+            language: requestToken.language,
           });
           recordStoryUsed();
           enterReadingMode();
@@ -3254,7 +3448,7 @@ async function handleGenerate(input) {
     // Works for both Quick and Hero modes — quality insurance for parents.
     const selectedChild = getSelectedChild();
     let fallbackChild = selectedChild;
-    let fallbackTitle = "Quick Story";
+    let fallbackTitle = t("story_quick_title");
     let fallbackMode = "random";
     let heroIdea = "";
 
@@ -3300,13 +3494,8 @@ async function handleGenerate(input) {
     // them a readable fallback. Show a retry prompt instead of a false
     // "no connection" message — the issue is server availability, not the
     // user's network.
-    const fallbackLang = getCurrentLanguage();
-    if (!["en-GB", "en-US"].includes(fallbackLang)) {
-      if (button) { button.disabled = false; button.textContent = originalText; }
-      generationInProgress = false;
-      showToast("🌙 We couldn't reach the story server — tap again to try once more.", "info", 7000);
-      return;
-    }
+    const fallbackLang = requestToken.language;
+    const needsLocalTranslation = !isEnglishContent(fallbackLang);
 
     const quickWish = "";
     const quickFallbackChild = fallbackChild;
@@ -3323,7 +3512,7 @@ async function handleGenerate(input) {
     let displayTitle = fallbackTitle;
 
     try {
-      const rawFallback = applyDialectToText(generateQuickStory(proceduralChild, selectedWorld, siblings), getCurrentDialect());
+      const rawFallback = applyDialectToText(generateQuickStory(proceduralChild, selectedWorld, siblings), requestToken.language);
       const fallbackWorldKey = resolveWorldKey(selectedWorld);
       displayTitle = buildProceduralTitle(fallbackChild?.name, {
         mode: fallbackMode,
@@ -3338,20 +3527,20 @@ async function handleGenerate(input) {
       // the polish call fails for any reason, we still serve the raw procedural
       // story so bedtime always happens.
       const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
-      if (isOnline) {
+      if (isOnline && !needsLocalTranslation) {
         try {
           const polishResponse = await fetch(`${API_BASE}/polish`, {
             method: "POST",
             headers: await buildAuthenticatedJsonHeaders(),
             body: JSON.stringify({
               story: rawFallback,
-              language: getCurrentLanguage(), dialect: state.cachedDialect,
+              language: requestToken.language, dialect: requestToken.language,
               mode: "edit",
             }),
           });
           if (polishResponse.ok) {
             const polishData = await polishResponse.json();
-            finalText = applyDialectToText(polishData.story || rawFallback, getCurrentDialect());
+            finalText = applyDialectToText(polishData.story || rawFallback, requestToken.language);
           }
         } catch {
           // Polish failed — serve raw procedural story, bedtime still happens.
@@ -3360,7 +3549,7 @@ async function handleGenerate(input) {
     } catch (fallbackError) {
       console.error("Procedural fallback failed:", fallbackError);
       try {
-        finalText = applyDialectToText(buildSafeProceduralQuickStory(proceduralChild, selectedWorld, siblings), getCurrentDialect());
+        finalText = applyDialectToText(buildSafeProceduralQuickStory(proceduralChild, selectedWorld, siblings), requestToken.language);
         const fallbackWorldKey = resolveWorldKey(selectedWorld);
         displayTitle = buildProceduralTitle(fallbackChild?.name, {
           mode: fallbackMode,
@@ -3370,12 +3559,26 @@ async function handleGenerate(input) {
         }) || fallbackTitle;
       } catch (safeFallbackError) {
         console.error("Safe procedural fallback failed:", safeFallbackError);
-        finalText = applyDialectToText(buildEmergencyFallbackStory(fallbackChild?.name), getCurrentDialect());
+        finalText = applyDialectToText(buildEmergencyFallbackStory(fallbackChild?.name), requestToken.language);
         displayTitle = fallbackTitle;
       }
     }
 
-    const ctx = { childName: fallbackChild?.name, mode: fallbackMode };
+    if (!storyLocaleGuard.isCurrent(requestToken)) return;
+    let sourceEntry = null;
+    if (needsLocalTranslation) {
+      sourceEntry = { title: displayTitle || fallbackTitle, text: finalText, language: "en-GB", childName: fallbackChild?.name };
+      try {
+        const translated = await translateStoryForReading(sourceEntry, requestToken.language);
+        if (!storyLocaleGuard.isCurrent(requestToken)) return;
+        displayTitle = translated.title;
+        finalText = translated.text;
+      } catch {
+        if (storyLocaleGuard.isCurrent(requestToken)) showToast(t("story_server_retry"), "info", 7000);
+        return;
+      }
+    }
+    const ctx = { childName: fallbackChild?.name, mode: fallbackMode, language: requestToken.language, ...(sourceEntry ? { sourceEntry } : {}) };
     displayStory(displayTitle || fallbackTitle, finalText, ctx);
 
     // Count it toward the current access limit only if the child was really generated for
@@ -3399,9 +3602,7 @@ async function handleGenerate(input) {
   }
   } catch (err) {
     console.error("Generation failed:", err);
-    showToast(err?.message?.startsWith("🌙") || err?.message?.startsWith("✨")
-      ? err.message
-      : "Something went wrong — please try again ✨", "error");
+    showToast(t("story_generation_error"), "error");
   } finally {
     const elapsed = Date.now() - startTime;
     const minDuration = 700;
@@ -3427,7 +3628,7 @@ async function handleGenerate(input) {
 
 /** Save one bonus story entry (from the offline cache) into the Firestore library. */
 async function saveBonusStoryEntry(entry) {
-  if (!state.currentUser || !entry?.childName || !entry?.text) return;
+  if (!state.currentUser || entry?.uid !== state.currentUser.uid || !entry?.childName || !entry?.text) return;
   const child = state.cachedChildren.find((c) => c.name === entry.childName);
   if (!child) return;
   const saved = await saveStoryToLibrary({
@@ -3435,6 +3636,7 @@ async function saveBonusStoryEntry(entry) {
     title: entry.title || t("story_for", { name: entry.childName }),
     text: entry.text,
     mode: entry.mode || "random",
+    language: storedStoryLanguage(entry) || "en-GB",
   });
   if (saved) {
     const msg = t("bonus_story_saved", { name: entry.childName });
@@ -3465,7 +3667,7 @@ async function autoSaveCachedToLibrary() {
   try {
     const existing = await window.StoryCache.listAllUnused();
     for (const entry of existing) {
-      const claimed = await window.StoryCache.claimCachedStory(entry.childName, entry.mode);
+      const claimed = await window.StoryCache.claimCachedStory(entry.childName, entry.mode, storedStoryLanguage(entry) || "en-GB", state.currentUser.uid);
       if (claimed) await saveBonusStoryEntry(claimed);
     }
     window.StoryCache.updateOfflineIndicator();
@@ -3532,7 +3734,7 @@ onAuthStateChanged(auth, async (user) => {
       await window.OfflineLibrary?.sync?.(user.uid, state.cachedLibrary);
     } catch (err) {
       console.error("[Auth] Post-login setup failed:", err);
-      showToast("You're logged in. Some account data could not load yet, so refresh if anything looks missing.", "info");
+      showToast(t("account_partial_load"), "info");
     }
     checkReturnUser();
     trackEvent("app_opened");
@@ -3551,7 +3753,7 @@ onAuthStateChanged(auth, async (user) => {
     try {
       const lastTheme = localStorage.getItem("dt-lastTheme");
       if (lastTheme && localStorage.getItem("dt-first-story")) {
-        setTimeout(() => showToast(`✨ Continue the ${lastTheme} adventure?`, "info"), 1800);
+        setTimeout(() => showToast(t("home_continue_theme", { theme: lastTheme }), "info"), 1800);
       }
     } catch {}
     // Second-session retention metric — fires once per user on their return visit
@@ -3649,7 +3851,7 @@ const _oneOffBtn = $("oneOffBtn");
 if (_oneOffBtn) _oneOffBtn.addEventListener("click", () => handleSubscribe("oneoff"));
 
 // Wire cross-module callbacks now that all functions are defined.
-configureLibrary({ displayStory, enterReadingMode });
+configureLibrary({ displayStory, enterReadingMode, translateStory: requestStoryTranslation });
 configureStreaks({ generateKeepsake });
 configureChildren({
   updateHomeChildCard,
@@ -3750,6 +3952,7 @@ if (langGrid) {
     langGrid.querySelectorAll(".lang-btn").forEach((b) => b.classList.remove("selected"));
     btn.classList.add("selected");
     selectedOnboardingLang = btn.dataset.lang;
+    setCurrentLanguage(selectedOnboardingLang);
     const continueBtn = $("langContinueBtn");
     if (continueBtn) continueBtn.disabled = false;
   });
@@ -3767,6 +3970,7 @@ if (langContinueBtn) {
     else state.cachedDialect = "en-GB";
     applyUILanguage();
     renderStoryCards();
+    refreshDynamicLabels();
     await saveLanguageToFirestore(selectedOnboardingLang);
     await setDoc(doc(db, "users", state.currentUser.uid), { welcomeShown: true }, { merge: true });
     await loadChildren();
@@ -3806,6 +4010,7 @@ if (settingsLangGrid) {
     else state.cachedDialect = "en-GB";
     applyUILanguage();
     renderStoryCards();
+    refreshDynamicLabels();
     await saveLanguageToFirestore(langCode);
   });
 }
@@ -3874,6 +4079,7 @@ function scheduleLocalBedtimeNotification(childName, time) {
     const name = childName && childName !== "a little one" ? childName : t("your_little_one");
     reg.active?.postMessage({
       type: "SCHEDULE_NOTIFICATION",
+      language: getCurrentLanguage(),
       delayMs,
       title: "Saint Angels Stories ✨",
       body: t("bedtime_notification_body", { name }),
@@ -4021,7 +4227,8 @@ if ("serviceWorker" in navigator) {
       console.log("[SW] registered", registration.scope, registration.active?.scriptURL);
       const pill = $("offlineReadyPill");
       if (pill) {
-        pill.textContent = "✓ App ready";
+        pill.dataset.i18n = "app_ready";
+        pill.textContent = t("app_ready");
         pill.classList.add("visible");
         setTimeout(() => pill.classList.remove("visible"), 3000);
       }

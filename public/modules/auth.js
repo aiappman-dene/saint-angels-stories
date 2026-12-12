@@ -16,18 +16,29 @@ import {
   db,
 } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
-import { t } from "./i18n.js?v=20261209f";
+import { t } from "./i18n.js";
 import { showToast } from "./toast.js";
 
 const DIALECT_BRITISH = "en-GB";
 const AUTH_OPERATION_TIMEOUT_MS = 15000;
 
-function withTimeout(promise, timeoutMs, message) {
+function withTimeout(promise, timeoutMs, messageKey) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    timer = setTimeout(() => {
+      const error = new Error(t(messageKey));
+      error.uiMessageKey = messageKey;
+      reject(error);
+    }, timeoutMs);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function authFailure(error, fallbackKey) {
+  if (error?.uiMessageKey) return t(error.uiMessageKey);
+  if (error?.code === "auth/network-request-failed") return t("auth_network_failed");
+  if (error?.code === "auth/too-many-requests") return t("auth_too_many_requests");
+  return t(fallbackKey);
 }
 
 export async function signup() {
@@ -45,9 +56,9 @@ export async function signup() {
     return;
   }
 
-  const originalText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
+    btn.dataset.i18n = "auth_signup_loading";
     btn.textContent = t("auth_signup_loading");
   }
 
@@ -55,7 +66,7 @@ export async function signup() {
     const userCredential = await withTimeout(
       createUserWithEmailAndPassword(auth, email, password),
       AUTH_OPERATION_TIMEOUT_MS,
-      t("auth_timeout_signup")
+      "auth_timeout_signup"
     );
     await setDoc(doc(db, "users", userCredential.user.uid), {
       email,
@@ -73,12 +84,13 @@ export async function signup() {
       error.code === "auth/email-already-in-use" ? t("auth_email_exists") :
       error.code === "auth/invalid-email" ? t("auth_invalid_email") :
       error.code === "auth/weak-password" ? t("alert_password_length") :
-      t("auth_signup_failed");
+      authFailure(error, "auth_signup_failed");
     showToast(message, "error");
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = originalText;
+      btn.dataset.i18n = "sign_up";
+      btn.textContent = t("sign_up");
     }
   }
 }
@@ -93,9 +105,9 @@ export async function login() {
     return;
   }
 
-  const originalText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
+    btn.dataset.i18n = "auth_login_loading";
     btn.textContent = t("auth_login_loading");
   }
 
@@ -108,7 +120,7 @@ export async function login() {
       await withTimeout(
         signInWithEmailAndPassword(auth, email, password),
         AUTH_OPERATION_TIMEOUT_MS,
-        t("auth_timeout_login")
+        "auth_timeout_login"
       );
       
       // Success!
@@ -124,7 +136,8 @@ export async function login() {
 
       if (btn) {
         btn.disabled = false;
-        btn.textContent = originalText;
+        btn.dataset.i18n = "log_in";
+        btn.textContent = t("log_in");
       }
       return; // Exit function on success
     } catch (error) {
@@ -135,7 +148,7 @@ export async function login() {
       if (error.code === "auth/network-request-failed" && attempt < MAX_RETRIES) {
         attempt++;
         const delay = attempt * 2000; // 2s, 4s
-        showToast(t("auth_retry", { seconds: attempt }), "info");
+        showToast(t("auth_retry", { seconds: delay / 1000 }), "info");
         await new Promise(r => setTimeout(r, delay));
         continue;
       }
@@ -168,23 +181,25 @@ export async function login() {
       error.code === "auth/user-not-found" ? t("auth_no_account") :
       error.code === "auth/wrong-password" ? t("auth_wrong_password") :
       error.code === "auth/invalid-credential" ? t("auth_invalid_credentials") :
-      // If we have a platform-specific failure surface, surface a helpful hint
-      (error.message || t("auth_login_failed"));
+      error.code === "auth/invalid-email" ? t("auth_invalid_email") :
+      authFailure(error, "auth_login_failed");
 
     showToast(message, "error");
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = originalText;
+      btn.dataset.i18n = "log_in";
+      btn.textContent = t("log_in");
     }
   }
 }
 
 export async function logout() {
   try {
-    await withTimeout(signOut(auth), AUTH_OPERATION_TIMEOUT_MS, t("auth_timeout_logout"));
+    await withTimeout(signOut(auth), AUTH_OPERATION_TIMEOUT_MS, "auth_timeout_logout");
   } catch (error) {
     console.error("Logout failed:", error);
+    showToast(authFailure(error, "auth_timeout_logout"), "error");
   }
 }
 
@@ -199,7 +214,7 @@ export async function resetPassword() {
     await withTimeout(
       sendPasswordResetEmail(auth, email),
       AUTH_OPERATION_TIMEOUT_MS,
-      "Password reset timed out. Please try again."
+      "auth_timeout_reset"
     );
     showToast(t("auth_reset_sent"), "success");
   } catch (err) {
@@ -207,7 +222,7 @@ export async function resetPassword() {
     const msg =
       err.code === "auth/user-not-found" ? t("auth_no_account_address") :
       err.code === "auth/invalid-email" ? t("auth_invalid_email") :
-      t("auth_reset_failed");
+      authFailure(err, "auth_reset_failed");
     showToast(msg, "error");
   }
 }
@@ -217,13 +232,13 @@ export function deleteAccount() {
     showToast(t("alert_delete_logged_in"), "error");
     return;
   }
-  if (window.requireParentalGate && !window.requireParentalGate("open account deletion")) return;
+  if (window.requireParentalGate && !window.requireParentalGate("static_gate_action_deletion")) return;
   const input = document.getElementById("deletePasswordInput");
   const errEl = document.getElementById("deleteModalError");
   const btn   = document.getElementById("deleteModalConfirmBtn");
   if (input) input.value = "";
   if (errEl) { errEl.textContent = ""; errEl.classList.add("hidden"); }
-  if (btn)   { btn.disabled = false; btn.textContent = t("delete_account_heading"); }
+  if (btn)   { btn.disabled = false; btn.dataset.i18n = "delete_account_heading"; btn.textContent = t("delete_account_heading"); }
   document.getElementById("deleteModal")?.classList.remove("hidden");
   setTimeout(() => input?.focus(), 120);
 }
@@ -238,15 +253,16 @@ export async function confirmDeleteAccount() {
   const btn      = document.getElementById("deleteModalConfirmBtn");
   const password = input?.value || "";
 
-  function showErr(msg) {
+  function showErr(key) {
     if (!errEl) return;
-    errEl.textContent = msg;
+    errEl.dataset.i18n = key;
+    errEl.textContent = t(key);
     errEl.classList.remove("hidden");
   }
 
-  if (!password) { showErr(t("delete_password_required")); return; }
+  if (!password) { showErr("delete_password_required"); return; }
 
-  if (btn) { btn.disabled = true; btn.textContent = t("deleting_account"); }
+  if (btn) { btn.disabled = true; btn.dataset.i18n = "deleting_account"; btn.textContent = t("deleting_account"); }
   if (errEl) errEl.classList.add("hidden");
 
   try {
@@ -255,7 +271,7 @@ export async function confirmDeleteAccount() {
     await withTimeout(
       reauthenticateWithCredential(state.currentUser, credential),
       AUTH_OPERATION_TIMEOUT_MS,
-      t("delete_verification_timeout")
+      "delete_verification_timeout"
     );
 
     const idToken = await state.currentUser.getIdToken();
@@ -286,12 +302,12 @@ export async function confirmDeleteAccount() {
     await signOut(auth).catch(() => {});
 
   } catch (err) {
-    const msg =
-      err.code === "auth/wrong-password"        ? t("delete_password_incorrect") :
-      err.code === "auth/invalid-credential"    ? t("delete_password_incorrect") :
-      err.code === "auth/requires-recent-login" ? t("delete_recent_login") :
-      err.message || t("generic_try_again");
-    showErr(msg);
-    if (btn) { btn.disabled = false; btn.textContent = t("delete_account_heading"); }
+    const key =
+      err.code === "auth/wrong-password"        ? "delete_password_incorrect" :
+      err.code === "auth/invalid-credential"    ? "delete_password_incorrect" :
+      err.code === "auth/requires-recent-login" ? "delete_recent_login" :
+      err.uiMessageKey || "delete_account_failed";
+    showErr(key);
+    if (btn) { btn.disabled = false; btn.dataset.i18n = "delete_account_heading"; btn.textContent = t("delete_account_heading"); }
   }
 }

@@ -6,6 +6,8 @@
 
 import { SETTINGS_EXTRA_STRINGS, UI_LANGUAGE_NAMES } from "./settings-i18n.js";
 
+import { RUNTIME_CATALOG } from "./runtime-catalog.js";
+
 export const LS_LANG_KEY = "dt-lang";
 
 export const SUPPORTED_LANGUAGES = [
@@ -38,10 +40,14 @@ export function getCurrentLanguage() {
 }
 
 export function setCurrentLanguage(lang) {
-  languageState.lang = SUPPORTED_LANGUAGES.includes(lang) ? lang : "en-GB";
-  // Keep every already-mounted page, modal and accessibility attribute in
-  // sync even when a caller changes language outside the main app handler.
+  if (!SUPPORTED_LANGUAGES.includes(lang)) return;
+  const previous = getCurrentLanguage();
+  languageState.lang = lang;
+  try { localStorage.setItem(LS_LANG_KEY, lang); } catch { /* Session-only selection. */ }
   if (typeof document !== "undefined") applyUILanguage();
+  if (previous !== lang && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("sas:languagechange", { detail: { language: lang, previous } }));
+  }
 }
 
 export const RTL_LANGUAGES = new Set(["ar", "ur"]);
@@ -2076,7 +2082,13 @@ SETTINGS_STRINGS["en-US"] = SETTINGS_STRINGS["en-GB"];
 // Materialize one complete public catalog. A separate Settings lookup made
 // completeness checks miss these strings and allowed stale catalogs to diverge.
 // Keep US copy independent so an override cannot mutate the UK catalog.
-UI_STRINGS["en-US"] = { ...UI_STRINGS["en-GB"] };
+const usSpellings = { personalised: "personalized", personalise: "personalize", favourite: "favorite", colour: "color", cancelled: "canceled", behavioural: "behavioral" };
+UI_STRINGS["en-US"] = Object.fromEntries(Object.entries(UI_STRINGS["en-GB"]).map(([key, value]) => [key,
+  value.replace(/\b(?:personalised|personalise|favourite|colour|cancelled|behavioural)\b/gi, word => {
+    const spelling = usSpellings[word.toLowerCase()];
+    return /^[A-Z]/.test(word) ? spelling[0].toUpperCase() + spelling.slice(1) : spelling;
+  }),
+]));
 SUPPORTED_LANGUAGES.forEach((lang) => {
   Object.assign(UI_STRINGS[lang], SETTINGS_STRINGS[lang], SETTINGS_EXTRA_STRINGS[lang]);
   SUPPORTED_LANGUAGES.forEach((code, index) => {
@@ -2084,68 +2096,11 @@ SUPPORTED_LANGUAGES.forEach((lang) => {
   });
 });
 
-// Runtime-only labels used by the guest flow, wizard, authentication helpers,
-// library renderer and streak overlay. These were historically kept outside
-// the main catalogue, which made t() fall back to English after a language
-// change. Alias them to the already translated wording in the active locale
-// so every supported language remains complete without changing the layout.
-const RUNTIME_LOCALE_ALIASES = {
-  loading_magic: "loading_text", profile_load_failed: "data_load_failed",
-  upsell_taste_title: "paywall_h2", upsell_taste_copy: "paywall_sub",
-  your_child: "child_nav", upsell_later: "cancel",
-  guest_payment_confirmed: "saved", guest_story_for: "story_for",
-  guest_name_label: "child_name_placeholder", name_example: "child_name_placeholder",
-  guest_gender_label: "gender_default", guest_gender_other: "gender_neutral",
-  guest_later: "cancel", guest_create: "create_btn",
-  loading_phase_1: "loading_text", loading_phase_2: "loading_sub", loading_phase_3: "safety_message",
-  guest_name_required: "alert_add_child", guest_writing: "creating_btn",
-  upsell_title: "paywall_h2", upsell_copy: "paywall_sub", upsell_meta: "paywall_perks_note1",
-  upsell_oneoff: "oneoff_home_btn", upsell_subscription: "subscribe_home_btn",
-  welcome_back: "welcome_title", stories_complete: "stories_remaining",
-  bedroom_illustration: "welcome_title", intro_begin: "welcome_begin_btn",
-  wizard_name_title: "add_child_heading", wizard_name_hint: "child_name_placeholder",
-  continue_arrow: "continue_btn", wizard_age_title: "age_label", wizard_age_hint: "age_placeholder",
-  wizard_love_title: "interests_placeholder", wizard_love_hint: "interests_placeholder",
-  wizard_create: "create_btn", skip_profile: "cancel", stories_remaining: "paywall_perks_note1",
-  reread_story: "read_story", pet_placeholder: "interests_placeholder",
-  friend_placeholder: "interests_placeholder", toy_placeholder: "interests_placeholder",
-  select_child_aria: "select_child", nav_create_aria: "create_story_title",
-  auth_signup_loading: "creating_btn", auth_timeout_signup: "generic_try_again",
-  auth_email_exists: "auth_no_account", auth_invalid_email: "auth_enter_email",
-  auth_signup_failed: "generic_try_again", auth_login_loading: "loading_text",
-  auth_timeout_login: "generic_try_again", auth_retry: "loading_text",
-  auth_no_account: "alert_email_password", auth_wrong_password: "alert_email_password",
-  auth_invalid_credentials: "alert_email_password", auth_login_failed: "generic_try_again",
-  auth_timeout_logout: "generic_try_again", auth_enter_email: "email_placeholder",
-  auth_reset_sent: "saved", auth_no_account_address: "alert_email_password",
-  auth_reset_failed: "generic_try_again", series_start: "create_btn",
-  series_new: "create_story_title", series_last: "continue_last_meta", series_night: "continue_sequel_dynamic",
-  series_reset_confirm: "alert_remove_child_fail", child_name_required: "alert_add_child",
-  child_safe: "safety_message", data_load_failed: "generic_try_again",
-  library_empty_title: "library_title", library_empty_hint: "library_hint",
-  library_create_first: "add_first_child", library_add_hint: "library_hint",
-  library_add_child: "add_first_child", library_read_aria: "read_story", library_read: "read_story",
-  library_remove_aria: "remove", library_save_error: "alert_save_child_fail",
-  library_choose_child: "alert_add_child", library_duplicate: "saved",
-  library_story_saved: "saved", library_sweet_dreams: "continue_tomorrow", library_saved: "saved",
-  library_save_failed: "alert_save_child_fail", library_permanent: "danger_hint",
-  library_remove_confirm: "alert_remove_story_fail", streak_3_headline: "streak_display",
-  streak_3_body: "streak_row", streak_7_headline: "streak_display", streak_7_body: "streak_row",
-  streak_14_headline: "streak_display", streak_14_body: "streak_row",
-  streak_30_headline: "streak_display", streak_30_body: "streak_row",
-  streak_library_hint: "library_hint", streak_see_library: "library_nav",
-  streak_continue: "continue_tomorrow", streak_display: "streak_row",
-  streak_display_30: "streak_display", streak_display_14: "streak_display",
-  streak_display_7: "streak_display", streak_display_3: "streak_display",
-  streak_next_one: "continue_tomorrow", streak_next_many: "continue_tomorrow",
-};
-
-SUPPORTED_LANGUAGES.forEach((lang) => {
-  const strings = UI_STRINGS[lang];
-  for (const [key, source] of Object.entries(RUNTIME_LOCALE_ALIASES)) {
-    if (!(key in strings)) strings[key] = strings[source] || strings["generic_try_again"] || strings["cancel"];
-  }
-});
+// Every entry is translated from its own source message; do not alias unrelated
+// error, purchase, confirmation or navigation messages to make key counts match.
+for (const locale of SUPPORTED_LANGUAGES) {
+  Object.assign(UI_STRINGS[locale], RUNTIME_CATALOG[locale]);
+}
 
 export function getLanguageLabel(code, displayLanguage = getCurrentLanguage()) {
   return UI_STRINGS[displayLanguage]?.[`language_${code}`] || LANGUAGE_LABELS[code] || code;

@@ -28,6 +28,18 @@
   // DB bootstrap
   // ============================================================
 
+  function currentContext() {
+    return window._sasStoryContext?.() || { language: "en-GB", uid: null };
+  }
+  function languageOf(entry) { return entry.language || entry.dialect || entry.payload?.language || null; }
+  function matchesContext(entry, language, uid) {
+    return Boolean(uid) && entry.uid === uid && languageOf(entry) === language
+      && Date.now() - entry.timestamp <= CACHE_TTL_MS;
+  }
+  const translate = (key, params) => window._sasStoryT?.(key, params) || "";
+  let contextEpoch = 0;
+  window.addEventListener("sas:languagechange", () => { contextEpoch += 1; void updateOfflineIndicator(); });
+
   let dbPromise = null;
   let dbAvailable = true;
 
@@ -97,9 +109,11 @@
       childName: entry.childName || "",
       mode: entry.mode || "medium",
       length: entry.length || "medium",
-      title: entry.title || "Bedtime Story",
+      title: entry.title || translate("your_story"),
       text: entry.text || "",
-      dialect: entry.dialect || "en-GB",
+      language: entry.language || entry.dialect || "en-GB",
+      dialect: entry.language || entry.dialect || "en-GB",
+      uid: entry.uid || null,
       timestamp: Date.now(),
       used: false,
       payload: entry.payload || {},
@@ -115,7 +129,7 @@
   // Claim one unused cached story (atomic get + mark used)
   // ============================================================
 
-  async function claimCachedStory(childName, mode) {
+  async function claimCachedStory(childName, mode, language = currentContext().language, uid = currentContext().uid) {
     if (!dbAvailable) return null;
     try {
       const db = await openDB();
@@ -132,7 +146,7 @@
             resolve(found);
             return;
           }
-          if (!cursor.value.used) {
+          if (!cursor.value.used && matchesContext(cursor.value, language, uid)) {
             found = { ...cursor.value };
             cursor.update({ ...cursor.value, used: true });
             resolve(found);
@@ -153,7 +167,7 @@
   // Count unused cached stories for a child+mode slot
   // ============================================================
 
-  async function countUnused(childName, mode) {
+  async function countUnused(childName, mode, language = currentContext().language, uid = currentContext().uid) {
     if (!dbAvailable) return 0;
     try {
       const db = await openDB();
@@ -170,7 +184,7 @@
             resolve(count);
             return;
           }
-          if (!cursor.value.used) count++;
+          if (!cursor.value.used && matchesContext(cursor.value, language, uid)) count++;
           cursor.continue();
         };
         req.onerror = (e) => reject(e.target.error);
@@ -184,14 +198,14 @@
   // Count total unused stories across all children+modes
   // ============================================================
 
-  async function countAllUnused() {
+  async function countAllUnused(language = currentContext().language, uid = currentContext().uid) {
     if (!dbAvailable) return 0;
     try {
       const db = await openDB();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readonly");
-        const req = tx.objectStore(STORE_NAME).index("by_used").getAll(IDBKeyRange.only(false));
-        req.onsuccess = (e) => resolve(e.target.result.length);
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = (e) => resolve(e.target.result.filter((entry) => !entry.used && matchesContext(entry, language, uid)).length);
         req.onerror = (e) => reject(e.target.error);
       });
     } catch {
@@ -233,17 +247,18 @@
     const pill = document.getElementById("offlineReadyPill");
     if (!pill) return;
     try {
-      const count = await countAllUnused();
+      const context = currentContext();
+      const epoch = contextEpoch;
+      const count = await countAllUnused(context.language, context.uid);
+      if (epoch !== contextEpoch || context.language !== currentContext().language || context.uid !== currentContext().uid) return;
       if (count > 0) {
-        pill.textContent = count === 1
-          ? "✈ 1 story ready offline"
-          : `✈ ${count} stories ready offline`;
+        pill.textContent = translate(count === 1 ? "story_offline_ready_one" : "story_offline_ready_many", { count });
         pill.classList.remove("hidden");
         // Small delay so it fades in rather than popping
-        setTimeout(() => pill.classList.add("visible"), 50);
+        setTimeout(() => { if (epoch === contextEpoch) pill.classList.add("visible"); }, 50);
       } else {
         pill.classList.remove("visible");
-        setTimeout(() => pill.classList.add("hidden"), 400);
+        setTimeout(() => { if (epoch === contextEpoch) pill.classList.add("hidden"); }, 400);
       }
     } catch {
       pill.classList.add("hidden");
@@ -263,11 +278,11 @@
 
   // Poll /api/job/:jobId until the job reaches a terminal state or times out.
   // Returns { story, title } on success, null on failure/timeout.
-  async function pollJob(jobId, getToken) {
+  async function pollJob(jobId, getToken, context) {
     const deadline = Date.now() + BG_POLL_TIMEOUT;
     while (Date.now() < deadline) {
       // Abort if user started their own generation
-      if (window._dtGenerationInProgress?.()) return null;
+      if (window._dtGenerationInProgress?.() || context.language !== currentContext().language || context.uid !== currentContext().uid) return null;
       if (!navigator.onLine) return null;
 
       await new Promise((r) => setTimeout(r, BG_POLL_INTERVAL));
@@ -292,7 +307,7 @@
       if (!job) return null;
 
       if (job.status === "done" && job.story) {
-        return { story: job.story, title: job.title || null };
+        return { story: job.story, title: job.title || null, language: job.language || context.language };
       }
       if (job.status === "failed" || job.status === "expired" || job.status === "forbidden") {
         return null;
@@ -304,6 +319,8 @@
 
   async function scheduleBackgroundFill(children, getToken, dialect, getAppCheckToken) {
     if (!dbAvailable) return;
+    const context = { ...currentContext(), language: dialect || currentContext().language };
+    if (!context.uid) return;
     if (!navigator.onLine) return;
     if (bgFillRunning) return;
     if (sessionStorage.getItem(BG_LOCK_KEY)) return;
@@ -326,7 +343,7 @@
           if (!childName) continue;
 
           for (const mode of CACHE_MODES) {
-            const unused = await countUnused(childName, mode);
+            const unused = await countUnused(childName, mode, context.language, context.uid);
             if (unused >= TARGET_PER_SLOT) continue;
 
             const needed = TARGET_PER_SLOT - unused;
@@ -366,16 +383,18 @@
                 if (!jobId) continue;
 
                 // Poll the durable job until it completes or times out
-                const result = await pollJob(jobId, getToken);
-                if (!result) continue;
+                const result = await pollJob(jobId, getToken, context);
+                if (!result || context.language !== currentContext().language || context.uid !== currentContext().uid || result.language !== context.language) continue;
 
                 await writeStory({
                   childName,
                   mode,
                   length: payload.length,
-                  title: result.title || `${childName}'s Bedtime Story`,
+                  title: result.title || translate("story_for", { name: childName }),
                   text: result.story,
-                  dialect: dialect || "en-GB",
+                  dialect: context.language,
+                  language: context.language,
+                  uid: context.uid,
                   payload,
                 });
 
@@ -441,14 +460,14 @@
   // Used by app.js to auto-save bonus stories to the library.
   // ============================================================
 
-  async function listAllUnused() {
+  async function listAllUnused(language = currentContext().language, uid = currentContext().uid) {
     if (!dbAvailable) return [];
     try {
       const db = await openDB();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readonly");
-        const req = tx.objectStore(STORE_NAME).index("by_used").getAll(IDBKeyRange.only(false));
-        req.onsuccess = (e) => resolve(e.target.result || []);
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = (e) => resolve((e.target.result || []).filter((entry) => !entry.used && matchesContext(entry, language, uid)));
         req.onerror = (e) => reject(e.target.error);
       });
     } catch {
@@ -466,6 +485,10 @@
     updateOfflineIndicator,
     pruneOldEntries,
     listAllUnused,
+    countUnused,
+    countAllUnused,
+    // Deterministic context predicate exposed for cache diagnostics/tests.
+    matchesContext,
     // app.js sets this to a function(entry) to receive bonus stories as they're generated
     set onBonusStory(fn) { onBonusStoryGenerated = fn; },
   };

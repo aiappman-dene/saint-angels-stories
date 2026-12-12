@@ -3,6 +3,7 @@
  * Returns a validated structured story contract and a safe local fallback.
  */
 import { GoogleGenAI } from "@google/genai";
+import { normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "../public/modules/story-locale.js";
 import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 
@@ -161,6 +162,9 @@ export const STORY_CATALYSTS = Array.from({ length: 100 }, (_, index) => {
 export function chooseCatalyst(recentSeeds = []) { return createStorySeed(recentSeeds); }
 
 export function createLocalFallback(inputs = {}) {
+  if (!isEnglishContent(normalizeContentLanguage(inputs.language || inputs.dialect))) {
+    throw Object.assign(new Error("STORY_LANGUAGE_UNAVAILABLE"), { code: "STORY_LANGUAGE_UNAVAILABLE" });
+  }
   const name = cleanSeed(inputs.name, "Little Star");
   const seed = inputs.seed || createStorySeed(inputs.recentSeeds || []);
   const comfort = cleanSeed(inputs.comfortItems?.[0], "a favourite soft blanket");
@@ -171,33 +175,40 @@ export function createLocalFallback(inputs = {}) {
     `${name} solved the puzzle ${seed.resolution}. The sidekick smiled, and the ${seed.mechanic} made the whole place feel a little more welcoming.`,
     `With ${comfort} close by, ${name} followed the familiar way home. The night grew still, the last clue became a comforting memory, and sleep arrived softly.`,
   ];
-  return { title: `${name}'s Gentle Adventure`, sections, continuitySummary: `${name} helped with ${seed.problem} in ${seed.setting}, using careful attention and kindness.`, usedSeed: seed };
+  return { language: normalizeContentLanguage(inputs.language || inputs.dialect), title: `${name}'s Gentle Adventure`, sections, continuitySummary: `${name} helped with ${seed.problem} in ${seed.setting}, using careful attention and kindness.`, usedSeed: seed };
 }
 
 export function normalizeStoryResult(value, inputs = {}) {
-  const fallback = createLocalFallback(inputs);
+  const language = normalizeContentLanguage(inputs.language || inputs.dialect);
+  const fail = () => createLocalFallback(inputs);
   let result = value;
-  if (typeof result === "string") { try { result = JSON.parse(result); } catch { return fallback; } }
-  if (!result || typeof result !== "object") return fallback;
+  if (typeof result === "string") { try { result = JSON.parse(result); } catch { return fail(); } }
+  if (!result || typeof result !== "object") return fail();
   const sections = Array.isArray(result.sections) ? result.sections.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 5) : [];
-  if (sections.length !== 5) return fallback;
+  if (sections.length !== 5 || sections.some((section) => hasEnglishLeak(section, language))
+      || !hasExpectedScript(sections.join(" "), language)) return fail();
+  const fallback = isEnglishContent(language) ? createLocalFallback(inputs) : { title: "", continuitySummary: "" };
+  if (!isEnglishContent(language) && !String(result.title || "").trim()) return fail();
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
-  return { title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, usedSeed: {
+  return { language, title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, usedSeed: {
     setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
 }
 
 export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [] } = {}) {
-  const inputs = runtimeContext.storyInputs || runtimeContext;
+  const source = runtimeContext.storyInputs || runtimeContext;
+  const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const seed = createStorySeed(recentSeeds);
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
   const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
   if (!process.env.GEMINI_API_KEY) return createLocalFallback(fallbackInputs);
   const prompt = [
     "Create one deeply original, calming bedtime story for a child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
+    `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,
+    inputs.language === "en-US" ? "Use American English spelling." : inputs.language === "en-GB" ? "Use British English spelling." : "Do not add an English introduction, heading, ending or translation.",
     `Child profile: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",
     `Context: ${JSON.stringify({ comfortItems, familyMembers: inputs.familyMagic?.familyMembers || [], childParticipants: inputs.familyMagic?.childParticipants || [], dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,

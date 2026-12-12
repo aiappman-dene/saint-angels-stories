@@ -20,7 +20,7 @@
  * Visual transition lives entirely in components/story-reveal.css.
  */
 
-import { t } from "../modules/i18n.js?v=20261209f";
+import { t } from "../modules/i18n.js";
 
 // Bedtime-calibrated reveal cadence (ms per paragraph).
 // All values stay within the 600-1400ms window the UX spec calls for.

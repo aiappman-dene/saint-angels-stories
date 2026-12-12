@@ -7,6 +7,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(NativeAppCheckPlugin.class);
+        registerPlugin(PrivateTranslationPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

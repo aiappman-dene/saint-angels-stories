@@ -1,23 +1,15 @@
-// Translation bridge — applies i18n keys to the DOM.
-// Extracted from index.html to allow a stricter Content-Security-Policy
-// (no 'unsafe-inline' in script-src).
+// This local module runs even when the external auth SDK cannot load.
+import './static-localization.js';
+import { i18n } from './i18n.js';
+window.setAppLanguage = i18n.setLang;
 
-function applyTranslations() {
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    if (window.i18n) el.textContent = window.i18n.t(key);
-  });
-  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
-    const key = el.getAttribute('data-i18n-ph');
-    if (window.i18n) el.setAttribute('placeholder', window.i18n.t(key));
-  });
+// A worker can outlive the screen and cannot read window.localStorage.
+function syncNotificationLocale() {
+  const workers = navigator.serviceWorker;
+  if (!workers) return;
+  const post = worker => worker?.postMessage({ type: 'LOCALE_COPY', lang: i18n.getLang(), body: i18n.t('notification_default') });
+  post(workers.controller);
+  workers.ready.then(reg => post(reg.active)).catch(() => {});
 }
-
-document.addEventListener('DOMContentLoaded', applyTranslations);
-
-window.setAppLanguage = function (lang) {
-  if (window.i18n) {
-    window.i18n.setLang(lang);
-    applyTranslations();
-  }
-};
+window.addEventListener('sas:languagechange', syncNotificationLocale);
+syncNotificationLocale();

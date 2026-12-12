@@ -4,7 +4,7 @@
 // Imports: i18n.js (t, getCurrentLanguage) and utils.js (pick, formatName)
 // =============================================================================
 
-import { t, getCurrentLanguage } from './i18n.js?v=20261209f';
+import { t, getCurrentLanguage } from './i18n.js';
 import { pick, formatName } from './utils.js';
 // =============================================================================
 // Story Data � Procedural Quick Story engine

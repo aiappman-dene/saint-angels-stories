@@ -2,7 +2,7 @@
 // Single module that owns Firebase app/auth/db instances.
 // Import { auth, db } from here — never call initializeApp() again elsewhere.
 
-import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import { initializeApp, getApp, getApps } from "./vendor/firebase/10.12.5/firebase-app.js";
 import {
   getAuth,
   signInWithEmailAndPassword,
@@ -14,12 +14,13 @@ import {
   browserLocalPersistence,
   EmailAuthProvider,
   reauthenticateWithCredential,
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+} from "./vendor/firebase/10.12.5/firebase-auth.js";
 import {
   initializeAppCheck,
+  CustomProvider,
   ReCaptchaEnterpriseProvider,
   getToken as _getAppCheckTokenInternal,
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app-check.js";
+} from "./vendor/firebase/10.12.5/firebase-app-check.js";
 import {
   getFirestore,
   doc,
@@ -37,7 +38,7 @@ import {
   serverTimestamp,
   arrayUnion,
   arrayRemove,
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+} from "./vendor/firebase/10.12.5/firebase-firestore.js";
 
 const firebaseConfig = globalThis.__FIREBASE_CONFIG__ || null;
 if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId || !firebaseConfig.appId) {
@@ -64,26 +65,66 @@ if (getApps().length === 0) {
 }
 
 // =============================================================================
-// App Check — reCAPTCHA Enterprise
+// App Check — native Play Integrity on Android, reCAPTCHA Enterprise on the web
 // MUST be initialized before getAuth() / getFirestore() so that Firebase
 // automatically attaches App Check tokens to all Auth and Firestore calls.
-// Skipped on localhost so local dev works without reCAPTCHA domain registration.
+// Only browser localhost is skipped. Capacitor's https://localhost is production.
 // =============================================================================
 const _isLocalhost = typeof location !== "undefined" &&
   (location.hostname === "localhost" || location.hostname === "127.0.0.1");
+const _isNativeAndroid = globalThis.Capacitor?.getPlatform?.() === "android";
 
 let _appCheck = null;
-// Properly initialize App Check with manual refresh to stop background 400 noise in the console.
-if (!_isLocalhost) {
+let _appCheckError = null;
+function _recordAppCheckError(error) {
+  // Do not persist JWTs, native exception messages, or attestation payloads.
+  _appCheckError = {
+    time: new Date().toISOString(),
+    provider: _isNativeAndroid ? "playIntegrity" : "recaptchaEnterprise",
+    code: String(error?.code || "APP_CHECK_FAILED"),
+  };
+  _saveClientDiagnostic("dt-last-app-check-diagnostic", _appCheckError);
+}
+
+if (_isNativeAndroid || !_isLocalhost) {
   try {
+    const provider = _isNativeAndroid
+      ? new CustomProvider({
+          async getToken() {
+            try {
+              // Registered in MainActivity; the Application installs Play Integrity
+              // before the WebView starts. Never fall back to browser/debug attestation.
+              const nativeAppCheck = globalThis.Capacitor?.Plugins?.NativeAppCheck;
+              if (typeof nativeAppCheck?.getToken !== "function") {
+                throw Object.assign(new Error("Native App Check bridge is unavailable"), {
+                  code: "APP_CHECK_BRIDGE_UNAVAILABLE",
+                });
+              }
+              const result = await nativeAppCheck.getToken({ forceRefresh: false });
+              // Preserve the SDK-issued expiry; do not fabricate a token or its TTL.
+              if (typeof result?.token !== "string" || !result.token ||
+                  !Number.isFinite(result.expireTimeMillis) || result.expireTimeMillis <= Date.now()) {
+                throw Object.assign(new Error("Native App Check returned an invalid token"), {
+                  code: "APP_CHECK_INVALID_TOKEN",
+                });
+              }
+              _appCheckError = null;
+              return { token: result.token, expireTimeMillis: result.expireTimeMillis };
+            } catch (error) {
+              _recordAppCheckError(error);
+              throw error;
+            }
+          },
+        })
+      : new ReCaptchaEnterpriseProvider("6Lfqv-opAAAAAIzaSyAoNxcJTiqah_Ig_1THapgWIYY3Y-nPWj8");
     _appCheck = initializeAppCheck(_app, {
-      // Correct reCAPTCHA Enterprise key for production
-      provider: new ReCaptchaEnterpriseProvider("6Lfqv-opAAAAAIzaSyAoNxcJTiqah_Ig_1THapgWIYY3Y-nPWj8"),
-      isTokenAutoRefreshEnabled: false, // Disable auto-refresh to stop background noise
+      provider,
+      isTokenAutoRefreshEnabled: _isNativeAndroid,
     });
-    console.log("[AppCheck] Initialized (manual refresh mode)");
+    console.log(`[AppCheck] Initialized (${_isNativeAndroid ? "native Play Integrity" : "reCAPTCHA Enterprise"})`);
   } catch (e) {
-    console.warn("[AppCheck] init skipped:", e.message);
+    _recordAppCheckError(e);
+    console.warn("[AppCheck] initialization failed:", _appCheckError.code);
     _appCheck = null;
   }
 }
@@ -108,18 +149,16 @@ export const authReady = setPersistence(auth, browserLocalPersistence)
   });
 
 export async function getAppCheckToken() {
-  // If App Check is disabled or not initialized, return null immediately.
-  // This prevents 400 errors from exchangeRecaptchaEnterpriseToken calls.
+  // Keep the existing nullable API. A missing token is NOT permission to access
+  // protected resources: the server continues to enforce REQUIRE_APP_CHECK=true.
   if (!_appCheck) return null;
-  
-  try {
-    // Only attempt to get token if we are not on localhost (standard check)
-    if (_isLocalhost) return null;
 
+  try {
     const result = await _getAppCheckTokenInternal(_appCheck);
+    _appCheckError = null;
     return result.token;
   } catch (e) {
-    // Silently fail as App Check should never block the app's core flow
+    _recordAppCheckError(e);
     return null;
   }
 }
@@ -129,9 +168,11 @@ export async function collectAuthDiagnostics() {
   const diag = { time: new Date().toISOString(), userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null };
   try {
     diag.appCheck = !!_appCheck;
-    diag.appCheckToken = await getAppCheckToken().catch(() => null);
+    diag.appCheckProvider = _isNativeAndroid ? "playIntegrity" : (_isLocalhost ? "browserLocalhost" : "recaptchaEnterprise");
+    diag.appCheckTokenPresent = !!(await getAppCheckToken());
+    if (_appCheckError) diag.appCheckError = _appCheckError.code;
   } catch (e) {
-    diag.appCheckError = String(e?.message || e);
+    diag.appCheckError = String(e?.code || "APP_CHECK_FAILED");
   }
   try {
     diag.currentUser = auth.currentUser ? { uid: auth.currentUser.uid, email: auth.currentUser.email ?? null } : null;

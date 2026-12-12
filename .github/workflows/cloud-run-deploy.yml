@@ -17,6 +17,14 @@ on:
       - "public/admin.html"
       - "public/admin.js"
       - "public/admin.css"
+      - "public/static-localization.js"
+      - "public/modules/i18n.js"
+      - "public/modules/settings-i18n.js"
+      - "public/modules/runtime-catalog.js"
+      - "public/privacy.html"
+      - "public/terms.html"
+      - "public/trust.html"
+      - "public/delete-account.html"
       - "DEPLOY.md"
       - "deploy.env.example"
       - "firebase.json"
@@ -143,7 +151,7 @@ jobs:
             --update-env-vars="BASE_URL=$BASE_URL,ADMIN_ORIGINS=$BASE_URL" \
             --quiet
           curl --fail --silent --show-error "$BASE_URL/health"
-          curl --fail --silent --show-error "$BASE_URL/ready"
+          curl --retry 5 --retry-delay 4 --max-time 20 --fail --silent --show-error "$BASE_URL/ready"
           curl --fail --silent --show-error "$BASE_URL/privacy-policy" >/dev/null
           curl --fail --silent --show-error "$BASE_URL/delete-account" >/dev/null
           echo "BASE_URL=$BASE_URL" >> "$GITHUB_STEP_SUMMARY"

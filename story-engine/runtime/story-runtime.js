@@ -11,6 +11,7 @@
  *                         and ending descent without any LLM call.
  */
 
+import { isEnglishContent } from "../../public/modules/story-locale.js";
 import { runValidationPipeline, validateStory } from "../validation/validation-pipeline.js";
 import { MAX_REFINEMENT_ATTEMPTS, AUTO_REFINE_SECTIONS }  from "../validation/scoring/shipping-thresholds.js";
 import { OpeningRefiner }  from "../validation/refinement/opening-refiner.js";
@@ -171,7 +172,10 @@ export async function runStoryRuntime({ generateFn, validationOpts = {}, onQuali
  * }} params
  * @returns {Promise<{ story: string, structuralValidation: object }>}
  */
-export async function applyPostProcessing({ story, childName = "The child", mode = "default" }) {
+export async function applyPostProcessing({ story, childName = "The child", mode = "default", language = "en-GB" }) {
+  // The refiners below contain English substitutions and an English ending.
+  // Leave localized prose intact; the private AI and locale quality gate validate it.
+  if (!isEnglishContent(language)) return { story, structuralValidation: null };
   const budget = buildStoryBudget({ mode });
   const { opening, middle, ending } = splitStoryIntoSections(story);
 

@@ -18,13 +18,7 @@ const POLISH_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 const POLISH_LIMIT_MAX = 10;
 // Locale validation helper
 function isSupportedStoryLocale(lang) {
-  const supported = [
-    "en", "en-GB", "en-US",
-    "fr", "es", "de", "it",
-    "ja", "zh", "zh-CN", "hi",
-    "pt", "ar", "ur"
-  ];
-  return supported.includes(lang);
+  return isContentLanguage(lang);
 }
 // =============================================================================
 // Saint Angels Stories — Server
@@ -155,6 +149,10 @@ import {
 } from "./middleware/autonomous-recovery.js";
 import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, refundGuestOneoffClaim, cancelSubscription } from "./stripe.js";
 import { generateStory as generateGeminiStory, createLocalFallback } from "./services/ai-service.js";
+import { registerProfileLocalizationRoutes } from "./services/profile-localization.js";
+import { translateStoryContent } from "./services/story-translation.js";
+import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
+import { isContentLanguage, normalizeContentLanguage, isEnglishContent } from "./public/modules/story-locale.js";
 
 // =============================================================================
 // Environment / config
@@ -410,7 +408,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("appearance").optional().isString().isLength({ max: 200 }).trim(),
       body("dayBeats").optional().isString().isLength({ max: 400 }).trim(),
       body("dayMood").optional().isString().isLength({ max: 40 }).trim(),
-      body("language").optional().isString().isLength({ max: 10 }).trim(),
+      body("language").optional().isString().trim().custom(isContentLanguage),
       body("globalInspiration").optional().isArray({ max: 10 }),
       body("gender").optional().isString().isLength({ max: 20 }).trim(),
       body("siblings").optional().isString().isLength({ max: 100 }).trim(),
@@ -460,9 +458,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const normalizedMode = normalizeGenerateMode(incomingMode);
         // `language` takes priority over legacy `dialect`.
         // Resolve to a canonical code (e.g. "ja", "ar", "en-GB").
-        const cleanLanguage = language
-          ? resolveLanguageCode(String(language).trim().substring(0, 10))
-          : resolveLanguageCode(dialect);
+        const cleanLanguage = normalizeContentLanguage(language || dialect);
         const cleanDialect = cleanLanguage; // keep existing references working
         const cleanTherapeuticSituation = therapeuticSituation ? sanitizeInput(therapeuticSituation) : null;
         const cleanIdea = customIdea ? sanitizeInput(customIdea) : cleanTherapeuticSituation;
@@ -677,7 +673,17 @@ async function refundStory(uid, consumed, db, jobId = null) {
           recurring_character: cleanRecurringCharacter,
           last_story_summary: cleanLastStorySummary,
           language: cleanLanguage,
-          familyMagic: cleanFamilyMagic || undefined,
+          length,
+          mode: incomingMode,
+          storyType: storyType || null,
+          customIdea: cleanIdea || null,
+          therapeuticSituation: cleanTherapeuticSituation || null,
+          seriesContext: cleanSeriesContext || null,
+          childWish: cleanWish || null,
+          dayBeats: cleanBeats || null,
+          dayMood: cleanMood || null,
+          appearance: cleanAppearance || null,
+          familyMagic: cleanFamilyMagic || null,
           bedtimeHour: cleanBedtimeHour,
           previousStoryIntensity: cleanPreviousIntensity,
           globalInspiration: cleanGlobalInspiration,
@@ -772,7 +778,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
         } else {
           runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
             .then(async ({ story, title, usedSeed, continuitySummary, qualityScore }) => {
-              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore });
+              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: cleanLanguage });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
             .catch(async (err) => {
@@ -907,6 +913,14 @@ function buildAiLimiter({ windowMs, max, routeLabel }) {
     },
   });
 }
+
+// Private profile translation: explicit-action fallback only; local/native
+// display never calls this route. Register before general request logging.
+registerProfileLocalizationRoutes(app, {
+  getDb: getFirestoreDb,
+  verifyIdToken: (token) => getFirebaseAdminInstance().verifyIdToken(token),
+  verifyAppCheck: (token) => getAppCheck().verifyToken(token),
+});
 
 // =============================================================================
 // Input safety
@@ -1230,7 +1244,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
   if (words >= bounds.min && words <= bounds.max) score += 1;
   else reasons.push(`length must be ${bounds.min}-${bounds.max} words (received ${words})`);
 
-  if (childName && new RegExp(`\\b${childName.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i").test(text)) score += 1;
+  if (childName && lower.includes(childName)) score += 1;
   else reasons.push("the selected child must be clearly present");
 
   const agencySignals = ["decided", "discovered", "noticed", "chose", "solved", "helped", "led", "figured out", "found a way"];
@@ -1326,6 +1340,7 @@ async function createJob({ uid, db, consumed, ctx, jobId: providedJobId }) {
     rawMode: ctx?.rawMode || null,
     length: ctx?.length || null,
     childName: ctx?.cleanName || null,
+    language: normalizeContentLanguage(ctx?.payload?.storyInputs?.language || ctx?.payload?.pipeline?.cleanDialect),
     payload: ctx?.payload || null,
     refundedAt: null,
     completedAt: null,
@@ -1568,7 +1583,7 @@ async function processFirestoreJob(jobId, db) {
     await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
       logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
     });
-    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore });
+    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: result.language });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
   } catch (err) {
     logEvent(`[JOBS] failed job=${jobId}: ${err.message}`);
@@ -1659,6 +1674,12 @@ async function loadJob(jobId, requestingUid) {
       title: data.title || null,
       error: data.error || null,
       consumed: data.consumed || null,
+      language: data.language || data.payload?.storyInputs?.language || null,
+      childName: data.childName || null,
+      mode: data.rawMode || data.mode || null,
+      usedSeed: data.usedSeed || null,
+      continuitySummary: data.continuitySummary || null,
+      qualityScore: data.qualityScore ?? null,
     };
   } catch (e) {
     logEvent(`loadJob error for ${jobId}: ${e.message}`);
@@ -1807,6 +1828,8 @@ app.use(
   })
 );
 
+// Saved stories can be longer than generation-input payloads.
+app.use("/api/story/translate", express.json({ limit: "256kb" }));
 // Request size limit
 app.use(express.json({ limit: "10kb" }));
 app.use(compression());
@@ -1866,37 +1889,26 @@ app.get("/.well-known/assetlinks.json", (req, res) => {
   }]);
 });
 
-// Static files — ETags enabled for JS/CSS so browser caches on repeat visits.
-// index.html stays no-store (set below) so new deploys are always picked up.
-app.use(express.static(PUBLIC_DIR, {
-  etag: true,
-  lastModified: true,
-  setHeaders(res, filePath) {
-    // HTML: never cache — always fetch fresh so deploys take effect immediately
-    if (filePath.endsWith(".html")) {
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-    } else {
-      // JS/CSS/images: cache for 1 day, revalidate with ETag
-      // Browser sends If-None-Match; server returns 304 if unchanged (no re-download)
-      res.setHeader("Cache-Control", "public, max-age=86400, must-revalidate");
-    }
-  },
-}));
+// Cloud Run hosts API + compliance/operations only. Capacitor loads the app
+// from the installed Android bundle, not from this server. Keep route and
+// file paths literal; no catch-all static directory or URL-derived file path.
+const publicPolicyFiles = {
+  "/privacy-policy": "privacy.html", "/privacy.html": "privacy.html",
+  "/delete-account": "delete-account.html", "/delete-account.html": "delete-account.html",
+  "/terms": "terms.html", "/terms.html": "terms.html",
+  "/trust": "trust.html", "/trust.html": "trust.html",
+};
+for (const asset of ["static-localization.js", "modules/i18n.js", "modules/settings-i18n.js", "modules/runtime-catalog.js",
+  "style.css", "styles/tokens.css", "styles/base.css", "styles/components.css", "admin.css", "admin.js", "runtime-config.js"]) {
+  publicPolicyFiles["/" + asset] = asset;
+}
+for (const [route, asset] of Object.entries(publicPolicyFiles)) {
+  app.get(route, (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache, must-revalidate");
+    res.sendFile(path.join(PUBLIC_DIR, asset));
+  });
+}
 
-// Stable public URLs for Google Play Console policy and account-deletion forms.
-app.get("/privacy-policy", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "privacy.html")));
-app.get("/delete-account", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "delete-account.html")));
-app.get("/terms", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "terms.html")));
-
-app.get("/", (req, res) => {
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-  res.setHeader("Surrogate-Control", "no-store");
-  res.sendFile(path.join(PUBLIC_DIR, "index.html"));
-});
-
-// Health check
 app.get("/health", (req, res) => {
   res.json({
     status: "ok",
@@ -2000,6 +2012,30 @@ app.post("/api/admin/diagnostic-event", requireAdmin, express.json({ limit: "2kb
 // Used as fallback when procedural stories need AI polish
 // =============================================================================
 
+// Private on-read translation. Original library entries are never updated here.
+app.options("/api/story/translate", corsMiddleware);
+app.post("/api/story/translate", corsMiddleware, requireAppCheck, requireAiAuth, polishLimiter, [
+  body("title").optional().isString().isLength({ max: 500 }),
+  body("text").isString().isLength({ min: 1, max: 45000 }),
+  body("language").isString().trim().custom(isContentLanguage),
+  body("sourceLanguage").optional({ nullable: true }).isString().trim().custom(isContentLanguage),
+], async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!req.authUser?.uid) return res.status(401).json({ code: "story_translation_auth_required" });
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ code: "story_translation_invalid" });
+  if (!AI_ENABLED) return res.status(503).json({ code: "story_translation_unavailable" });
+  try {
+    const translated = await generateWithTimeout(translateStoryContent(req.body), 85000);
+    if (!isStoryOutputSafe(translated.text) || isUnsafeForChildren(translated.text)) {
+      return res.status(422).json({ code: "story_translation_unsafe" });
+    }
+    return res.json(translated);
+  } catch {
+    // Do not log story text, title, names, or the provider's request payload.
+    return res.status(503).json({ code: "story_translation_unavailable" });
+  }
+});
+
 app.options("/polish", corsMiddleware);
 app.post(
   "/polish",
@@ -2009,6 +2045,7 @@ app.post(
   polishLimiter,
   [
     body("story").isString().isLength({ min: 10, max: 5000 }).trim(),
+    body("language").optional().isString().trim().custom(isContentLanguage),
     body("dialect").optional().custom(isSupportedStoryLocale),
     body("mode").optional().isIn(["edit", "rewrite"]),
   ],
@@ -2019,8 +2056,8 @@ app.post(
         return res.status(400).json({ error: "Invalid story text." });
       }
 
-      const { story, dialect, mode } = req.body;
-      const cleanDialect = resolveLanguageCode(dialect);
+      const { story, dialect, language, mode } = req.body;
+      const cleanDialect = normalizeContentLanguage(language || dialect);
       const polishMode = mode === "rewrite" ? "rewrite" : "edit";
 
       if (containsSuspiciousContent(story) || isUnsafeForChildren(story) || containsPromptInjection(story)) {
@@ -2053,7 +2090,7 @@ app.post(
       }
 
       logEvent("Polish endpoint: complete");
-      res.json({ story: finalStory });
+      res.json({ story: finalStory, language: cleanDialect });
     } catch (error) {
       if (isAiProviderUnavailableError(error)) {
         logEvent(`Polish endpoint: AI unavailable, returning original story unchanged. Reason: ${error.message}`);
@@ -2224,7 +2261,7 @@ app.post(
     body("checkoutSessionId").isString().isLength({ min: 10, max: 200 }).trim(),
     body("name").isString().isLength({ min: 1, max: 50 }).trim(),
     body("gender").optional().isIn(["boy", "girl", "neutral"]),
-    body("language").optional().isString().isLength({ max: 10 }).trim(),
+    body("language").optional().isString().trim().custom(isContentLanguage),
     body("dialect").optional().custom(isSupportedStoryLocale),
   ],
   async (req, res) => {
@@ -2254,7 +2291,7 @@ app.post(
       }
 
       const cleanGender = ["boy", "girl", "neutral"].includes(req.body?.gender) ? req.body.gender : "neutral";
-      const cleanDialect = resolveLanguageCode(req.body?.dialect || req.body?.language || "en-GB");
+      const cleanDialect = normalizeContentLanguage(req.body?.language || req.body?.dialect);
       const cleanInterests =
         cleanGender === "boy"
           ? "adventure, friendship, stars, kindness"
@@ -2303,7 +2340,7 @@ app.post(
         maxAttempts: 2,
       });
 
-      return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary, qualityScore: result.qualityScore });
+      return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary, qualityScore: result.qualityScore, language: result.language });
     } catch (error) {
       logEvent(`Guest one-off generation error: ${error.message}`);
       if (purchase?.ok) {
@@ -2365,6 +2402,7 @@ async function getRecentUsedSeeds(uid, db) {
 }
 
 async function runStoryPipeline(storyInputs, options = {}) {
+  storyInputs = { ...storyInputs, language: normalizeContentLanguage(storyInputs.language || options.cleanDialect) };
   const cleanName = options.cleanName || storyInputs.name || "Little Star";
   const db = options.db || null;
   const uid = options.uid || null;
@@ -2389,13 +2427,15 @@ async function runStoryPipeline(storyInputs, options = {}) {
     }), 85000);
     let story = structured.sections.join("\n\n");
     story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));
-    story = enforceLength(story, storyInputs.age);
-    if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
+    if (isEnglishContent(storyInputs.language)) {
+      story = enforceLength(story, storyInputs.age);
+      if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
+    }
     if (!isStoryOutputSafe(story)) {
       const fallback = createLocalFallback({ ...storyInputs, name: cleanName });
       story = fallback.sections.join("\n\n");
     }
-    try { story = (await applyPostProcessing({ story, childName: cleanName, mode })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
+    try { story = (await applyPostProcessing({ story, childName: cleanName, mode, language: storyInputs.language })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
 
     // Post-processing is untrusted transformation: validate the final text,
     // not only the pre-processed draft that entered the quality gate.
@@ -2404,13 +2444,15 @@ async function runStoryPipeline(storyInputs, options = {}) {
       continue;
     }
 
-    const quality = scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode });
+    const quality = isEnglishContent(storyInputs.language)
+      ? scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode })
+      : scoreLocalizedStoryQuality(story, { ...storyInputs, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story) });
     logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 passed=${quality.passed} child=${cleanName}`);
     if (!best || quality.score > best.quality.score) {
       best = { story, structured, quality };
     }
     if (quality.passed) {
-      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, qualityScore: quality.score };
+      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, qualityScore: quality.score, language: storyInputs.language };
     }
     feedback = quality.reasons.join("; ");
   }

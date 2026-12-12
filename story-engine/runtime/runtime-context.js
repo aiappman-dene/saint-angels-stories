@@ -1,3 +1,5 @@
+import { normalizeContentLanguage } from "../../public/modules/story-locale.js";
+
 /**
  * Runtime Context Builder
  *
@@ -24,8 +26,8 @@ export function buildRuntimeContext({ childProfile = {}, storyRequest = {}, adap
     },
 
     favoriteThemes:    childProfile.interests    ? [childProfile.interests] : [],
-    language:          childProfile.language     || "en-GB",
-    dialect:           childProfile.dialect      || "en-GB",
+    language: normalizeContentLanguage(storyRequest.language || storyRequest.dialect || childProfile.language || childProfile.dialect),
+    dialect: normalizeContentLanguage(storyRequest.language || storyRequest.dialect || childProfile.language || childProfile.dialect),
 
     familyMagic: childProfile.familyMagic?.enabled
       ? {
