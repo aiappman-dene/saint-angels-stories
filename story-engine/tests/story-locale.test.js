@@ -107,6 +107,7 @@ assert.equal((await window.StoryCache.claimCachedStory("Mia", "medium", "en-GB",
 // Verify route contract and worker locale persistence without starting/deploying a server.
 const server = fs.readFileSync(new URL("../../server.js", import.meta.url), "utf8");
 assert.match(server, /app\.post\("\/api\/story\/translate", corsMiddleware, requireAppCheck, requireAiAuth, polishLimiter/);
+assert.match(server, /function getFirestoreDb\(\)[\s\S]*?getFirebaseAdminInstance\(\)/, "Firestore readiness must initialize the Firebase Admin app before getFirestore()");
 assert.match(server, /normalizeContentLanguage\(req\.body\?\.language \|\| req\.body\?\.dialect\)/, "Guest language takes priority over legacy English dialect");
 assert.match(server, /resolveJob\(jobId, story, title, db, \{ usedSeed, continuitySummary, qualityScore, language: result.language \}\)/);
 assert.match(server, /language: data.language \|\| data.payload\?\.storyInputs\?\.language/);

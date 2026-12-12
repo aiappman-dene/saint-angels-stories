@@ -295,7 +295,10 @@ function getStoryTokenBudget(length, stage, dialect, storyType) {
 
 // Helper: Get Firestore instance
 function getFirestoreDb() {
-  if (!getApps().length) getAdminAuth(); // ensure admin initialized
+  // getAdminAuth() only reads the default app; it does not create one.
+  // Readiness and background Firestore work must use the same ADC initializer
+  // as authenticated routes before requesting the Firestore client.
+  if (!getApps().length) getFirebaseAdminInstance();
   return getFirestore();
 }
 
