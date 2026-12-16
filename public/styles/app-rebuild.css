@@ -85,7 +85,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .hv2-meta { color: var(--sa-muted); font-size: .78rem; }
 .hv2-change-btn, .back-btn, .forgot-link, .inline-link { color: var(--sa-gold-light); background: none; border: 0; cursor: pointer; }
 .story-section-v2 { padding: 22px 18px; }
-.home-scroll { padding-bottom: calc(var(--sa-nav) + 100px + env(safe-area-inset-bottom, 0px)); }
+.home-scroll { padding-bottom: calc(var(--sa-nav) + 110px + env(safe-area-inset-bottom, 0px)); }
 .story-section-v2 { padding-bottom: 150px; }
 .sg-prompt, .card, .child-list-item, #libraryCard { border: 1px solid var(--sa-line); border-radius: var(--sa-radius); background: var(--sa-surface); box-shadow: 0 14px 36px rgba(0,0,0,.16); }
 .sg-prompt { padding: 20px; }
