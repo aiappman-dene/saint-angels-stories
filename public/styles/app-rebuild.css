@@ -337,6 +337,18 @@ body.dyslexia .everlasting-feature-card h3, body.dyslexia .everlasting-feature-s
 body.dyslexia .everlasting-world-pill { color: #1F2421; border-color: rgba(31, 36, 33, .42); background: rgba(31, 36, 33, .06); }
 body.neuro .everlasting-world-pill:hover, body.neuro .everlasting-world-pill:focus-visible { transform: none; }
 
+/* Children cards: keep the thread controls readable and clear of the profile columns. */
+.child-list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+.child-list-info { min-width: 0; }
+.child-list-actions { align-self: start; flex-wrap: wrap; justify-content: flex-end; }
+.everlasting-thread-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: 100%; margin-top: 2px; }
+.everlasting-thread-status { grid-column: 1 / -1; color: var(--sa-gold-light); font-size: .78rem; font-weight: 800; }
+.everlasting-thread-btn { min-width: 0; min-height: 36px; padding: 8px 7px; color: var(--sa-text); border: 1px solid rgba(247, 201, 104, .28); border-radius: 999px; background: rgba(247, 201, 104, .08); font-family: var(--font); font-size: clamp(.62rem, 2.2vw, .76rem); font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.everlasting-thread-btn:hover, .everlasting-thread-btn:focus-visible { color: #171225; border-color: var(--sa-gold); background: var(--sa-gold); }
+.everlasting-thread-btn.delete-child-btn:hover, .everlasting-thread-btn.delete-child-btn:focus-visible { color: #fff; border-color: var(--danger); background: rgba(217, 91, 112, .82); }
+body.neuro .everlasting-thread-btn:hover, body.neuro .everlasting-thread-btn:focus-visible { transform: none; }
+@media (max-width: 380px) { .everlasting-thread-actions { gap: 5px; } .everlasting-thread-btn { padding-left: 4px; padding-right: 4px; font-size: .59rem; } }
+
 .btn.primary, .wizard-next-btn, .intro-btn, .save-btn {
   background: linear-gradient(120deg, #8b6cff 0%, #b477ef 46%, #ee86d2 100%);
   box-shadow: 0 14px 30px rgba(139, 108, 255, .26), inset 0 1px 0 rgba(255,255,255,.24);

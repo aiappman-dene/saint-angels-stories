@@ -265,6 +265,32 @@ for (const locale of LOCALES) {
   });
 }
 
+check('Everlasting thread controls use native locale labels and no English bleed', () => {
+  const threadKeys = [
+    'everlasting_pause', 'everlasting_resume', 'everlasting_reset',
+    'everlasting_delete', 'everlasting_status_paused', 'everlasting_status_active',
+    'everlasting_reset_confirm', 'everlasting_delete_confirm',
+  ];
+  const english = UI_STRINGS['en-GB'];
+  assert.equal(english.everlasting_status_active, 'Active');
+  assert.notEqual(english.everlasting_status_active, 'En activité');
+  for (const locale of LOCALES) {
+    for (const key of threadKeys) {
+      const value = UI_STRINGS[locale][key];
+      assert.equal(typeof value, 'string', `${locale}.${key} must be a string`);
+      assert.ok(value.trim(), `${locale}.${key} must not be empty`);
+      if (!locale.startsWith('en-')) assert.notEqual(value, english[key], `${locale}.${key} must be translated`);
+    }
+  }
+  const appSource = read('app.js');
+  for (const literal of ['En activité', 'Pause story', 'Resume story', 'Reset story', 'Delete thread'])
+    assert.equal(appSource.includes(literal), false, `app.js must not hardcode ${literal}`);
+  assert.match(appSource, /t\("everlasting_status_active"\)/);
+  assert.match(appSource, /t\("everlasting_pause"\)/);
+  assert.match(appSource, /t\("everlasting_reset"\)/);
+  assert.match(appSource, /t\("everlasting_delete"\)/);
+});
+
 // Pin interpolation to the meaning of the source message, rather than allowing
 // equal key counts (or a different placeholder-bearing alias) to pass.
 const contracts = {

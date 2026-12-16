@@ -2581,6 +2581,7 @@ function renderChildrenList() {
     threadStatus.textContent = thread?.paused ? t("everlasting_status_paused") : t("everlasting_status_active");
     const pauseBtn = document.createElement("button");
     pauseBtn.type = "button";
+    pauseBtn.className = "everlasting-thread-btn";
     pauseBtn.textContent = thread?.paused ? t("everlasting_resume") : t("everlasting_pause");
     pauseBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -2592,6 +2593,7 @@ function renderChildrenList() {
     });
     const resetBtn = document.createElement("button");
     resetBtn.type = "button";
+    resetBtn.className = "everlasting-thread-btn";
     resetBtn.textContent = t("everlasting_reset");
     resetBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -2601,7 +2603,7 @@ function renderChildrenList() {
     });
     const deleteThreadBtn = document.createElement("button");
     deleteThreadBtn.type = "button";
-    deleteThreadBtn.className = "delete-child-btn";
+    deleteThreadBtn.className = "everlasting-thread-btn delete-child-btn";
     deleteThreadBtn.textContent = t("everlasting_delete");
     deleteThreadBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
