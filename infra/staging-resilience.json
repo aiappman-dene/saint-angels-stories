@@ -1,0 +1,27 @@
+{
+  "environment": "staging-only",
+  "projectId": "saint-angels-stories",
+  "firestore": {
+    "database": "(default)",
+    "region": "europe-west2",
+    "backupSchedule": {
+      "frequency": "daily",
+      "retentionDays": 30,
+      "scope": "all user, story-job, quota-ledger and entitlement collections"
+    },
+    "apply": "Applied in staging: projects/saint-angels-stories/databases/(default)/backupSchedules/48eae28b-b51e-4ef9-9394-62ffbc6d2bd6"
+  },
+  "googlePlayRtdn": {
+    "topicId": "google-play-rtdn-staging",
+    "subscriptionId": "google-play-rtdn-staging-push",
+    "consumerRoute": "/internal/google-play/rtdn",
+    "verification": [
+      "Require Pub/Sub authenticated push identity",
+      "Validate Pub/Sub envelope and Google Play package name",
+      "Acknowledge only after idempotent Firestore entitlement transaction",
+      "Never grant entitlement from an unverified client purchase payload"
+    ],
+    "deadLetterTopicId": "google-play-rtdn-staging-dlq",
+    "apply": "Scaffold only: keep GOOGLE_PLAY_BILLING_ENABLED=false and GOOGLE_PLAY_RTDN_ENABLED=false in staging until server-side Developer API verification and Pub/Sub push authentication are configured."
+  }
+}

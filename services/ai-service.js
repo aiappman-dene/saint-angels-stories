@@ -2,10 +2,10 @@
  * Saint Angels Stories story generation through Google's unified GenAI SDK.
  * Returns a validated structured story contract and a safe local fallback.
  */
-import { GoogleGenAI } from "@google/genai";
 import { normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "../public/modules/story-locale.js";
 import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
+import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 // A lower temperature keeps the structured bedtime contract more consistent,
@@ -112,6 +112,7 @@ const STORY_SCHEMA = {
     title: { type: "string" },
     sections: { type: "array", items: { type: "string" }, minItems: 5, maxItems: 5 },
     continuitySummary: { type: "string" },
+    doorwayDiscovery: { type: "string" },
     usedSeed: {
       type: "object",
       properties: {
@@ -192,7 +193,7 @@ export function normalizeStoryResult(value, inputs = {}) {
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
-  return { language, title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, usedSeed: {
+  return { language, title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, doorwayDiscovery: cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night."), usedSeed: {
     setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
@@ -204,12 +205,15 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const seed = createStorySeed(recentSeeds);
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
   const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
-  if (!process.env.GEMINI_API_KEY) return createLocalFallback(fallbackInputs);
+  if (!isVertexConfigured()) return createLocalFallback(fallbackInputs);
   const prompt = [
     "Create one deeply original, calming bedtime story for a child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
     `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,
     inputs.language === "en-US" ? "Use American English spelling." : inputs.language === "en-GB" ? "Use British English spelling." : "Do not add an English introduction, heading, ending or translation.",
     `Child profile: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
+    inputs.dyslexiaMode || inputs.dyslexiaFriendly ? "DYSLEXIA MODE: write shorter, clear sentences averaging 10–15 words; use crisp paragraph breaks every 2–3 sentences; use familiar everyday vocabulary; and keep a clear chronological flow without dense walls of text." : "",
+    inputs.neurodivergentMode || inputs.neurodivergentFriendly ? "NEURODIVERGENT MODE: avoid sudden loud noises, startling surprises, chaotic plot twists, and overwhelming sensory descriptions; use gentle, predictable scene transitions, clear emotional reassurance, and a steady, soothing bedtime cadence tailored for autistic, ADHD, and sensory-sensitive children." : "",
+    inputs.everlastingStory ? "EVERLASTING STORY: the child remains the clear hero. End with a warm, reassuring doorway discovery that invites the next night without fear, threat, or a scary cliffhanger. The doorway may lead toward an age-appropriate wonder such as a pirate ship, flying ship, dinosaur valley, cloud kingdom, or underwater library, but do not force a specific world. Make the current chapter complete and sleepy while leaving one gentle curiosity. Put that curiosity in doorwayDiscovery and include the key setting, companions, discoveries, emotional tone, and child choices in continuitySummary." : "",
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",
     `Context: ${JSON.stringify({ comfortItems, familyMembers: inputs.familyMagic?.familyMembers || [], childParticipants: inputs.familyMagic?.childParticipants || [], dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
@@ -225,7 +229,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     "Return only the requested JSON object; no markdown and no commentary.",
   ].join("\n");
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const ai = createVertexClient();
     const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(3000, RUNTIME_LIMITS.maxTokensPerStory) } });
     const result = normalizeStoryResult(response.text || "", fallbackInputs);
     addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);

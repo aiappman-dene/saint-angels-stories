@@ -9,8 +9,9 @@
     "android:configure": "node scripts/configure-android.mjs",
     "android:apk": "npm run android:configure && cd android && bash ./gradlew assembleDebug",
     "android:aab": "npm run android:configure && cd android && bash ./gradlew bundleRelease",
+    "ota:bundle": "node scripts/build-ota-bundle.mjs",
     "build": "npm test && npx cap sync android",
-    "test": "node story-engine/tests/scene-payload-builder.test.js && node story-engine/tests/gemini-service.test.js && node finance/routing-policy.test.js && node --test story-engine/tests/story-locale.test.js scripts/tests/*.test.mjs && node scripts/test-locales.mjs"
+    "test": "node story-engine/tests/scene-payload-builder.test.js && node story-engine/tests/gemini-service.test.js && node finance/routing-policy.test.js && node --test story-engine/tests/story-locale.test.js scripts/tests/*.test.mjs && node scripts/test-locales.mjs && node scripts/check-android-assets.mjs"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",
@@ -20,6 +21,8 @@
     "@capacitor/core": "^8.3.4",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",
+    "@capgo/capacitor-updater": "^8.54.3",
+    "@google-cloud/tasks": "^7.4.0",
     "@google/genai": "^3.6.1",
     "compression": "^1.7.4",
     "cors": "^2.8.5",
@@ -29,6 +32,7 @@
     "express-validator": "^7.0.1",
     "firebase": "^10.12.2",
     "firebase-admin": "^12.0.0",
+    "google-auth-library": "^11.4.0",
     "helmet": "^7.1.0",
     "node-fetch": "^3.3.2",
     "stripe": "^15.0.0"

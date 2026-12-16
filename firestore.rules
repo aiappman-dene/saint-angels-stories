@@ -22,6 +22,10 @@ service cloud.firestore {
         ]);
     }
 
+    match /users/{userId}/children/{childId}/everlastingThread/{threadId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
     // Stories are persisted client-side (localStorage / IndexedDB).
     // Collection is locked — re-enable with uid-scoping if server-side
     // story persistence is added in future.

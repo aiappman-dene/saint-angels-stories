@@ -1,6 +1,16 @@
-// Google Play Billing bridge contract for the Capacitor Android shell.
-// A native billing plugin should assign window.SaintAngelsBilling = {
-//   purchase: async (type) => ({ productId, purchaseToken })
-// } before the app starts. The web client never sends Stripe Checkout
-// redirects when running inside the Android shell.
-window.SaintAngelsBilling = window.SaintAngelsBilling || null;
+// Google Play Billing bridge for the Capacitor Android shell.
+// The native plugin must verify purchase ownership through the server before the
+// app treats a purchase as active. The web client never trusts purchase state.
+const SAINT_ANGELS_PLAY_PRODUCTS = Object.freeze({
+  subscription: "monthly_subscription_599",
+  topup: "topup_10_stories_099",
+});
+
+const nativePlugin = globalThis.Capacitor?.Plugins?.SaintAngelsBilling || null;
+window.SaintAngelsBilling = nativePlugin || {
+  async purchase() { throw new Error("Native billing is unavailable."); },
+  async restorePurchases() { return []; },
+  async getPendingPurchases() { return []; },
+  async clearPendingPurchase() {},
+};
+window.SaintAngelsPlayProducts = SAINT_ANGELS_PLAY_PRODUCTS;

@@ -8,10 +8,13 @@
  * addSpend(amount) is called by the AI service after each generation.
  */
 
-import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
-
 let monthlySpend = 0;
 let spendResetAt = startOfMonth();
+
+function configuredEmergencyLimit() {
+  const value = Number(process.env.AI_EMERGENCY_SHUTDOWN_SPEND_USD);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
 
 function startOfMonth() {
   const now = new Date();
@@ -36,12 +39,15 @@ export function getMonthlySpend() {
 }
 
 /**
- * Express middleware. Blocks all generation requests when monthly
- * spend reaches the emergency threshold.
+ * Express middleware. Normal access is controlled by authenticated
+ * entitlements, atomic credit ledgers and route rate limits. A shutdown is
+ * available only as an explicitly configured emergency override; spend is
+ * otherwise telemetry for monitoring and alerting.
  */
 export function budgetGuard(req, res, next) {
-  if (monthlySpend >= RUNTIME_LIMITS.emergencyShutdownSpend) {
-    console.error(`[BUDGET_GUARD] Emergency threshold reached: $${monthlySpend.toFixed(2)}`);
+  const limit = configuredEmergencyLimit();
+  if (limit !== null && monthlySpend >= limit) {
+    console.error(`[BUDGET_GUARD] Emergency override reached: $${monthlySpend.toFixed(2)} / $${limit.toFixed(2)}`);
     return res.status(503).json({
       error: "Story generation temporarily unavailable. Please try again later.",
       reason: "budget_limit",

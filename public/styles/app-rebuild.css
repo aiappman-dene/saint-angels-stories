@@ -48,7 +48,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .subtitle, .hint, .auth-legal, .trust-line { color: var(--sa-muted); }
 .subtitle { margin: 0 auto 22px; max-width: 34ch; }
 .auth-form, form { max-width: 100%; }
-.auth-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.auth-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
 .auth-legal { font-size: .76rem; margin-top: 16px; }
 
 /* Rebuilt no-child home scene */
@@ -108,7 +108,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .page-header-spacer { width: 62px; }
 .back-btn { min-width: 62px; padding: 8px 0; text-align: left; }
 .card { padding: 20px; margin-bottom: 14px; }
-.btn, .wizard-next-btn, .intro-btn, .save-btn, .share-btn { min-height: 48px; padding: 12px 18px; border: 0; border-radius: 15px; cursor: pointer; font-weight: 900; transition: transform .18s ease, filter .18s ease; }
+.btn, .wizard-next-btn, .intro-btn, .save-btn, .share-btn { min-height: 48px; padding: 12px 18px; border: 0; border-radius: 15px; cursor: pointer; font-weight: 900; transition: transform .18s ease, filter .18s ease; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .btn:active, .nav-create:active, .story-mode-card:active { transform: scale(.98); }
 .btn.primary, .wizard-next-btn, .intro-btn, .save-btn { color: #fff; background: linear-gradient(135deg, var(--sa-purple), var(--sa-pink)); box-shadow: 0 12px 26px rgba(141,104,255,.28); }
 .btn.secondary, .share-btn { color: var(--sa-gold-light); background: rgba(246,198,91,.09); border: 1px solid var(--sa-line-gold); }
@@ -156,6 +156,18 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .legal-card { color: var(--sa-muted); }
 .legal-card h1, .legal-card h2, .legal-card h3 { color: var(--sa-gold-light); font-family: Georgia, serif; }
 
+.everlasting-setup-overlay { position: fixed; inset: 0; z-index: 420; display: grid; place-items: center; padding: 20px; background: rgba(3,4,16,.84); backdrop-filter: blur(12px); }
+.everlasting-setup-card { position: relative; width: min(100%, 480px); max-height: min(760px, 92dvh); overflow-y: auto; padding: 32px 22px 22px; border: 1px solid var(--sa-line-gold); border-radius: 28px; background: linear-gradient(155deg, rgba(37,39,91,.98), rgba(13,16,40,.98)); box-shadow: 0 24px 80px rgba(0,0,0,.42); text-align: center; }
+.everlasting-setup-icon { margin-bottom: 8px; font-size: 2rem; }
+.everlasting-setup-card h2 { margin: 0; color: var(--sa-gold-light); font-family: Georgia, serif; font-size: 1.9rem; }
+.everlasting-setup-child { min-height: 1.4em; margin: 8px 0 18px; color: var(--sa-soft); font-weight: 800; }
+.everlasting-setup-question { margin: 0 0 12px; color: var(--sa-text); font-size: 1.08rem; font-weight: 800; }
+.everlasting-setup-card .text-input { margin: 0; text-align: left; }
+.everlasting-setup-hint { margin: 10px 0 16px; color: var(--sa-muted); font-size: .82rem; }
+.everlasting-setup-worlds { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 4px 0 22px; }
+.everlasting-world-choice.selected { color: #171225; border-color: var(--sa-gold); background: var(--sa-gold); box-shadow: 0 8px 18px rgba(246,198,91,.22); }
+.everlasting-setup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
 /* Navigation: quiet, compact, and readable */
 .bottom-nav { position: fixed; left: 18px; right: 18px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); height: var(--sa-nav); display: flex; align-items: center; gap: 2px; padding: 6px 8px; z-index: 100; border: 1px solid rgba(246,198,91,.20); border-radius: 22px; background: rgba(8,11,32,.82); box-shadow: 0 14px 34px rgba(0,0,0,.34); backdrop-filter: blur(20px) saturate(1.2); }
 .nav-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; color: #7f84a4; border: 0; background: transparent; cursor: pointer; }
@@ -175,9 +187,14 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .toggle-label input:checked + .toggle-slider { background: var(--sa-purple); }
 .toggle-label input:checked + .toggle-slider::before { transform: translateX(18px); }
 .toggle-label input:focus-visible + .toggle-slider { outline: 3px solid var(--sa-gold); outline-offset: 3px; }
-.loading-overlay { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: rgba(5,7,20,.88); backdrop-filter: blur(14px); }
-.loading-content { text-align: center; color: var(--sa-gold-light); }
-.modal-overlay, .fm-modal-overlay { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px; background: rgba(3,4,16,.78); backdrop-filter: blur(10px); }
+	.loading-overlay { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: rgba(5,7,20,.88); backdrop-filter: blur(14px); }
+	.loading-content { text-align: center; color: var(--sa-gold-light); }
+	.consent-banner { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgba(3,4,16,.86); backdrop-filter: blur(12px); color: var(--sa-text); text-align: center; font-family: var(--font); }
+	.consent-content { width: min(100%, 480px); padding: 28px 22px 24px; border: 1px solid var(--sa-line-gold); border-radius: 26px; background: linear-gradient(155deg, rgba(37,39,91,.98), rgba(13,16,40,.98)); box-shadow: 0 24px 80px rgba(0,0,0,.46); line-height: 1.6; }
+	.consent-content strong { display: block; margin-bottom: 10px; color: var(--sa-gold-light); font-family: Georgia, serif; font-size: 1.45rem; }
+	.consent-content a { color: var(--sa-gold-light); font-weight: 800; }
+	.consent-btn { margin-top: 18px; }
+	.modal-overlay, .fm-modal-overlay { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px; background: rgba(3,4,16,.78); backdrop-filter: blur(10px); }
 .delete-modal-card, .fm-modal { width: min(100%, 480px); padding: 22px; border: 1px solid var(--sa-line-gold); border-radius: 24px; background: var(--sa-surface-strong); }
 
 @keyframes sa-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -301,6 +318,25 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
   box-shadow: 0 20px 38px rgba(3, 4, 18, .28), 0 0 24px rgba(247, 201, 104, .08);
 }
 
+.everlasting-feature-card {
+  margin-top: 14px;
+  padding: 18px;
+  border: 1px solid rgba(245, 197, 66, .45);
+  border-radius: 20px;
+  background: linear-gradient(145deg, #3B2D14 0%, #261D0D 100%);
+  box-shadow: 0 18px 38px rgba(3, 4, 18, .24), inset 0 1px 0 rgba(255, 248, 231, .08);
+}
+.everlasting-feature-card h3 { margin: 0 0 6px; color: #F5C542; font-family: Georgia, serif; font-size: 1.2rem; }
+.everlasting-feature-subtitle { margin: 0 0 14px; color: #FFF8E7; font-size: .88rem; line-height: 1.55; }
+.everlasting-world-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.everlasting-world-pill { min-height: 38px; padding: 8px 14px; color: #FFF8E7; border: 1px solid rgba(245, 197, 66, .42); border-radius: 999px; background: rgba(245, 197, 66, .10); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); transition: background .2s ease, border-color .2s ease, transform .2s ease; }
+.everlasting-world-pill:hover, .everlasting-world-pill:focus-visible { color: #261D0D; border-color: #F5C542; background: #F5C542; transform: translateY(-2px); }
+.everlasting-interests-pill { color: #F5C542; background: rgba(245, 197, 66, .18); }
+body.dyslexia .everlasting-feature-card { background: #FAF6EE; color: #1F2421; }
+body.dyslexia .everlasting-feature-card h3, body.dyslexia .everlasting-feature-subtitle { color: #1F2421; }
+body.dyslexia .everlasting-world-pill { color: #1F2421; border-color: rgba(31, 36, 33, .42); background: rgba(31, 36, 33, .06); }
+body.neuro .everlasting-world-pill:hover, body.neuro .everlasting-world-pill:focus-visible { transform: none; }
+
 .btn.primary, .wizard-next-btn, .intro-btn, .save-btn {
   background: linear-gradient(120deg, #8b6cff 0%, #b477ef 46%, #ee86d2 100%);
   box-shadow: 0 14px 30px rgba(139, 108, 255, .26), inset 0 1px 0 rgba(255,255,255,.24);
@@ -369,13 +405,19 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 }
 body.dyslexia, body.dyslexia *, body.dyslexia *::before, body.dyslexia *::after,
 .reading-mode.dyslexia, .reading-mode.dyslexia * {
-  /* Verdana is a distinct, locally available fallback when web fonts are offline. */
-  font-family: "Lexend Reading", Verdana, "Segoe UI", sans-serif !important;
-  letter-spacing: .03em !important;
+  /* OpenDyslexic is preferred; the remaining fallbacks stay stable offline. */
+  font-family: "OpenDyslexic", "Lexend Reading", Verdana, "Segoe UI", sans-serif !important;
+  letter-spacing: 0.06em !important;
+  word-spacing: 0.16em !important;
+  text-align: left !important;
 }
+body.dyslexia .reading-mode, .reading-mode.dyslexia { background: #FAF6EE !important; color: #1F2421 !important; }
+body.dyslexia .reading-text, .reading-mode.dyslexia .reading-text,
+body.dyslexia .story-paragraph, .reading-mode.dyslexia .story-paragraph,
+body.dyslexia .reading-text, .reading-mode.dyslexia .reading-text { line-height: 1.85 !important; }
 body.dyslexia p, body.dyslexia label, body.dyslexia .hint,
 body.dyslexia input, body.dyslexia select, body.dyslexia textarea,
-.reading-mode.dyslexia .reading-text, .reading-mode.dyslexia .story-paragraph { line-height: 1.8; }
+.reading-mode.dyslexia .reading-text, .reading-mode.dyslexia .story-paragraph { line-height: 1.85; }
 body.neuro, body.neuro button, body.neuro input, body.neuro select, body.neuro textarea,
 body.neuro .hint, body.neuro p, body.neuro label, body.neuro span,
 .reading-mode.neuro { line-height: 1.75; }
@@ -398,6 +440,8 @@ body.neuro .hint, body.neuro p, .reading-mode.neuro .reading-text,
   background: var(--sa-gold);
   border-color: var(--sa-gold);
 }
+
+.accessibility-toggle-row .toggle-label.active { outline: 2px solid var(--sa-gold); outline-offset: 3px; border-radius: 10px; }
 
 /* Disable, rather than accelerate, infinite effects and their pseudo-elements. */
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
-import { GoogleGenAI } from "@google/genai";
 import { GEMINI_MODEL } from "./ai-service.js";
+import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { addSpend } from "../middleware/budget-guard.js";
 import { normalizeContentLanguage, hasEnglishLeak, hasExpectedScript } from "../public/modules/story-locale.js";
 
@@ -45,8 +45,8 @@ export function validateStoryTranslation(result, original, language) {
 export async function translateStoryContent({ title, text, language, sourceLanguage = null, preserveNames = [] }, { generateContent } = {}) {
   const target = normalizeContentLanguage(language, null);
   if (!target) throw new Error("STORY_LANGUAGE_UNSUPPORTED");
-  if (!generateContent && !process.env.GEMINI_API_KEY) throw new Error("AI_UNCONFIGURED");
-  const client = generateContent ? null : new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  if (!generateContent && !isVertexConfigured()) throw new Error("AI_UNCONFIGURED");
+  const client = generateContent ? null : createVertexClient();
   const call = generateContent || client.models.generateContent.bind(client.models);
   const response = await call({
     model: GEMINI_MODEL,

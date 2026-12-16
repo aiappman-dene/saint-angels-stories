@@ -12,6 +12,7 @@ import {
   getDoc,
   updateDoc,
   setDoc,
+  deleteDoc,
   deleteField,
 } from "../vendor/firebase/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
@@ -502,6 +503,16 @@ export async function loadChildren(snap) {
           id: child?.id || createChildId(),
         }))
       : [];
+    state.cachedEverlastingThreads = {};
+    await Promise.all(state.cachedChildren.map(async (child) => {
+      if (!child?.id) return;
+      try {
+        const threadSnap = await getDoc(doc(db, "users", state.currentUser.uid, "children", child.id, "everlastingThread", "current"));
+        if (threadSnap.exists()) state.cachedEverlastingThreads[child.id] = threadSnap.data();
+      } catch (error) {
+        console.warn("Everlasting thread load skipped:", error?.code || error?.message || error);
+      }
+    }));
     state.guestChildMode       = false;
     state.cachedStreaks          = data.streaks && typeof data.streaks === "object" ? data.streaks : {};
     state.cachedLibrary         = Array.isArray(data.library) ? data.library : [];
@@ -569,6 +580,15 @@ export async function saveContinuationToFirestore(continuationData) {
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { continuation: continuationData });
+    if (continuationData?.childId) {
+      await saveEverlastingThread(continuationData.childId, {
+        ...state.cachedEverlastingThreads[continuationData.childId],
+        paused: false,
+        updatedAt: new Date().toISOString(),
+        continuitySummary: continuationData.summary || "",
+        pendingChapter: continuationData,
+      });
+    }
   } catch (e) {
     console.error("Continuation save failed:", e.code || e.message);
   }
@@ -588,4 +608,39 @@ export async function clearContinuationFromFirestore() {
   } catch (e) {
     console.error("Continuation clear failed:", e.code || e.message);
   }
+}
+
+function everlastingThreadRef(childId) {
+  if (!state.currentUser || !childId) return null;
+  return doc(db, "users", state.currentUser.uid, "children", String(childId), "everlastingThread", "current");
+}
+
+export async function saveEverlastingThread(childId, threadData) {
+  if (!childId) return;
+  state.cachedEverlastingThreads[childId] = { ...state.cachedEverlastingThreads[childId], ...threadData };
+  try { localStorage.setItem(`everlastingThread:${childId}`, JSON.stringify(state.cachedEverlastingThreads[childId])); } catch {}
+  const ref = everlastingThreadRef(childId);
+  if (ref) await setDoc(ref, state.cachedEverlastingThreads[childId], { merge: true });
+}
+
+export async function setEverlastingThreadPaused(childId, paused) {
+  await saveEverlastingThread(childId, { paused: Boolean(paused), updatedAt: new Date().toISOString() });
+}
+
+export async function resetEverlastingThread(childId) {
+  const next = { childId, paused: false, chapterCount: 0, continuitySummary: "", chapters: [], updatedAt: new Date().toISOString() };
+  state.cachedEverlastingThreads[childId] = next;
+  state.cachedContinuation = null;
+  try { localStorage.removeItem(`everlastingThread:${childId}`); } catch {}
+  const ref = everlastingThreadRef(childId);
+  if (ref) await setDoc(ref, next);
+  if (state.currentUser) await updateDoc(doc(db, "users", state.currentUser.uid), { continuation: deleteField() });
+}
+
+export async function deleteEverlastingThread(childId) {
+  delete state.cachedEverlastingThreads[childId];
+  if (state.cachedContinuation?.childId === childId) state.cachedContinuation = null;
+  try { localStorage.removeItem(`everlastingThread:${childId}`); } catch {}
+  const ref = everlastingThreadRef(childId);
+  if (ref) await deleteDoc(ref);
 }

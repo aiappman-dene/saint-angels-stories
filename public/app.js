@@ -40,13 +40,14 @@ import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
 import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js?v=20261209f';
 import { state } from './modules/app-state.js';
+import { readAccessibilityPreferences, writeAccessibilityPreferences, normalizeAccessibilityProfile } from './modules/accessibility.js';
 import { normalizeContentLanguage, storedStoryLanguage, isEnglishContent } from './modules/story-locale.js';
 import { createStoryViewGuard } from './modules/story-reader.js';
 import { showToast } from './modules/toast.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20261209f';
 import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, getSavedStoryTitle, translateStoryForReading, configure as configureLibrary } from './modules/library.js?v=20261209f';
 import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
-import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, getChildEditIndex, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
+import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, getChildEditIndex, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, saveEverlastingThread, setEverlastingThreadPaused, resetEverlastingThread, deleteEverlastingThread, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
 import { configureProfileLocalization, displayProfileInterests, translatePrivateText } from './modules/profile-localization.js?v=20261209f';
 
 // =============================================================================
@@ -179,6 +180,8 @@ function setupWelcomeStars() {
 // =============================================================================
 let teddyCount = null;
 let teddyLastReset = null;
+let monthlyStoriesRemaining = null;
+let bonusStoriesRemaining = null;
 let teddyGlowTimeout = null;
 
 async function fetchTeddyCount() {
@@ -189,6 +192,8 @@ async function fetchTeddyCount() {
     if (!res.ok) throw new Error("Failed to fetch teddies");
     const data = await res.json();
     teddyCount = data.teddies_remaining;
+    monthlyStoriesRemaining = Number.isFinite(Number(data.monthly_remaining)) ? Number(data.monthly_remaining) : null;
+    bonusStoriesRemaining = Number.isFinite(Number(data.bonus_credits)) ? Number(data.bonus_credits) : null;
     teddyLastReset = data.teddies_last_reset;
     // Trust the server on premium status (accounts for dev bypass + subscriptions)
     if (data.is_premium === true) {
@@ -214,6 +219,10 @@ function updateTeddyCounterUI() {
     teddyBtn.appendChild(glow);
   }
   // Low/zero teddy messages
+  const bucketTitle = monthlyStoriesRemaining !== null && bonusStoriesRemaining !== null
+    ? `Monthly: ${monthlyStoriesRemaining} · Bonus: ${bonusStoriesRemaining}`
+    : "";
+  if (bucketTitle) teddyBtn.title = bucketTitle;
   if (teddyCount !== null && teddyCount <= 3) {
     teddyBtn.dataset.i18nTitle = teddyCount === 0 ? "home_no_stories" : "home_low_stories";
     teddyBtn.title = t(teddyBtn.dataset.i18nTitle);
@@ -256,15 +265,7 @@ const accessibilityPreferences = { dyslexia: false, neuro: false };
 
 function loadAccessibilityPreferences() {
   try {
-    const canonical = localStorage.getItem("dt-dyslexia");
-    const legacy = localStorage.getItem("readingDyslexia");
-    // An explicit canonical "0" wins over a stale legacy "1".
-    accessibilityPreferences.dyslexia = (canonical ?? legacy) === "1";
-    accessibilityPreferences.neuro = localStorage.getItem("dt-neuro") === "1";
-    if (canonical === null && legacy !== null) {
-      localStorage.setItem("dt-dyslexia", legacy === "1" ? "1" : "0");
-    }
-    localStorage.removeItem("readingDyslexia");
+    Object.assign(accessibilityPreferences, readAccessibilityPreferences(localStorage));
   } catch {
     // Storage may be unavailable; the controls still work for this session.
   }
@@ -285,9 +286,17 @@ function setAccessibilityMode(mode, enabled) {
   accessibilityPreferences[mode] = Boolean(enabled);
   try {
     // Persist off as well as on; never let a legacy value resurrect the mode.
-    localStorage.setItem(mode === "dyslexia" ? "dt-dyslexia" : "dt-neuro", enabled ? "1" : "0");
-    if (mode === "dyslexia") localStorage.removeItem("readingDyslexia");
+    writeAccessibilityPreferences(localStorage, accessibilityPreferences);
   } catch {}
+  if (state.currentUser) {
+    void setDoc(doc(db, "users", state.currentUser.uid), { accessibility: {
+      ...accessibilityPreferences,
+      dyslexiaMode: accessibilityPreferences.dyslexia,
+      neurodivergentMode: accessibilityPreferences.neuro,
+    } }, { merge: true }).catch((error) => {
+      console.warn("Accessibility preference save failed:", error?.code || error?.message || error);
+    });
+  }
   applyAccessibilityState();
 }
 
@@ -305,6 +314,8 @@ function applyAccessibilityState() {
   const neuroToggle = document.getElementById("neuroToggle");
   if (dyslexiaToggle) dyslexiaToggle.checked = dyslexiaOn;
   if (neuroToggle) neuroToggle.checked = neuroOn;
+  dyslexiaToggle?.closest(".toggle-label")?.classList.toggle("active", dyslexiaOn);
+  neuroToggle?.closest(".toggle-label")?.classList.toggle("active", neuroOn);
   const dyslexiaBtn = document.getElementById("toggleDyslexiaFont");
   if (dyslexiaBtn) {
     dyslexiaBtn.classList.toggle("active", dyslexiaOn);
@@ -748,11 +759,41 @@ window.startFeeling = function (situation) {
   });
 };
 
-window.startWorld = function (world) {
-  handleGenerate({
-    mode: "custom",
-    idea: world
+let _everlastingSetupWorld = "toyland";
+
+window.openEverlastingSetup = function (world = "toyland") {
+  _everlastingSetupWorld = world;
+  const modal = document.getElementById("everlastingSetupModal");
+  const child = getSelectedChild();
+  const childLabel = document.getElementById("everlastingSetupChild");
+  if (childLabel) childLabel.textContent = child?.name ? t("story_for", { name: child.name }) : "";
+  document.querySelectorAll(".everlasting-world-choice").forEach((button) => {
+    button.classList.toggle("selected", button.dataset.world === _everlastingSetupWorld);
+    button.setAttribute("aria-pressed", String(button.dataset.world === _everlastingSetupWorld));
   });
+  if (modal) {
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+    document.getElementById("everlastingInterestInput")?.focus();
+  }
+};
+
+window.closeEverlastingSetup = function () {
+  const modal = document.getElementById("everlastingSetupModal");
+  if (modal) { modal.classList.add("hidden"); modal.setAttribute("aria-hidden", "true"); }
+};
+
+window.confirmEverlastingSetup = function () {
+  const interest = document.getElementById("everlastingInterestInput")?.value?.trim() || "";
+  const child = getSelectedChild();
+  const selectedWorldLabel = document.querySelector(`.everlasting-world-choice[data-world="${CSS.escape(_everlastingSetupWorld)}"]`)?.textContent?.trim() || _everlastingSetupWorld;
+  const idea = [selectedWorldLabel, interest].filter(Boolean).join("; ");
+  window.closeEverlastingSetup();
+  handleGenerate({ mode: "custom", idea, childId: child?.id, everlastingStory: true });
+};
+
+window.startWorld = function (world) {
+  window.openEverlastingSetup(world);
 };
 
 // Production-quality bedtime story generator
@@ -935,6 +976,10 @@ async function loadUserProfile(snap) {
       return { isNewUser: true };
     }
     const data = userSnap.data();
+    const profileAccessibility = normalizeAccessibilityProfile(data.accessibility);
+    Object.assign(accessibilityPreferences, profileAccessibility);
+    try { writeAccessibilityPreferences(localStorage, accessibilityPreferences); } catch {}
+    applyAccessibilityState();
     // language === null means signup created the doc but the user hasn't
     // chosen a language yet — treat as new user and show the language screen.
     if (data.language === null) {
@@ -1167,6 +1212,50 @@ async function recordStoryUsed() {
   }
 }
 
+async function verifyNativePurchase(purchase) {
+  if (!IS_NATIVE_ANDROID || !state.currentUser || !purchase?.purchaseToken || !purchase?.productId) return false;
+  const token = await state.currentUser.getIdToken();
+  const purchaseType = purchase.productId === window.SaintAngelsPlayProducts?.subscription ? "subscription" : "pack";
+  const response = await fetch(`${API_BASE}/api/google-play/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      productId: purchase.productId,
+      purchaseToken: purchase.purchaseToken,
+      packageName: purchase.packageName || "com.saintangelsstories.app",
+      purchaseType,
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Google Play purchase verification failed.");
+  if (Number.isFinite(Number(data.monthlyRemaining))) monthlyStoriesRemaining = Number(data.monthlyRemaining);
+  if (Number.isFinite(Number(data.bonusCredits))) bonusStoriesRemaining = Number(data.bonusCredits);
+  teddyCount = monthlyStoriesRemaining + bonusStoriesRemaining;
+  updateTeddyCounterUI();
+  await window.SaintAngelsBilling.clearPendingPurchase?.({ purchaseToken: purchase.purchaseToken });
+  return true;
+}
+
+async function flushPendingGooglePlayPurchases({ restore = false } = {}) {
+  if (!IS_NATIVE_ANDROID || !state.currentUser) return;
+  try {
+    const result = restore
+      ? await window.SaintAngelsBilling.restorePurchases()
+      : await window.SaintAngelsBilling.getPendingPurchases();
+    const purchases = Array.isArray(result) ? result : (result?.purchases || []);
+    for (const purchase of purchases) {
+      try { await verifyNativePurchase(purchase); } catch (error) {
+        console.warn("[GooglePlay] pending verification deferred:", error.message);
+      }
+    }
+    await fetchTeddyCount();
+  } catch (error) {
+    console.warn("[GooglePlay] pending purchase scan failed:", error.message);
+  }
+}
+
+window.restoreGooglePlayPurchases = () => flushPendingGooglePlayPurchases({ restore: true });
+
 async function handleSubscribe(type = "subscription") {
   const isSub = type === "subscription";
   const btn = isSub
@@ -1189,22 +1278,9 @@ async function handleSubscribe(type = "subscription") {
         showToast(t("purchase_login_required"), "info");
         return;
       }
-      const purchase = await billing.purchase(type);
-      const verifyResponse = await fetch(`${API_BASE}/api/google-play/verify`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          productId: purchase.productId,
-          purchaseToken: purchase.purchaseToken,
-          packageName: "com.saintangelsstories.app",
-          purchaseType: type,
-        }),
-      });
-      const verification = await verifyResponse.json().catch(() => ({}));
-      if (!verifyResponse.ok) throw new Error(verification.error || "Google Play purchase verification failed.");
+      const nativePurchaseType = type === "pack" ? "topup" : type;
+      const purchase = await billing.purchase(nativePurchaseType);
+      await verifyNativePurchase(purchase);
       trackEvent("google_play_purchase_verified", { type });
       showToast(t("purchase_verified"), "success");
       return;
@@ -1249,8 +1325,7 @@ function getGuestCheckoutSessionFromUrl() {
   return null;
 }
 
-function showSoftPremiumUpsell(childName) {
-  if (isReadingModeOpen()) return;
+function showSoftPremiumUpsell(childName, starter = null) {
   const existing = document.getElementById("softUpsellCard");
   if (existing) existing.remove();
 
@@ -1266,6 +1341,7 @@ function showSoftPremiumUpsell(childName) {
         <p class="guest-soft-upsell-subtitle"></p>
       </div>
       <div class="guest-soft-upsell-actions">
+        ${starter?.remaining > 0 ? `<button id="starterNextBtn" class="btn primary" data-i18n="continue_sequel_btn">${t("continue_sequel_btn")}</button>` : ""}
         <button id="softUpsellClose" class="btn secondary" data-i18n="upsell_later">${t("upsell_later")}</button>
         <button id="softUpsellBuy" class="btn primary" data-i18n="purchase_monthly_price">${t("purchase_monthly_price")}</button>
       </div>
@@ -1274,6 +1350,10 @@ function showSoftPremiumUpsell(childName) {
   upsellChildNames.set(card, childName);
   card.querySelector(".guest-soft-upsell-subtitle").textContent = t("upsell_taste_copy", { name: childName || t("your_child") });
   document.body.appendChild(card);
+  card.querySelector("#starterNextBtn")?.addEventListener("click", () => {
+    card.remove();
+    openGuestOneoffPrompt(starter.sessionId);
+  });
   card.querySelector("#softUpsellClose")?.addEventListener("click", () => card.remove());
   card.querySelector("#softUpsellBuy")?.addEventListener("click", () => {
     card.remove();
@@ -1390,15 +1470,21 @@ function openGuestOneoffPrompt(sessionId) {
         throw new Error(data?.error || "Could not generate your one-off story.");
       }
 
+      const starterRemaining = Number(data.starterStoriesRemaining ?? 0);
+      if (starterRemaining <= 0) {
+        localStorage.removeItem("dt-guest-oneoff-cs");
+        state.guestOneoffSessionId = null;
+      } else {
+        localStorage.setItem("dt-guest-oneoff-cs", sessionId);
+        state.guestOneoffSessionId = sessionId;
+      }
       modal.remove();
-      localStorage.removeItem("dt-guest-oneoff-cs");
-      state.guestOneoffSessionId = null;
 
       const prepared = await prepareGeneratedStory(data, { ...requestToken, childName: name });
       if (!prepared) return;
       displayStory(prepared.title, prepared.text, { childName: name, mode: "random", language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed });
       enterReadingMode();
-      showSoftPremiumUpsell(name);
+      showSoftPremiumUpsell(name, starterRemaining > 0 ? { sessionId, remaining: starterRemaining } : null);
     } catch (error) {
       const msg = String(error?.message || "");
       const paymentError = /payment|checkout|purchase validation/i.test(msg);
@@ -1672,6 +1758,7 @@ function setupReadingModeEvents() {
       const emotionalTone = TONE_BY_MODE[state.currentStoryMode] || "magical and warm";
 
       const continuation = {
+        childId: child.id || "",
         title: state.currentStoryTitle || "",
         summary,
         language: state.currentStoryLanguage,
@@ -2296,7 +2383,8 @@ function updateContinueSection() {
     if (!savedState) {
       try { savedState = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
     }
-    const hasSequel = savedState && savedState.childName === child.name;
+    const hasSequel = savedState && savedState.childName === child.name
+      && state.cachedEverlastingThreads?.[child.id]?.paused !== true;
     sequelBtn.classList.toggle("hidden", !hasSequel);
     if (hasSequel && savedState) {
       sequelBtn.textContent = t("continue_sequel_dynamic", { title: getSavedStoryTitle(stories.find((entry) => entry.title === savedState.title) || { title: savedState.title }) });
@@ -2338,7 +2426,13 @@ function continueLastStory() {
     _recurringCharacters: saved.recurringCharacters || [],
     _lastStorySummary: saved.summary || "",
     _emotionalTone: saved.emotionalTone || "",
+    childId: saved.childId || childIdForName(saved.childName),
+    everlastingStory: true,
   });
+}
+
+function childIdForName(name) {
+  return state.cachedChildren.find((child) => child?.name === name)?.id || "";
 }
 
 // =============================================================================
@@ -2479,8 +2573,47 @@ function renderChildrenList() {
     actions.appendChild(editBtn);
     actions.appendChild(delBtn);
 
+    const thread = state.cachedEverlastingThreads?.[child.id];
+    const threadActions = document.createElement("div");
+    threadActions.className = "everlasting-thread-actions";
+    const threadStatus = document.createElement("span");
+    threadStatus.className = "everlasting-thread-status";
+    threadStatus.textContent = thread?.paused ? t("everlasting_status_paused") : t("everlasting_status_active");
+    const pauseBtn = document.createElement("button");
+    pauseBtn.type = "button";
+    pauseBtn.textContent = thread?.paused ? t("everlasting_resume") : t("everlasting_pause");
+    pauseBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        await setEverlastingThreadPaused(child.id, !state.cachedEverlastingThreads?.[child.id]?.paused);
+        renderChildrenList();
+        updateContinueSection();
+      } catch { showToast(t("alert_save_child_fail"), "error"); }
+    });
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.textContent = t("everlasting_reset");
+    resetBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!confirm(t("everlasting_reset_confirm", { name: child.name }))) return;
+      try { await resetEverlastingThread(child.id); renderChildrenList(); updateContinueSection(); }
+      catch { showToast(t("alert_save_child_fail"), "error"); }
+    });
+    const deleteThreadBtn = document.createElement("button");
+    deleteThreadBtn.type = "button";
+    deleteThreadBtn.className = "delete-child-btn";
+    deleteThreadBtn.textContent = t("everlasting_delete");
+    deleteThreadBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!confirm(t("everlasting_delete_confirm", { name: child.name }))) return;
+      try { await deleteEverlastingThread(child.id); renderChildrenList(); updateContinueSection(); }
+      catch { showToast(t("alert_save_child_fail"), "error"); }
+    });
+    threadActions.append(threadStatus, pauseBtn, resetBtn, deleteThreadBtn);
+
     item.appendChild(info);
     item.appendChild(actions);
+    item.appendChild(threadActions);
     container.appendChild(item);
   });
 
@@ -3219,6 +3352,19 @@ async function handleGenerate(input) {
 
   // Phase 4: inject adaptive intelligence fields — device local time for bedtime-aware pacing
   payload.bedtimeHour = new Date().getHours();
+  payload.dyslexiaFriendly = isDyslexiaModeEnabled();
+  payload.neurodivergentFriendly = isNeuroModeEnabled();
+  payload.dyslexiaMode = payload.dyslexiaFriendly;
+  payload.neurodivergentMode = payload.neurodivergentFriendly;
+  payload.accessibilityPreferences = {
+    dyslexia: payload.dyslexiaFriendly,
+    neurodivergent: payload.neurodivergentFriendly,
+    dyslexiaMode: payload.dyslexiaFriendly,
+    neurodivergentMode: payload.neurodivergentFriendly,
+  };
+  const activeChildForRequest = getSelectedChild();
+  if (activeChildForRequest?.id) payload.childId = activeChildForRequest.id;
+  payload.everlastingStory = Boolean(payload.everlastingStory || payload.seriesContext || _seriesContextOverride || mode === "hero");
   if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
   // ---- Shared AI generation flow ----
@@ -3246,6 +3392,14 @@ async function handleGenerate(input) {
     // are retried up to 2 times with a short delay before ever reaching the
     // procedural fallback. This makes single-server hiccups invisible to users.
     payload.safetyPreferences = state.storySensitivity;
+    let idempotencyKey = null;
+    try {
+      idempotencyKey = localStorage.getItem("dt-active-story-idempotency") || crypto.randomUUID();
+      localStorage.setItem("dt-active-story-idempotency", idempotencyKey);
+    } catch {
+      idempotencyKey = crypto.randomUUID();
+    }
+    payload.idempotencyKey = idempotencyKey;
     let initResponse;
     let initLastError;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -3315,12 +3469,13 @@ async function handleGenerate(input) {
     const jobId = initData?.jobId;
     if (!jobId) throw new Error("No jobId returned from server");
     localStorage.setItem("dt-pending-job", jobId);
-    localStorage.setItem("dt-pending-job-context", JSON.stringify({ jobId, uid: requestToken.uid, token: requestToken, childName: payload.name, mode }));
+    localStorage.setItem("dt-pending-job-context", JSON.stringify({ jobId, idempotencyKey, uid: requestToken.uid, token: requestToken, childName: payload.name, mode }));
 
     // Poll until done (up to 5 minutes, 3s intervals)
     const data = await pollJob(jobId, 5 * 60 * 1000, requestToken.uid);
     if (localStorage.getItem("dt-pending-job") !== jobId) return;
     localStorage.removeItem("dt-pending-job");
+    localStorage.removeItem("dt-active-story-idempotency");
 
     if (data?.fallback) {
       throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
@@ -3688,11 +3843,14 @@ window.beginFromIntro = beginFromIntro;
 
 onAuthStateChanged(auth, async (user) => {
   await authReady;
+  state.startupState = "loading";
   if (user) {
     state.currentUser = user;
+    void flushPendingGooglePlayPurchases();
     const offlineLibrary = await window.OfflineLibrary?.hydrate?.(user.uid);
     if (Array.isArray(offlineLibrary) && offlineLibrary.length) {
       state.cachedLibrary = offlineLibrary;
+      state.startupState = "offline-cache-ready";
       renderLibrary();
     }
     // Auth success must never wait on Firestore or onboarding data.
@@ -3705,6 +3863,7 @@ onAuthStateChanged(auth, async (user) => {
         setTimeout(() => reject(new Error("Firestore profile read timed out")), 5000)
       );
       const userSnap = await Promise.race([getDoc(userDocRef), firestoreTimeout]);
+      state.startupState = "online-ready";
 
       // Language is the first onboarding choice after registration. Do not
       // place a welcome or intro screen in front of this required choice.
@@ -3734,6 +3893,7 @@ onAuthStateChanged(auth, async (user) => {
       await window.OfflineLibrary?.sync?.(user.uid, state.cachedLibrary);
     } catch (err) {
       console.error("[Auth] Post-login setup failed:", err);
+      state.startupState = (Array.isArray(offlineLibrary) && offlineLibrary.length) ? "offline-cache-ready" : "profile-unavailable";
       showToast(t("account_partial_load"), "info");
     }
     checkReturnUser();
@@ -3775,6 +3935,7 @@ onAuthStateChanged(auth, async (user) => {
     refreshTeddyState();
   } else {
     state.currentUser = null;
+    state.startupState = "signed-out";
     state.cachedChildren = [];
     state.cachedStreaks = {};
     state.cachedLibrary = [];
@@ -3798,6 +3959,8 @@ onAuthStateChanged(auth, async (user) => {
     }
   }
 });
+
+window.addEventListener("online", () => { void flushPendingGooglePlayPurchases(); });
 
 // Reading mode events
 setupReadingModeEvents();
@@ -3844,6 +4007,7 @@ window.buyOneStoryFromAuth = () => {
 };
 window.buyPremium = () => handleSubscribe("subscription");
 window.buyPack   = () => handleSubscribe("pack");
+window.restorePurchases = () => window.restoreGooglePlayPurchases?.();
 
 const _subBtn = $("subscribeBtn");
 if (_subBtn) _subBtn.addEventListener("click", () => handleSubscribe("subscription"));
@@ -3891,6 +4055,16 @@ document.getElementById("authForm")?.addEventListener("submit", (e) => e.prevent
 // =============================================================================
 
 document.addEventListener("click", (e) => {
+  const everlastingWorld = e.target.closest(".everlasting-world-choice");
+  if (everlastingWorld) {
+    _everlastingSetupWorld = everlastingWorld.dataset.world || "toyland";
+    document.querySelectorAll(".everlasting-world-choice").forEach((button) => {
+      const selected = button === everlastingWorld;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    return;
+  }
   const btn = e.target.closest("[data-action]");
   if (!btn) return;
   const action = btn.dataset.action;
@@ -3911,11 +4085,14 @@ document.addEventListener("click", (e) => {
     buyPremium:               window.buyPremium,
     buyOneStory:              window.buyOneStory,
     buyPack:                  window.buyPack,
+    restorePurchases:         window.restorePurchases,
     handleGenerate:           () => handleGenerate(arg),
     handleSubscribe:          () => handleSubscribe(arg),
     startCustomStory:         window.startCustomStory,
     startFeeling:             () => window.startFeeling(arg),
     startWorld:               () => window.startWorld(arg),
+    closeEverlastingSetup:    window.closeEverlastingSetup,
+    confirmEverlastingSetup:  window.confirmEverlastingSetup,
     skipChildProfile:         window.skipChildProfile,
     saveChild,
     cancelEditChild,

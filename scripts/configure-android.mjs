@@ -2,6 +2,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 
 const apiBaseUrl = String(process.env.VITE_API_BASE_URL || process.env.API_BASE_URL || "").trim().replace(/\/$/, "");
+const otaManifestUrl = String(process.env.OTA_MANIFEST_URL || "").trim();
+const otaChannel = String(process.env.OTA_CHANNEL || "staging").trim() || "staging";
 if (!/^https:\/\//i.test(apiBaseUrl)) {
   throw new Error("Set VITE_API_BASE_URL to the HTTPS Cloud Run service URL before configuring Android.");
 }
@@ -22,7 +24,7 @@ if (missingFirebase.length) {
 await mkdir("public", { recursive: true });
 await writeFile(
   "public/runtime-config.js",
-  `// Generated for the native Android build.\nwindow.API_BASE_URL = ${JSON.stringify(apiBaseUrl)};\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(firebaseConfig, null, 2)};\n`,
+  `// Generated for the native Android build.\nwindow.API_BASE_URL = ${JSON.stringify(apiBaseUrl)};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(otaManifestUrl)};\nwindow.SAINT_ANGELS_OTA_CHANNEL = ${JSON.stringify(otaChannel)};\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(firebaseConfig, null, 2)};\n`,
   "utf8",
 );
 

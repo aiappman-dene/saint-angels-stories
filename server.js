@@ -95,7 +95,8 @@ const corsMiddleware = cors({
 import { body, validationResult } from "express-validator";
 import fs from "fs";
 import https from "https";
-import crypto from "crypto";
+import crypto from "node:crypto";
+import { OAuth2Client } from "google-auth-library";
 
 // Cost protection & runtime safety
 import { budgetGuard, addSpend }  from "./middleware/budget-guard.js";
@@ -149,6 +150,11 @@ import {
 } from "./middleware/autonomous-recovery.js";
 import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, refundGuestOneoffClaim, cancelSubscription } from "./stripe.js";
 import { generateStory as generateGeminiStory, createLocalFallback } from "./services/ai-service.js";
+import { isVertexConfigured } from "./services/genai-client.js";
+import { enqueueStoryTask, isStoryQueueEnabled } from "./services/story-queue.js";
+import { normalizeIdempotencyKey } from "./services/story-task-contract.js";
+import { parseRtdnEnvelope, classifyRtdnEvent } from "./services/google-play-billing.js";
+import { createGooglePlayClient, verifyAndGrantPurchase, processRtdnPurchase } from "./services/google-play-entitlements.js";
 import { registerProfileLocalizationRoutes } from "./services/profile-localization.js";
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
@@ -157,8 +163,7 @@ import { isContentLanguage, normalizeContentLanguage, isEnglishContent } from ".
 // =============================================================================
 // Environment / config
 // =============================================================================
-const API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const AI_ENABLED = Boolean(API_KEY);
+const AI_ENABLED = isVertexConfigured();
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "";
 const REQUIRE_AUTH_FOR_AI_ROUTES = process.env.REQUIRE_AUTH_FOR_AI_ROUTES !== "false";
 const REQUIRE_APP_CHECK = true;
@@ -203,6 +208,34 @@ async function recordSharedThemeKeywords(db, keywords, language) {
 // App init
 // =============================
 const app = express();
+
+// Worker endpoint. Cloud Run IAM is only the outer boundary; verify the
+// Cloud Tasks OIDC token here as well so SERVICE_ROLE cannot be forged.
+app.post("/internal/story-worker", express.json({ limit: "8kb" }), async (req, res) => {
+  if (process.env.SERVICE_ROLE !== "worker") return res.status(404).json({ error: "not_found" });
+  const authHeader = req.get("authorization") || "";
+  const bearer = authHeader.match(/^Bearer\s+(.+)$/i);
+  const expectedAudience = String(process.env.WORKER_OIDC_AUDIENCE || process.env.BASE_URL || "").replace(/\/$/, "");
+  const expectedEmail = String(process.env.WORKER_OIDC_SERVICE_ACCOUNT || "").trim().toLowerCase();
+  if (!bearer || !expectedAudience || !expectedEmail) return res.status(401).json({ error: "worker_auth_failed" });
+  const jobId = String(req.body?.jobId || "");
+  if (!/^[0-9a-f-]{36}$/iu.test(jobId)) return res.status(400).json({ error: "invalid_job" });
+  try {
+    const db = getFirestoreDb();
+    const ticket = await new OAuth2Client().verifyIdToken({ idToken: bearer[1], audience: expectedAudience });
+    const payload = ticket.getPayload() || {};
+    const issuer = String(payload.iss || "");
+    if (issuer !== "https://accounts.google.com" && issuer !== "accounts.google.com") throw new Error("WORKER_OIDC_ISSUER_INVALID");
+    if (payload.email_verified !== true || String(payload.email || "").toLowerCase() !== expectedEmail) throw new Error("WORKER_OIDC_CALLER_INVALID");
+    const jobSnap = await db.collection(JOBS_COLLECTION).doc(jobId).get();
+    if (!jobSnap.exists || !jobSnap.data()?.uid) return res.status(404).json({ error: "job_not_found" });
+    const processed = await processFirestoreJob(jobId, db);
+    return processed === false ? res.status(500).json({ error: "worker_failed" }) : res.status(204).end();
+  } catch (error) {
+    logEvent(`[WORKER] task failed job=${jobId}: ${error.message}`);
+    return res.status(500).json({ error: "worker_failed" });
+  }
+});
 
 // Security Headers
 app.use(helmet({
@@ -312,6 +345,18 @@ function addOneMonth(ts) {
   return d.getTime();
 }
 
+function billingLedgerRef(db, uid) {
+  return db.collection("users").doc(uid).collection("billing").doc("ledger");
+}
+
+function readBillingBuckets(userData = {}, ledgerData = {}) {
+  return {
+    monthlyRemaining: Math.max(0, Number(ledgerData.monthlyRemaining ?? userData.monthlyRemaining ?? userData.storiesRemaining ?? 0)),
+    bonusCredits: Math.max(0, Number(ledgerData.bonusCredits ?? userData.bonusCredits ?? userData.extraStoryCredits ?? 0)),
+    starterCredits: Math.max(0, Number(ledgerData.starterCredits ?? userData.starterCredits ?? 0)),
+  };
+}
+
 // Idempotent monthly reset — safe to call on every generate request.
 // Returns the (possibly updated) user data so callers avoid a second DB read.
 async function ensureSubscriptionFresh(uid, userData, db) {
@@ -320,13 +365,25 @@ async function ensureSubscriptionFresh(uid, userData, db) {
 
   const now = Date.now();
   const reset = {
-    storiesRemaining: 40,
+    storiesRemaining: 30,
     subscriptionStartDate: now,
     subscriptionEndDate: addOneMonth(now),
   };
-  await db.collection("users").doc(uid).set(reset, { merge: true });
+  await db.runTransaction(async (tx) => {
+    const userRef = db.collection("users").doc(uid);
+    const ledgerRef = billingLedgerRef(db, uid);
+    tx.set(userRef, { ...reset, monthlyRemaining: 30 }, { merge: true });
+    tx.set(ledgerRef, {
+      uid,
+      monthlyRemaining: 30,
+      bonusCredits: Number(userData.bonusCredits ?? userData.extraStoryCredits ?? 0),
+      billingCycleStart: now,
+      billingCycleEnd: reset.subscriptionEndDate,
+      updatedAt: now,
+    }, { merge: true });
+  });
   logEvent(`[SUBSCRIPTION] Monthly reset for ${uid}`);
-  return { ...userData, ...reset };
+  return { ...userData, ...reset, monthlyRemaining: 30 };
 }
 
 // Total paid credits a user has right now — sum, not nullish-coalesce.
@@ -334,35 +391,58 @@ async function ensureSubscriptionFresh(uid, userData, db) {
 // was 0 (a real value, not null), so a subscribed user with both buckets
 // only saw the first number. Always sum.
 function getTotalCredits(userData = {}) {
-  const subBucket = Number(userData.storiesRemaining || 0);
-  const extras   = Number(userData.extraStoryCredits || 0);
+  const subBucket = Number(userData.monthlyRemaining ?? userData.storiesRemaining ?? 0);
+  const extras   = Number(userData.bonusCredits ?? userData.extraStoryCredits ?? 0);
+  const starter = Number(userData.starterCredits ?? 0);
   const oneOff   = userData.oneOffAvailable ? 1 : 0;
-  return subBucket + extras + oneOff;
+  return subBucket + extras + starter + oneOff;
+}
+
+function idempotencyDocId(key) {
+  return crypto.createHash("sha256").update(String(key)).digest("hex");
 }
 
 // Consume one story credit in a Firestore transaction so concurrent Cloud Run
-// instances cannot spend the same balance or drive a bucket negative.
-async function consumeStory(uid, userData, db) {
+// instances cannot spend the same balance or drive a bucket negative. When a
+// client key is supplied, the key reservation and credit deduction are atomic.
+async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = null } = {}) {
   const ref = db.collection("users").doc(uid);
+  const ledgerRef = billingLedgerRef(db, uid);
+  const idemRef = idempotencyKey ? db.collection("storyIdempotency").doc(idempotencyDocId(idempotencyKey)) : null;
   return db.runTransaction(async (tx) => {
+    if (idemRef) {
+      const idem = await tx.get(idemRef);
+      if (idem.exists) {
+        const record = idem.data() || {};
+        if (record.uid !== uid) throw new Error("IDEMPOTENCY_KEY_OWNER_MISMATCH");
+        return { ok: true, reused: true, jobId: record.jobId, consumed: null };
+      }
+    }
     const snap = await tx.get(ref);
     const current = snap.exists ? snap.data() : (userData || {});
-    if (!current.isSubscribed) {
-      if (current.oneOffAvailable === true) {
-        tx.update(ref, { oneOffAvailable: false });
-        return { ok: true, consumed: "oneOff" };
-      }
-      return { ok: false, message: "✨ Unlock a story to begin your child's adventure" };
+    const ledgerSnap = await tx.get(ledgerRef);
+    const buckets = readBillingBuckets(current, ledgerSnap.exists ? ledgerSnap.data() : {});
+    let consumed = null;
+    if (buckets.monthlyRemaining > 0) {
+      tx.set(ledgerRef, { uid, monthlyRemaining: FieldValue.increment(-1), updatedAt: Date.now() }, { merge: true });
+      tx.update(ref, { monthlyRemaining: FieldValue.increment(-1), storiesRemaining: FieldValue.increment(-1) });
+      consumed = "monthlyRemaining";
+    } else if (buckets.starterCredits > 0) {
+      tx.set(ledgerRef, { uid, starterCredits: FieldValue.increment(-1), updatedAt: Date.now() }, { merge: true });
+      tx.update(ref, { starterCredits: FieldValue.increment(-1) });
+      consumed = "starterCredits";
+    } else if (buckets.bonusCredits > 0) {
+      tx.set(ledgerRef, { uid, bonusCredits: FieldValue.increment(-1), updatedAt: Date.now() }, { merge: true });
+      tx.update(ref, { bonusCredits: FieldValue.increment(-1), extraStoryCredits: FieldValue.increment(-1) });
+      consumed = "bonusCredits";
+    } else if (current.oneOffAvailable === true) {
+      tx.update(ref, { oneOffAvailable: false });
+      consumed = "oneOff";
+    } else {
+      return { ok: false, message: "🌙 Tonight's stories are complete. Continue the magic with 10 more stories, or rest until tomorrow." };
     }
-    if (Number(current.storiesRemaining || 0) > 0) {
-      tx.update(ref, { storiesRemaining: FieldValue.increment(-1) });
-      return { ok: true, consumed: "storiesRemaining" };
-    }
-    if (Number(current.extraStoryCredits || 0) > 0) {
-      tx.update(ref, { extraStoryCredits: FieldValue.increment(-1) });
-      return { ok: true, consumed: "extraStoryCredits" };
-    }
-    return { ok: false, message: "🌙 Tonight's stories are complete. Continue the magic with 10 more stories, or rest until tomorrow." };
+    if (idemRef) tx.create(idemRef, { uid, jobId, idempotencyKey, consumed, createdAt: Date.now() });
+    return { ok: true, consumed };
   });
 }
 
@@ -372,6 +452,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
   if (!consumed) return;
   if (!db) return;
   const userRef = db.collection("users").doc(uid);
+  const billingRef = billingLedgerRef(db, uid);
   const ledgerRef = jobId ? db.collection("creditRefunds").doc(jobId) : null;
   await db.runTransaction(async (tx) => {
     if (ledgerRef) {
@@ -379,7 +460,17 @@ async function refundStory(uid, consumed, db, jobId = null) {
       if (existing.exists) return;
     }
     if (consumed === "oneOff") tx.update(userRef, { oneOffAvailable: true });
-    else tx.update(userRef, { [consumed]: FieldValue.increment(1) });
+    else if (consumed === "starterCredits") {
+      tx.set(billingRef, { uid, starterCredits: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
+      tx.update(userRef, { starterCredits: FieldValue.increment(1) });
+    }
+    else if (consumed === "monthlyRemaining" || consumed === "storiesRemaining") {
+      tx.set(billingRef, { uid, monthlyRemaining: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
+      tx.update(userRef, { monthlyRemaining: FieldValue.increment(1), storiesRemaining: FieldValue.increment(1) });
+    } else {
+      tx.set(billingRef, { uid, bonusCredits: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
+      tx.update(userRef, { bonusCredits: FieldValue.increment(1), extraStoryCredits: FieldValue.increment(1) });
+    }
     if (ledgerRef) tx.create(ledgerRef, { uid, consumed, refundedAt: Date.now() });
   });
   logEvent(`[REFUND] ${consumed} refunded for ${uid}`);
@@ -407,6 +498,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("customIdea").optional().isString().isLength({ max: 200 }).trim(),
       body("therapeuticSituation").optional().isString().isLength({ max: 200 }).trim(),
       body("seriesContext").optional().isString().isLength({ max: 700 }).trim(),
+      body("childId").optional().isString().isLength({ max: 80 }).trim(),
+      body("everlastingStory").optional().isBoolean(),
       body("childWish").optional().isString().isLength({ max: 120 }).trim(),
       body("appearance").optional().isString().isLength({ max: 200 }).trim(),
       body("dayBeats").optional().isString().isLength({ max: 400 }).trim(),
@@ -425,6 +518,11 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("sharedThemeConsent").optional().isBoolean(),
       body("sharedThemeKeywords").optional().isArray({ max: 10 }),
       body("safetyPreferences").optional().isObject(),
+      body("dyslexiaFriendly").optional().isBoolean(),
+      body("neurodivergentFriendly").optional().isBoolean(),
+      body("dyslexiaMode").optional().isBoolean(),
+      body("neurodivergentMode").optional().isBoolean(),
+      body("accessibilityPreferences").optional().isObject(),
     ],
     async (req, res) => {
       // Hoisted so the outer catch can release activeRequests if anything
@@ -433,6 +531,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
       let db = null;
       let jobId = null;
       let hasPersistentLock = false;
+      let idempotencyKey = null;
       try {
         // Fail fast and visibly when AI is unconfigured, instead of accepting
         // the request, creating a job, and letting the client poll a doomed
@@ -453,7 +552,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, safetyPreferences: rawSafetyPreferences } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childId: rawChildId, everlastingStory, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -468,6 +567,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const cleanSeriesContext = seriesContext
           ? String(seriesContext).replace(/[<>{}\[\]]/g, "").trim().substring(0, 700)
           : null;
+        const cleanChildId = rawChildId ? String(rawChildId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) : null;
         const cleanWish = childWish ? sanitizeInput(childWish) : null;
         const cleanAppearance = appearance ? sanitizeInput(appearance) : null;
         // dayBeats is up to 400 chars — use a longer sanitizer pass
@@ -576,6 +676,16 @@ async function refundStory(uid, consumed, db, jobId = null) {
 
         const isAnonDev = uid === "dev-anon";
 
+        if (isStoryQueueEnabled()) {
+          try {
+            idempotencyKey = normalizeIdempotencyKey(req.body?.idempotencyKey);
+          } catch {
+            activeRequests.delete(uid);
+            return res.status(400).json({ error: "A valid story request id is required." });
+          }
+          jobId = crypto.randomUUID();
+        }
+
         // Duplicate request guard — one active generation per user at a time
         if (activeRequests.has(uid)) {
           return res.status(429).json({ error: "✨ Your story is already being created" });
@@ -626,10 +736,14 @@ async function refundStory(uid, consumed, db, jobId = null) {
         // Real users without a paid credit get a 403 below — never a free story.
         const consumption = bypassPayment
           ? { ok: true, consumed: null }
-          : await consumeStory(uid, userData, db);
+          : await consumeStory(uid, userData, db, { idempotencyKey, jobId });
         if (!consumption.ok) {
           activeRequests.delete(uid);
           return res.status(403).json({ error: consumption.message });
+        }
+        if (consumption.reused) {
+          activeRequests.delete(uid);
+          return res.json({ jobId: consumption.jobId, idempotentReplay: true });
         }
         // Invalidate cached profile — credit count just changed
         if (consumption.consumed) invalidateProfile(uid);
@@ -664,6 +778,10 @@ async function refundStory(uid, consumed, db, jobId = null) {
           const v = parseInt(rawPreviousIntensity, 10);
           return !isNaN(v) && v >= 1 && v <= 5 ? v : 2;
         })();
+        const cleanAccessibility = {
+          dyslexia: dyslexiaFriendly === true || dyslexiaMode === true || rawAccessibilityPreferences?.dyslexia === true || rawAccessibilityPreferences?.dyslexiaMode === true,
+          neurodivergent: neurodivergentFriendly === true || neurodivergentMode === true || rawAccessibilityPreferences?.neurodivergent === true || rawAccessibilityPreferences?.neurodivergentMode === true,
+        };
 
         const storyInputs = {
           name: cleanName,
@@ -691,6 +809,13 @@ async function refundStory(uid, consumed, db, jobId = null) {
           previousStoryIntensity: cleanPreviousIntensity,
           globalInspiration: cleanGlobalInspiration,
           safetyPreferences: cleanSafetyPreferences,
+          dyslexiaFriendly: cleanAccessibility.dyslexia,
+          neurodivergentFriendly: cleanAccessibility.neurodivergent,
+          dyslexiaMode: cleanAccessibility.dyslexia,
+          neurodivergentMode: cleanAccessibility.neurodivergent,
+          accessibilityPreferences: cleanAccessibility,
+          childId: cleanChildId,
+          everlastingStory: everlastingStory === true,
         };
 
         // Create the job record BEFORE responding. The record stores the
@@ -762,11 +887,36 @@ async function refundStory(uid, consumed, db, jobId = null) {
           return res.status(500).json({ error: "Something went wrong. Please try again." });
         }
 
+        if (db && isStoryQueueEnabled()) {
+          try {
+            await enqueueStoryTask({
+              projectId: process.env.GOOGLE_CLOUD_PROJECT || process.env.GCP_PROJECT_ID,
+              workerUrl: process.env.STAGING_WORKER_URL,
+              serviceAccountEmail: process.env.STAGING_WORKER_SERVICE_ACCOUNT,
+              jobId,
+              uid,
+              idempotencyKey,
+            });
+          } catch (queueError) {
+            logEvent(`[QUEUE] enqueue failed job=${jobId}: ${queueError.message}`);
+            await refundStory(uid, consumption.consumed, db, jobId).catch((refundError) => logEvent(`[REFUND] queue failure: ${refundError.message}`));
+            await failJob(jobId, "queue_unavailable", db, { refunded: true });
+            await releaseGenerationLock(uid, jobId, db);
+            activeRequests.delete(uid);
+            return res.status(503).json({ error: "Story queue is temporarily unavailable. Please try again." });
+          }
+        }
+
         // Respond immediately so the client connection can close. Phone can
         // sleep — the pipeline keeps running on the server. The polling
         // endpoint reads the durable job state.
         res.json({ jobId });
         logEvent(`[GENERATE] job=${jobId} rid=${req.requestId} uid=${uid} consumed=${consumption.consumed || "none"} mode=${incomingMode} length=${length}`);
+
+        if (db && isStoryQueueEnabled()) {
+          activeRequests.delete(uid);
+          return;
+        }
 
         // Source of truth is now Firestore jobs for real users. We process
         // from persisted payload so restart recovery can resume in-flight work.
@@ -780,7 +930,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
             });
         } else {
           runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
-            .then(async ({ story, title, usedSeed, continuitySummary, qualityScore }) => {
+            .then(async ({ story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore }) => {
+              await persistEverlastingChapter(db, uid, storyInputs, { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore });
               await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: cleanLanguage });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
@@ -1152,8 +1303,8 @@ function isStoryOutputSafe(story) {
 }
 
 // Lightweight Disney-quality scoring — runs locally, replaces the editor API
-// call in the lean pipeline. Score is out of 10. Threshold for "good enough"
-// is 6; below that we trigger a single re-polish (still local, no API cost).
+// call in the lean pipeline. Score is out of 10. The final production gate is
+// 8/10; drafts below it are regenerated and never returned to the client.
 function hasRepetition(text) {
   // Catch back-to-back duplicate words and repeated 3-grams — a much better
   // smell test than "any word appears twice", which triggers on common words.
@@ -1546,8 +1697,52 @@ async function heartbeatFirestoreJob(jobId, db) {
   }
 }
 
+async function persistEverlastingChapter(db, uid, storyInputs = {}, result = {}) {
+  if (!db || !uid || storyInputs.everlastingStory !== true || !storyInputs.childId) return;
+  const childId = String(storyInputs.childId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+  if (!childId) return;
+  const ref = db.collection("users").doc(uid).collection("children").doc(childId)
+    .collection("everlastingThread").doc("current");
+  const existing = await ref.get();
+  const current = existing.exists ? (existing.data() || {}) : {};
+  if (current.paused === true) return;
+  const previousChapters = Array.isArray(current.chapters) ? current.chapters : [];
+  const usedSeed = result.usedSeed || {};
+  const chapter = {
+    chapterNumber: previousChapters.length + 1,
+    title: String(result.title || "").slice(0, 160),
+    setting: String(usedSeed.setting || "").slice(0, 180),
+    recurringCharacters: [
+      ...(Array.isArray(storyInputs.familyMagic?.familyMembers)
+        ? storyInputs.familyMagic.familyMembers.slice(0, 8).map((member) => String(member.name || ""))
+        : []),
+      ...(storyInputs.recurring_character ? [String(storyInputs.recurring_character)] : []),
+    ].filter(Boolean).slice(0, 8),
+    discoveries: String(result.continuitySummary || "").slice(0, 500),
+    gentleUnresolvedCuriosity: String(result.doorwayDiscovery || usedSeed.hook || "A warm doorway discovery is waiting for the next night.").slice(0, 240),
+    emotionalTone: storyInputs.neurodivergentFriendly ? "calm, predictable, reassuring" : "warm, curious, reassuring",
+    childPreferences: {
+      interests: String(storyInputs.interests || "").slice(0, 200),
+      favouriteWorld: String(usedSeed.setting || "").slice(0, 180),
+    },
+    qualityScore: Number(result.qualityScore || 0),
+    savedAt: Date.now(),
+  };
+  const chapters = [...previousChapters, chapter].slice(-12);
+  await ref.set({
+    childId,
+    paused: false,
+    chapterCount: previousChapters.length + 1,
+    continuitySummary: String(result.continuitySummary || "").slice(0, 700),
+    recurringCharacters: chapter.recurringCharacters,
+    chapters,
+    updatedAt: Date.now(),
+  }, { merge: true });
+  logEvent(`[EVERLASTING] chapter=${chapter.chapterNumber} uid=${uid} child=${childId}`);
+}
+
 async function processFirestoreJob(jobId, db) {
-  if (!jobId || !db || processingJobs.has(jobId)) return;
+  if (!jobId || !db || processingJobs.has(jobId)) return false;
   processingJobs.add(jobId);
 
   let heartbeat = null;
@@ -1557,7 +1752,7 @@ async function processFirestoreJob(jobId, db) {
 
   try {
     claimed = await claimFirestoreJob(jobId, db);
-    if (!claimed?.claimed) return;
+    if (!claimed?.claimed) return true;
 
     const data = claimed.data || {};
     uid = data.uid || null;
@@ -1582,12 +1777,14 @@ async function processFirestoreJob(jobId, db) {
     logEvent(`[JOBS] processing job=${jobId} uid=${uid || "unknown"}`);
     const _jobStart = Date.now();
     const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
-    const { story, title, usedSeed, continuitySummary, qualityScore } = result;
+    const { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore } = result;
+    await persistEverlastingChapter(db, uid, payload.storyInputs, { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore });
     await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
       logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
     });
     await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: result.language });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
+    return true;
   } catch (err) {
     logEvent(`[JOBS] failed job=${jobId}: ${err.message}`);
     let refunded = false;
@@ -1601,6 +1798,7 @@ async function processFirestoreJob(jobId, db) {
       }
     }
     await failJob(jobId, "story_failed", db, { refunded });
+    return false;
   } finally {
     if (heartbeat) clearInterval(heartbeat);
     if (uid) {
@@ -1696,10 +1894,9 @@ function hasFirebaseAdminConfigured() {
   );
 }
 
-// Sweeper — finds pending jobs older than JOB_STALE_MS and refunds them.
-// Runs both on startup and on a setInterval. Uses a Firestore transaction
-// to be safe across multiple server instances: only one sweeper per job
-// will flip status from pending → failed and trigger the refund.
+// Sweeper — finds abandoned jobs older than JOB_STALE_MS and refunds them.
+// A failed refund remains refundPending and is retried on the next sweep.
+// refundedAt is written only after the creditRefunds transaction succeeds.
 async function sweepStalePendingJobs() {
   if (!hasFirebaseAdminConfigured()) return;
   let db;
@@ -1710,7 +1907,7 @@ async function sweepStalePendingJobs() {
   let stale;
   try {
     stale = await db.collection(JOBS_COLLECTION)
-      .where("status", "in", ["pending", "running"])
+      .where("status", "in", ["pending", "running", "refundPending"])
       .where("createdAt", "<", cutoff)
       .limit(20)
       .get();
@@ -1723,20 +1920,22 @@ async function sweepStalePendingJobs() {
 
   for (const doc of stale.docs) {
     const data = doc.data();
-    let didRefund = false;
+    let claimed = false;
     try {
-      didRefund = await db.runTransaction(async (tx) => {
+      claimed = await db.runTransaction(async (tx) => {
         const fresh = await tx.get(doc.ref);
         if (!fresh.exists) return false;
         const d = fresh.data();
-        if (d.status !== "pending" && d.status !== "running") return false;
+        if (d.status !== "pending" && d.status !== "running" && d.status !== "refundPending") return false;
         if (d.status === "running" && Number(d.leaseUntil || 0) > now) return false;
+        if (d.status === "refundPending" && Number(d.refundLeaseUntil || 0) > now) return false;
         if (d.refundedAt) return false;
         tx.update(doc.ref, {
-          status: "failed",
+          status: d.consumed ? "refundPending" : "failed",
           error: "abandoned_by_server",
           completedAt: Date.now(),
-          refundedAt: Date.now(),
+          refundAttemptAt: Date.now(),
+          refundLeaseUntil: Date.now() + 60_000,
         });
         return true;
       });
@@ -1744,15 +1943,17 @@ async function sweepStalePendingJobs() {
       logEvent(`Sweeper transaction error for ${doc.id}: ${e.message}`);
       continue;
     }
-    if (didRefund && data.consumed) {
+    if (claimed && data.consumed) {
       try {
         await refundStory(data.uid, data.consumed, db, doc.id);
+        await doc.ref.update({ status: "failed", refundedAt: Date.now(), refundLeaseUntil: null });
         await releaseGenerationLock(data.uid, doc.id, db);
         logEvent(`[SWEEPER] Refunded abandoned job ${doc.id} for uid=${data.uid} bucket=${data.consumed}`);
       } catch (e) {
-        logEvent(`[SWEEPER] Refund failed for ${doc.id}: ${e.message}`);
+        await doc.ref.update({ status: "refundPending", refundLeaseUntil: null, refundLastError: String(e.message || e).slice(0, 500) }).catch(() => {});
+        logEvent(`[SWEEPER] Refund pending for ${doc.id}; retry scheduled: ${e.message}`);
       }
-    } else if (didRefund) {
+    } else if (claimed) {
       await releaseGenerationLock(data.uid, doc.id, db);
       logEvent(`[SWEEPER] Marked job ${doc.id} failed (no credit consumed; nothing to refund)`);
     }
@@ -2125,10 +2326,15 @@ app.get("/api/teddy-topup", corsMiddleware, requireAiAuth, async (req, res) => {
     const db = getFirestoreDb();
     const userSnap = await db.collection("users").doc(uid).get();
     const userData = userSnap.exists ? userSnap.data() : {};
-    const remaining = getTotalCredits(userData);
+    const ledgerSnap = await billingLedgerRef(db, uid).get();
+    const buckets = readBillingBuckets(userData, ledgerSnap.exists ? ledgerSnap.data() : {});
+    const remaining = buckets.monthlyRemaining + buckets.bonusCredits + buckets.starterCredits + (userData.oneOffAvailable ? 1 : 0);
     const isPremium = !!(userData.isSubscribed || userData.isPremium);
     return res.json({
       teddies_remaining: remaining,
+      monthly_remaining: buckets.monthlyRemaining,
+      bonus_credits: buckets.bonusCredits,
+      starter_credits: buckets.starterCredits,
       teddies_last_reset: userData.subscriptionStartDate || null,
       is_premium: isPremium,
     });
@@ -2153,9 +2359,15 @@ app.options("/api/checkout", corsMiddleware);
 app.delete("/api/account", corsMiddleware, requireAiAuth, async (req, res) => {
   const uid = req.authUser?.uid;
   if (!uid) return res.status(401).json({ error: "Not authenticated." });
+  const authTime = Number(req.authUser?.auth_time || 0);
+  if (!authTime || (Date.now() / 1000) - authTime > 5 * 60) {
+    return res.status(401).json({ error: "Recent authentication required before account deletion.", code: "recent_auth_required" });
+  }
 
   try {
     const db = hasFirebaseAdminConfigured() ? getFirestoreDb() : null;
+    const deletionRef = db?.collection("accountDeletions").doc(uid);
+    if (deletionRef) await deletionRef.set({ uid, status: "in_progress", startedAt: Date.now(), updatedAt: Date.now() }, { merge: true });
 
     // 1. Fetch user doc to get Stripe subscription ID
     let subscriptionId = null;
@@ -2164,34 +2376,51 @@ app.delete("/api/account", corsMiddleware, requireAiAuth, async (req, res) => {
       subscriptionId = userSnap.exists ? userSnap.data()?.subscriptionId : null;
     }
 
-    // 2. Cancel Stripe subscription (non-fatal — don't block deletion if Stripe fails)
+    // 2. Stripe cancellation is blocking and retryable: never delete the
+    // account while a paid subscription may remain active.
     if (subscriptionId) {
       try {
         await cancelSubscription(subscriptionId);
         logEvent(`[DELETE] Stripe subscription cancelled uid=${uid}`);
       } catch (stripeErr) {
-        logEvent(`[DELETE] Stripe cancel warning uid=${uid}: ${stripeErr.message}`);
+        if (deletionRef) await deletionRef.set({ status: "retry_required", phase: "stripe_cancel", error: String(stripeErr.message || stripeErr).slice(0, 500), updatedAt: Date.now() }, { merge: true });
+        logEvent(`[DELETE] Stripe cancel blocked uid=${uid}: ${stripeErr.message}`);
+        return res.status(503).json({ error: "Account deletion is temporarily unavailable. Please try again.", code: "deletion_retry_required" });
       }
     }
 
     // 3. Delete Firestore user documents (batch for atomicity)
     if (db) {
       const batch = db.batch();
-      batch.delete(db.collection("users").doc(uid));
+      batch.delete(billingLedgerRef(db, uid));
+      batch.delete(db.collection("financialLedger").doc(uid));
       batch.delete(db.collection(USER_RATE_COLLECTION).doc(uid));
       batch.delete(db.collection(USER_LOCKS_COLLECTION).doc(uid));
-      await batch.commit();
+      batch.delete(db.collection("userRateLimits").doc(`profile-${crypto.createHash("sha256").update(uid).digest("hex")}`));
 
-      // Clean up job queue entries (query-based, not batchable by key)
-      const jobsSnap = await db.collection(JOBS_COLLECTION)
-        .where("uid", "==", uid)
-        .limit(50)
-        .get();
-      if (!jobsSnap.empty) {
-        const jobBatch = db.batch();
-        jobsSnap.docs.forEach(d => jobBatch.delete(d.ref));
-        await jobBatch.commit();
-      }
+      // Clean up all server-side records carrying this UID. Delete in bounded
+      // batches so deletion cannot leave personal payloads behind when a user
+      // has more than one page of jobs, retries, or idempotency records.
+      const deleteOwnedRecords = async (collectionName) => {
+        let records;
+        do {
+          records = await db.collection(collectionName)
+            .where("uid", "==", uid)
+            .limit(500)
+            .get();
+          if (records.empty) break;
+          const recordBatch = db.batch();
+          records.docs.forEach(d => recordBatch.delete(d.ref));
+          await recordBatch.commit();
+        } while (records.size === 500);
+      };
+      await deleteOwnedRecords(JOBS_COLLECTION);
+      await deleteOwnedRecords("storyIdempotency");
+      await deleteOwnedRecords("creditRefunds");
+      await deleteOwnedRecords("financialLedger");
+      await deleteOwnedRecords("googlePlayPurchaseTokens");
+      batch.delete(db.collection("users").doc(uid));
+      await batch.commit();
     }
 
     // 4. Invalidate in-memory profile cache
@@ -2199,6 +2428,8 @@ app.delete("/api/account", corsMiddleware, requireAiAuth, async (req, res) => {
 
     // 5. Delete the Firebase Auth account (point of no return)
     await getFirebaseAdminInstance().deleteUser(uid);
+
+    if (deletionRef) await deletionRef.set({ status: "completed", completedAt: Date.now(), updatedAt: Date.now() }, { merge: true });
 
     logEvent(`[DELETE] Account fully deleted uid=${uid}`);
     return res.json({ success: true });
@@ -2218,10 +2449,10 @@ app.post("/api/checkout", corsMiddleware, express.json({ limit: "4kb" }), (req, 
   return requireAiAuth(req, res, () => createCheckoutSession(req, res));
 });
 
-// Google Play Billing verification contract for the native Android app.
-// A Play Billing plugin calls this endpoint after purchase and supplies the
-// purchase token. Entitlements must not be granted until this endpoint is
-// connected to the Google Play Developer API using Cloud Run ADC.
+const googlePlayApi = createGooglePlayClient();
+
+// Google Play Billing verification endpoint for the native Android app.
+// Billing remains fail-closed unless GOOGLE_PLAY_BILLING_ENABLED=true.
 app.post(
   "/api/google-play/verify",
   corsMiddleware,
@@ -2244,14 +2475,85 @@ app.post(
       });
     }
 
-    // Deliberately fail closed until a Google Play Developer API verifier is
-    // configured. Never trust client-provided purchase state as entitlement.
-    return res.status(501).json({
-      error: "Google Play purchase verification is pending server configuration.",
-      code: "google_play_verification_pending",
-    });
+    try {
+      const db = getFirestoreDb();
+      const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.saintangelsstories.app";
+      const result = await verifyAndGrantPurchase({
+        db,
+        uid: req.authUser.uid,
+        productId: req.body.productId,
+        purchaseToken: req.body.purchaseToken,
+        packageName,
+        purchaseType: req.body.purchaseType,
+        playApi: googlePlayApi,
+        fieldValue: FieldValue,
+      });
+      invalidateProfile(req.authUser.uid);
+      return res.json({ ok: true, ...result });
+    } catch (error) {
+      logEvent(`[GOOGLE_PLAY] direct verification failed uid=${req.authUser.uid}: ${error.message}`);
+      return res.status(402).json({ error: "Google Play purchase could not be verified.", code: error.message });
+    }
   },
 );
+
+const pubSubOidcVerifier = new OAuth2Client();
+
+async function verifyPubSubOidcRequest(req) {
+  const authHeader = req.get("authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) throw new Error("RTDN_OIDC_TOKEN_MISSING");
+
+  const audience = String(process.env.GOOGLE_PLAY_RTDN_AUDIENCE || process.env.BASE_URL || "").replace(/\/$/, "");
+  const expectedServiceAccount = String(process.env.GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT || "").trim().toLowerCase();
+  if (!audience || !expectedServiceAccount) throw new Error("RTDN_OIDC_CONFIG_MISSING");
+
+  const ticket = await pubSubOidcVerifier.verifyIdToken({ idToken: match[1], audience });
+  const payload = ticket.getPayload() || {};
+  const email = String(payload.email || "").toLowerCase();
+  if (payload.email_verified !== true || email !== expectedServiceAccount) throw new Error("RTDN_OIDC_CALLER_REJECTED");
+  return payload;
+}
+
+// Pub/Sub pushes an OIDC bearer token. Cloud Run IAM remains private for the
+// worker; this API route performs its own explicit caller verification.
+app.post("/internal/google-play/rtdn", express.json({ limit: "32kb" }), async (req, res) => {
+  let parsed = null;
+  try {
+    await verifyPubSubOidcRequest(req);
+    if (process.env.GOOGLE_PLAY_RTDN_ENABLED !== "true") {
+      return res.status(501).json({ error: "Google Play RTDN is not enabled on this service." });
+    }
+    parsed = parseRtdnEnvelope(req.body, process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.saintangelsstories.app");
+    const classified = classifyRtdnEvent(parsed.notification);
+    const result = await processRtdnPurchase({
+      db: getFirestoreDb(),
+      packageName: process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.saintangelsstories.app",
+      classified,
+      playApi: googlePlayApi,
+      fieldValue: FieldValue,
+    });
+    return res.status(202).json({ accepted: true, eventId: parsed.eventId, classified, result });
+  } catch (error) {
+    logEvent(`[RTDN] OIDC verification failed: ${error.message}`);
+    if (String(error.message || "").startsWith("RTDN_OIDC")) return res.status(401).json({ error: "RTDN authentication failed." });
+    if (parsed) {
+      try {
+        await getFirestoreDb().collection("rtdnFailedEvents").doc(parsed.eventId).set({
+          eventId: parsed.eventId,
+          messageId: parsed.messageId,
+          notification: parsed.notification,
+          error: String(error.message || "Invalid RTDN event.").slice(0, 500),
+          updatedAt: Date.now(),
+        }, { merge: true });
+      } catch (deadLetterError) {
+        logEvent(`[RTDN] dead-letter write failed: ${deadLetterError.message}`);
+      }
+      return res.status(500).json({ error: "RTDN processing failed; retry required." });
+    }
+    return res.status(400).json({ error: error.message || "Invalid RTDN event." });
+  }
+});
 
 app.options("/api/guest/generate-oneoff", corsMiddleware);
 app.post(
@@ -2343,7 +2645,15 @@ app.post(
         maxAttempts: 2,
       });
 
-      return res.json({ story: result.story, title: result.title || `${cleanName}'s Bedtime Story`, usedSeed: result.usedSeed, continuitySummary: result.continuitySummary, qualityScore: result.qualityScore, language: result.language });
+      return res.json({
+        story: result.story,
+        title: result.title || `${cleanName}'s Bedtime Story`,
+        usedSeed: result.usedSeed,
+        continuitySummary: result.continuitySummary,
+        qualityScore: result.qualityScore,
+        language: result.language,
+        starterStoriesRemaining: purchase.remaining ?? null,
+      });
     } catch (error) {
       logEvent(`Guest one-off generation error: ${error.message}`);
       if (purchase?.ok) {
@@ -2455,7 +2765,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
       best = { story, structured, quality };
     }
     if (quality.passed) {
-      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, qualityScore: quality.score, language: storyInputs.language };
+      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, qualityScore: quality.score, language: storyInputs.language };
     }
     feedback = quality.reasons.join("; ");
   }
@@ -2495,12 +2805,10 @@ function preflightCheck() {
   const fatal = [];
   const warn = [];
 
-  // Gemini key — required everywhere; in dev we warn instead of exit so the
+  // Vertex ADC project — required everywhere; in dev we warn instead of exit so the
   // rest of the app still boots for UI work.
   if (!AI_ENABLED) {
-    const reason = !API_KEY
-      ? "GEMINI_API_KEY is missing from the environment"
-      : "GEMINI_API_KEY is empty";
+    const reason = "GOOGLE_CLOUD_PROJECT or GCP_PROJECT_ID is missing from the environment";
     (isProd ? fatal : warn).push(`AI: ${reason}`);
   }
 
@@ -2540,7 +2848,7 @@ function preflightCheck() {
   }
 
   if (AI_ENABLED) {
-    console.log(`✅ AI configured (key ends …${API_KEY.slice(-6)}, pipeline=${USE_FULL_AI_PIPELINE ? "full" : "lean"})`);
+    console.log(`✅ AI configured (Vertex ADC, project=${process.env.GOOGLE_CLOUD_PROJECT || process.env.GCP_PROJECT_ID}, pipeline=${USE_FULL_AI_PIPELINE ? "full" : "lean"})`);
   }
   console.log(`✅ CORS origins: ${ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS.join(", ") : "(open — dev only)"}`);
 }

@@ -11,7 +11,8 @@ NODE_ENV=production
 PORT=8080
 FIREBASE_PROJECT_ID=<your-real-firebase-project-id>
 GCP_PROJECT_ID=<your-real-gcp-project-id>
-GEMINI_API_KEY=...
+GOOGLE_CLOUD_PROJECT=<your-real-gcp-project-id>
+GOOGLE_CLOUD_LOCATION=global
 GEMINI_MODEL=gemini-2.5-flash
 BASE_URL=https://<cloud-run-service-url-from-deploy>
 ALLOWED_ORIGINS=https://localhost,capacitor://localhost
@@ -25,7 +26,9 @@ GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app
 GOOGLE_PLAY_BILLING_ENABLED=false
 ```
 
-`GEMINI_API_KEY`, `STRIPE_SECRET_KEY`, and `STRIPE_WEBHOOK_SECRET` are accepted as Secret Manager values. Stripe Checkout is retained only as a server-side legacy compatibility route; the Android client never redirects to it. Android purchases use the `/api/google-play/verify` contract and must remain fail-closed until Google Play Developer API verification is configured with Cloud Run ADC.
+Vertex AI uses Cloud Run Application Default Credentials and the attached runtime service account with `roles/aiplatform.user`; no Gemini consumer API key is accepted by the server. `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` remain Secret Manager values. Stripe Checkout is retained only as a server-side legacy compatibility route; the Android client never redirects to it. Android purchases use the `/api/google-play/verify` contract and must remain fail-closed until Google Play Developer API verification is configured with Cloud Run ADC.
+
+The unapplied staging contracts are documented in `infra/staging-cloud-tasks.json` and `infra/staging-resilience.json`. They must not be applied to production without explicit approval and a reviewed staging worker/API deployment.
 
 The canonical subscription price is **£5.99 per month** (`599` minor GBP units). If Stripe is enabled, set `STRIPE_PRICE_SUBSCRIPTION` to a Stripe Price object whose amount is 599 GBP and whose recurring interval is monthly. The server checks those values before creating subscription checkout and returns an error instead of charging a mismatched Price object. One-off and pack Price IDs remain separate products. Google Play must have a matching monthly subscription product configured in Play Console before `GOOGLE_PLAY_BILLING_ENABLED` is changed from `false`; this repository does not invent or enable that external product ID.
 
@@ -44,9 +47,23 @@ gcloud run deploy saint-angels-stories-api \
   --region europe-west2 \
   --platform managed \
   --allow-unauthenticated \
-  --set-env-vars NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID,GCP_PROJECT_ID=$GCP_PROJECT_ID,GEMINI_MODEL=gemini-2.5-flash,BASE_URL=https://<cloud-run-service-url-from-deploy>,ALLOWED_ORIGINS=https://localhost\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false \
-  --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest
+  --no-invoker-iam-check \
+  --set-env-vars NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID,GCP_PROJECT_ID=$GCP_PROJECT_ID,GOOGLE_CLOUD_PROJECT=$GCP_PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,GEMINI_MODEL=gemini-2.5-flash,BASE_URL=https://<cloud-run-service-url-from-deploy>,ALLOWED_ORIGINS=https://localhost\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false \
+  --set-secrets STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest
 ```
+
+The API service intentionally uses `--allow-unauthenticated`: Android sends a
+Firebase ID token in the HTTP `Authorization` header, so Cloud Run IAM must not
+consume that header at the edge. Express still requires Firebase Auth for
+protected routes and Firebase App Check for story-generation routes. Keep the
+worker service private and grant `roles/run.invoker` only to its Cloud Tasks or
+other dedicated OIDC service account; never add `allUsers` to the worker.
+
+For Google Play RTDN, set `GOOGLE_PLAY_RTDN_ENABLED=true`,
+`GOOGLE_PLAY_RTDN_AUDIENCE` to the API HTTPS URL, and
+`GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT` to the Pub/Sub push service account. The
+`/internal/google-play/rtdn` handler verifies that OIDC token and rejects
+missing, invalid, or unexpected callers with `401`.
 
 Replace `<cloud-run-service-url-from-deploy>` with the HTTPS URL returned by `gcloud run deploy`. Use that same URL as `VITE_API_BASE_URL` when building Android.
 

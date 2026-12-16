@@ -56,9 +56,32 @@
         <p class="welcome-body" data-i18n="welcome_body">Bedtime stories create memories that last a lifetime. We've built something magical — original, personal stories starring your child, ready in seconds.</p>
         <div class="welcome-closing" data-i18n="welcome_closing">Your story starts tonight. 🌙</div>
         <button id="welcomeBeginBtn" class="welcome-begin-btn" data-i18n="welcome_begin_btn">Begin ✨</button>
+        </div>
       </div>
     </div>
-  <div class="app-shell">
+
+    <div id="everlastingSetupModal" class="everlasting-setup-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="everlastingSetupTitle" aria-hidden="true">
+      <div class="everlasting-setup-card">
+        <button type="button" class="fm-modal-close" data-action="closeEverlastingSetup" aria-label="Close" data-i18n-aria="static_index_close">&#10005;</button>
+        <div class="everlasting-setup-icon" aria-hidden="true">🌙</div>
+        <h2 id="everlastingSetupTitle" data-i18n="worlds_title">Everlasting Story</h2>
+        <p id="everlastingSetupChild" class="everlasting-setup-child"></p>
+        <p class="everlasting-setup-question" data-i18n="create_hint">What should the story be about tonight?</p>
+        <label class="sr-only" for="everlastingInterestInput" data-i18n="interests_placeholder">Interests</label>
+        <input id="everlastingInterestInput" class="text-input" type="text" maxlength="160" data-i18n-ph="interests_placeholder" placeholder="Interests (e.g. dinosaurs, fairies, space)" autocomplete="off" />
+        <p class="everlasting-setup-hint" data-i18n="add_child_hint">Stories are personalised to their age, interests, and appearance.</p>
+        <div class="everlasting-setup-worlds">
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="toyland" data-i18n="world_toyland">Toyland</button>
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="dragon" data-i18n="world_dragon">Dragon</button>
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="ocean" data-i18n="world_ocean">Ocean</button>
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="candy-planet" data-i18n="world_candy_planet">Candy Planet</button>
+        </div>
+        <div class="everlasting-setup-actions">
+          <button type="button" class="btn ghost" data-action="closeEverlastingSetup" data-i18n="back_btn">← Back</button>
+          <button type="button" class="btn primary" data-action="confirmEverlastingSetup" data-i18n="continue_btn">Continue</button>
+        </div>
+      </div>
+    </div>
 
     <!-- ================================================================== -->
     <!-- AUTH PAGE                                                           -->
@@ -80,7 +103,7 @@
               <button type="button" class="btn secondary" data-action="signup" data-i18n="sign_up">Sign Up</button>
               <button type="button" class="btn primary" data-action="login" data-i18n="log_in">Log In</button>
             </div>
-            <button type="button" id="authSubscribeBtn" class="btn primary btn-lg" data-action="buyPremium" data-i18n="auth_subscription_btn">&#127769; Subscribe for immediate access — £5.99/month</button>
+            <button type="button" id="authSubscribeBtn" class="btn primary btn-lg" data-action="buyOneStory" data-i18n="auth_subscription_btn">&#10024; Try 3 amazing stories — 99p</button>
             <button type="button" class="forgot-link" data-action="resetPassword" data-i18n="forgot_password">Forgot password?</button>
           </form>
 
@@ -209,14 +232,15 @@
         <div id="paywallCard" class="card paywall-card hidden">
           <h2>&#10024; <span data-i18n="paywall_h2">Magical stories, night after night</span></h2>
           <p class="paywall-sub" data-i18n="paywall_sub">Create ongoing adventures that continue where they left off.</p>
-          <p class="hint" data-i18n="paywall_hint_home">40 premium story adventures a month &mdash; starring your child by name &mdash; with memory, continuity, and a world that grows with every night.</p>
+          <p class="hint" data-i18n="paywall_hint_home">30 premium story adventures a month &mdash; starring your child by name &mdash; with memory, continuity, and a world that grows with every night.</p>
           <button id="subscribeBtn" class="btn primary btn-lg" data-action="buyPremium" data-i18n="subscribe_home_btn">&#127769; Start the adventure &mdash; &pound;5.99/month</button>
-          <p class="paywall-perks-note" data-i18n="paywall_perks_note1">40 adventures/month &middot; Story continuity &middot; Premium memory &middot; No ads</p>
+          <p class="paywall-perks-note" data-i18n="paywall_perks_note1">30 adventures/month &middot; Story continuity &middot; Premium memory &middot; No ads</p>
           <p class="paywall-conversion" data-i18n="paywall_conversion">The full Saint Angels Stories experience &#10024;</p>
           <p class="paywall-divider" data-i18n="paywall_divider">or taste the magic first</p>
           <button id="oneOffBtn" class="btn secondary btn-lg" data-action="buyOneStory" data-i18n="oneoff_home_btn">&#9733; Magical sample story &mdash; 99p</button>
           <p class="paywall-perks-note" data-i18n="paywall_perks_note2">One bedtime taster &middot; Starring your child &middot; Preview the full magic</p>
           <button id="packBtn" class="btn ghost btn-lg paywall-pack hidden" data-action="buyPack" data-i18n="pack_home_btn">&#10024; 10 more bedtime stories &mdash; &pound;1.99</button>
+          <button class="btn ghost btn-sm" data-action="restorePurchases" data-i18n="restore_purchases">Restore Purchases</button>
           <p class="hint paywall-note" data-i18n="paywall_note">Your saved stories stay yours &mdash; readable anytime.</p>
         </div>
 
@@ -294,22 +318,24 @@
             </div>
           </div>
 
-          <!-- Magical Worlds -->
-          <div class="sg-worlds">
-            <h3>&#127757; <span data-i18n="worlds_title">Magical Worlds</span> <span style="font-size:0.72em;color:rgba(255,255,255,0.4);font-weight:600;" data-i18n="worlds_example">(for example)</span></h3>
-            <div class="sg-chip-row">
-              <button class="sg-chip" data-action="startWorld" data-arg="toyland" data-i18n="world_toyland">Toyland</button>
-              <button class="sg-chip" data-action="startWorld" data-arg="dragon" data-i18n="world_dragon">Dragon</button>
-              <button class="sg-chip" data-action="startWorld" data-arg="ocean" data-i18n="world_ocean">Ocean</button>
-              <button class="sg-chip" data-action="startWorld" data-arg="candy-planet" data-i18n="world_candy_planet">Candy Planet</button>
-            </div>
-          </div>
+		  <!-- Everlasting Story feature -->
+		  <div class="sg-worlds everlasting-feature-card">
+		    <h3>&#127757; <span data-i18n="worlds_title">Everlasting Story</span></h3>
+		    <p class="everlasting-feature-subtitle" data-i18n="worlds_instruction">One ongoing adventure that grows every night. Choose a starting world below or add your child’s favourite interests to begin.</p>
+		    <div class="sg-chip-row everlasting-world-pills">
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="toyland" data-i18n="world_toyland">Toyland</button>
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="dragon" data-i18n="world_dragon">Dragon</button>
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="ocean" data-i18n="world_ocean">Ocean</button>
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="candy-planet" data-i18n="world_candy_planet">Candy Planet</button>
+		      <button class="sg-chip everlasting-world-pill everlasting-interests-pill" data-action="startWorld" data-arg="toyland" data-i18n="worlds_add_interests">+ Add interests</button>
+		    </div>
+		  </div>
 
         </div>
 
         <!-- ── CONTINUE YOUR LAST STORY ── -->
         <div id="continueSection" class="continue-section hidden">
-          <h2 class="section-title" data-i18n="continue_section_title">Continue Your Last Story</h2>
+          <h2 class="section-title" data-i18n="continue_section_title">Everlasting Story</h2>
           <div class="continue-card" id="continueCard">
             <div class="continue-thumbs" id="continueThumbs"></div>
             <div class="continue-info">
@@ -318,7 +344,7 @@
             </div>
             <button class="continue-play" id="continuePlayBtn" aria-label="Re-read story" data-i18n-aria="reread_story">&#9654;</button>
           </div>
-          <button id="continueStoryBtn" class="btn secondary btn-sm continue-sequel hidden" data-action="continueLastStory" data-i18n="continue_sequel_btn">&#10024; Continue the adventure tonight</button>
+          <button id="continueStoryBtn" class="btn secondary btn-sm continue-sequel hidden" data-action="continueLastStory" data-i18n="continue_sequel_btn">&#10024; Continue the Everlasting Story tonight</button>
         </div>
 
       </div>
@@ -865,11 +891,13 @@
         <button class="btn primary btn-lg" data-action="handleSubscribe" data-arg="subscription" data-i18n="static_index_start_the_adventure_5_99_month">
           &#127769; Start the adventure &mdash; &pound;5.99&thinsp;/&thinsp;month
         </button>
-        <p class="paywall-perks-note" data-i18n="static_index_40_adventures_month_story_continuity_keepsake_rewards_no_ads">40 adventures/month &middot; Story continuity &middot; Keepsake rewards &middot; No ads</p>
+        <p class="paywall-perks-note" data-i18n="static_index_40_adventures_month_story_continuity_keepsake_rewards_no_ads">30 adventures/month &middot; Story continuity &middot; Keepsake rewards &middot; No ads</p>
 
         <button class="btn secondary btn-lg" data-action="handleSubscribe" data-arg="pack" data-i18n="static_index_10_more_bedtime_stories_1_99">
           &#10024; 10 more bedtime stories &mdash; &pound;1.99
         </button>
+
+        <button class="btn ghost btn-sm" data-action="restorePurchases" data-i18n="restore_purchases">Restore Purchases</button>
 
         <button class="btn ghost" data-action="closePaywall" data-i18n="static_index_maybe_later">Maybe later</button>
       </div>
@@ -979,6 +1007,7 @@
   <script src="/runtime-config.js"></script>
   <script src="/native-billing.js"></script>
   <script src="/native-android.js"></script>
+  <script src="/ota-updater.js"></script>
   <script src="/offline-library.js"></script>
   <script src="/parental-gate.js"></script>
   <script src="/crashlytics.js" defer></script>

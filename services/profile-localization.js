@@ -6,10 +6,9 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import crypto from "crypto";
-import { GoogleGenAI } from "@google/genai";
 import { GEMINI_MODEL } from "./ai-service.js";
-import { addSpend, getMonthlySpend } from "../middleware/budget-guard.js";
-import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
+import { createVertexClient, isVertexConfigured } from "./genai-client.js";
+import { addSpend } from "../middleware/budget-guard.js";
 import { normalizeProfileLanguage } from "../public/modules/profile-localization.js";
 
 const FIELDS = new Set(["interests", "appearance", "customIdea", "heroIdea"]);
@@ -38,12 +37,11 @@ function protectNames(text, child) {
   } };
 }
 async function configuredTranslate({ text, language }) {
-  // Only the app's already-configured service credential and model. No ADC or
-  // proxy credential discovery, no new provider, tools, grounding, or logging.
-  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-  if (!apiKey) throw new Error("unavailable");
+  // Vertex AI ADC only. No consumer API key, proxy credential discovery,
+  // additional provider, tools, grounding, or private-text logging.
+  if (!isVertexConfigured()) throw new Error("unavailable");
   addSpend(ESTIMATED_CALL_COST); // reserve even failures against existing cap
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 10000 } });
+  const ai = createVertexClient({ httpOptions: { timeout: 10000 } });
   const response = await ai.models.generateContent({
     model: GEMINI_MODEL,
     contents: JSON.stringify({ language, text }),
@@ -60,7 +58,7 @@ async function configuredTranslate({ text, language }) {
 
 export function createProfileLocalizationService({
   getDb, translate = configuredTranslate,
-  enabled = () => process.env.PROFILE_TRANSLATION_REMOTE_ENABLED === "true" && Boolean((process.env.GEMINI_API_KEY || "").trim()),
+    enabled = () => process.env.PROFILE_TRANSLATION_REMOTE_ENABLED === "true" && isVertexConfigured(),
   now = Date.now,
 } = {}) {
   const cache = new Map();
@@ -80,7 +78,7 @@ export function createProfileLocalizationService({
       || (!((typeof input.childId === "string") && /^[a-zA-Z0-9_-]{1,128}$/.test(input.childId)) && !(Number.isInteger(input.childIndex) && input.childIndex >= 0 && input.childIndex < 4))) return res.status(400).json({ status: "invalid-request" });
     // No caller-selected owner, free raw text or unexpected extra input.
     if (Object.keys(input).some((key) => !["action", "consent", "language", "field", "childId", "childIndex"].includes(key))) return res.status(400).json({ status: "invalid-request" });
-    if (!enabled() || getMonthlySpend() + ESTIMATED_CALL_COST >= RUNTIME_LIMITS.emergencyShutdownSpend) return res.status(503).json({ status: "unavailable" });
+    if (!enabled()) return res.status(503).json({ status: "unavailable" });
     if (active.has(uid) || active.size >= 2) return res.status(429).json({ status: "busy" });
     active.add(uid);
     try {

@@ -1,0 +1,47 @@
+import crypto from "node:crypto";
+
+export const STORY_TASK_QUEUE_CONFIG = Object.freeze({
+  queueId: "story-generation-staging",
+  location: process.env.CLOUD_TASKS_LOCATION || "europe-west2",
+  maxDispatchesPerSecond: 25,
+  maxConcurrentDispatches: 100,
+  maxAttempts: 5,
+  maxRetrySeconds: 1800,
+  maxBackoffSeconds: 300,
+  deadLetterQueueId: "story-generation-staging-dlq",
+});
+
+const IDEMPOTENCY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/u;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+export function normalizeIdempotencyKey(value) {
+  const key = String(value || "").trim();
+  if (!IDEMPOTENCY_PATTERN.test(key)) throw new Error("INVALID_IDEMPOTENCY_KEY");
+  return key;
+}
+
+export function validateStoryTaskInput({ jobId, uid, idempotencyKey }) {
+  if (!UUID_PATTERN.test(String(jobId || ""))) throw new Error("INVALID_JOB_ID");
+  if (!String(uid || "").trim() || String(uid).length > 256) throw new Error("INVALID_UID");
+  return {
+    jobId: String(jobId),
+    uid: String(uid),
+    idempotencyKey: normalizeIdempotencyKey(idempotencyKey),
+  };
+}
+
+export function createStoryTaskPayload(input) {
+  const valid = validateStoryTaskInput(input);
+  return Object.freeze({
+    type: "saint-angels-story-generation",
+    version: 1,
+    ...valid,
+    queue: STORY_TASK_QUEUE_CONFIG.queueId,
+  });
+}
+
+export function taskNameFor({ projectId, location = STORY_TASK_QUEUE_CONFIG.location, queueId = STORY_TASK_QUEUE_CONFIG.queueId, idempotencyKey }) {
+  const key = normalizeIdempotencyKey(idempotencyKey);
+  const digest = crypto.createHash("sha256").update(key).digest("hex").slice(0, 40);
+  return `projects/${projectId}/locations/${location}/queues/${queueId}/tasks/${digest}`;
+}

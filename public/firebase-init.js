@@ -38,6 +38,7 @@ import {
   serverTimestamp,
   arrayUnion,
   arrayRemove,
+  enableIndexedDbPersistence,
 } from "./vendor/firebase/10.12.5/firebase-firestore.js";
 
 const firebaseConfig = globalThis.__FIREBASE_CONFIG__ || null;
@@ -131,6 +132,13 @@ if (_isNativeAndroid || !_isLocalhost) {
 
 export const auth = getAuth(_app);
 export const db = getFirestore(_app);
+if (typeof enableIndexedDbPersistence === "function") {
+  enableIndexedDbPersistence(db).catch((error) => {
+    // Persistence can be unavailable in private browsing or a multi-tab race;
+    // memory/network Firestore remains usable in those cases.
+    console.warn("[Firebase] local cache unavailable:", error?.code || "unknown");
+  });
+}
 
 // Helper: persist a short diagnostic object to localStorage (if available)
 function _saveClientDiagnostic(key, obj) {
