@@ -31,7 +31,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .app-shell::before { content: ''; position: fixed; inset: 0; pointer-events: none; opacity: .24; background-image: radial-gradient(circle at 15% 18%, #fff 0 1px, transparent 1.5px), radial-gradient(circle at 82% 22%, #fff 0 1px, transparent 1.5px), radial-gradient(circle at 68% 65%, #f6c65b 0 1px, transparent 1.5px), radial-gradient(circle at 24% 72%, #fff 0 1px, transparent 1.5px); background-size: 170px 190px, 230px 260px, 310px 330px, 270px 300px; }
 .page { position: absolute; inset: 0; display: flex; flex-direction: column; z-index: 1; animation: sa-enter .28s ease-out; }
 .page.hidden { display: none !important; }
-.page-scroll { flex: 1; width: 100%; max-width: 600px; margin: 0 auto; overflow-y: auto; overflow-x: hidden; padding: 0 18px calc(var(--sa-nav) + 28px + env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
+.page-scroll { flex: 1; width: 100%; max-width: 600px; margin: 0 auto; overflow-y: auto; overflow-x: hidden; padding: env(safe-area-inset-top, 0px) 18px calc(var(--sa-nav) + 28px + env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
 .page-scroll::-webkit-scrollbar { display: none; }
 .home-scroll { max-width: none; padding: 0 0 calc(var(--sa-nav) + 28px + env(safe-area-inset-bottom, 0px)); }
 
@@ -103,7 +103,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .story-mode-content p { color: var(--sa-muted); font-size: .78rem; }
 
 /* Shared controls and pages */
-.page-header { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
+.page-header { display: flex; align-items: center; gap: 12px; padding: max(18px, env(safe-area-inset-top, 0px)) 0 18px; }
 .page-title { flex: 1; text-align: center; font-size: 1.55rem; }
 .page-header-spacer { width: 62px; }
 .back-btn { min-width: 62px; padding: 8px 0; text-align: left; }
@@ -123,6 +123,7 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 
 /* Onboarding, intro, reading and legal surfaces */
 .welcome-content, .intro-content, .wizard-page, .lang-page { width: min(100%, 500px); margin: auto; text-align: center; }
+.lang-page { padding-top: max(18px, env(safe-area-inset-top, 0px)); padding-bottom: max(28px, env(safe-area-inset-bottom, 0px)); }
 .welcome-content { padding: 24px; }
 .welcome-logo, .intro-title, .wizard-brand { color: var(--sa-gold-light); font-family: Georgia, serif; }
 .welcome-headline, .intro-title { font-size: clamp(2rem, 9vw, 3rem); line-height: 1.05; }
