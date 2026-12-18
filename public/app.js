@@ -182,6 +182,7 @@ let teddyCount = null;
 let teddyLastReset = null;
 let monthlyStoriesRemaining = null;
 let bonusStoriesRemaining = null;
+let stagingTestStoriesRemaining = null;
 let teddyGlowTimeout = null;
 
 async function fetchTeddyCount() {
@@ -194,6 +195,7 @@ async function fetchTeddyCount() {
     teddyCount = data.teddies_remaining;
     monthlyStoriesRemaining = Number.isFinite(Number(data.monthly_remaining)) ? Number(data.monthly_remaining) : null;
     bonusStoriesRemaining = Number.isFinite(Number(data.bonus_credits)) ? Number(data.bonus_credits) : null;
+    stagingTestStoriesRemaining = Number.isFinite(Number(data.staging_test_credits)) ? Number(data.staging_test_credits) : 0;
     teddyLastReset = data.teddies_last_reset;
     // Trust the server on premium status (accounts for dev bypass + subscriptions)
     if (data.is_premium === true) {

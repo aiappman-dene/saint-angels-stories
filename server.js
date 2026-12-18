@@ -173,6 +173,9 @@ const ADMIN_EMAILS = new Set((process.env.ADMIN_EMAILS || "")
 const ADMIN_UIDS = new Set((process.env.ADMIN_UIDS || "")
   .split(",").map((value) => value.trim()).filter(Boolean));
 const ADMIN_DIAGNOSTICS_ENABLED = process.env.ADMIN_DIAGNOSTICS_ENABLED === "true";
+const SERVICE_ROLE = String(process.env.SERVICE_ROLE || "").trim().toLowerCase();
+const STAGING_TEST_CREDITS_ENABLED = SERVICE_ROLE === "staging"
+  && process.env.STAGING_TEST_CREDITS_ENABLED === "true";
 
 // Only broad, child-safe themes may enter the shared inspiration pool. Never
 // store names, locations, family details, photos, or free-form profile text.
@@ -354,6 +357,9 @@ function readBillingBuckets(userData = {}, ledgerData = {}) {
     monthlyRemaining: Math.max(0, Number(ledgerData.monthlyRemaining ?? userData.monthlyRemaining ?? userData.storiesRemaining ?? 0)),
     bonusCredits: Math.max(0, Number(ledgerData.bonusCredits ?? userData.bonusCredits ?? userData.extraStoryCredits ?? 0)),
     starterCredits: Math.max(0, Number(ledgerData.starterCredits ?? userData.starterCredits ?? 0)),
+    stagingTestCredits: STAGING_TEST_CREDITS_ENABLED
+      ? Math.max(0, Number(userData.stagingTestCredits ?? 0))
+      : 0,
   };
 }
 
@@ -394,8 +400,9 @@ function getTotalCredits(userData = {}) {
   const subBucket = Number(userData.monthlyRemaining ?? userData.storiesRemaining ?? 0);
   const extras   = Number(userData.bonusCredits ?? userData.extraStoryCredits ?? 0);
   const starter = Number(userData.starterCredits ?? 0);
+  const staging = STAGING_TEST_CREDITS_ENABLED ? Number(userData.stagingTestCredits ?? 0) : 0;
   const oneOff   = userData.oneOffAvailable ? 1 : 0;
-  return subBucket + extras + starter + oneOff;
+  return subBucket + extras + starter + staging + oneOff;
 }
 
 function idempotencyDocId(key) {
@@ -435,6 +442,9 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
       tx.set(ledgerRef, { uid, bonusCredits: FieldValue.increment(-1), updatedAt: Date.now() }, { merge: true });
       tx.update(ref, { bonusCredits: FieldValue.increment(-1), extraStoryCredits: FieldValue.increment(-1) });
       consumed = "bonusCredits";
+    } else if (buckets.stagingTestCredits > 0) {
+      tx.update(ref, { stagingTestCredits: FieldValue.increment(-1) });
+      consumed = "stagingTestCredits";
     } else if (current.oneOffAvailable === true) {
       tx.update(ref, { oneOffAvailable: false });
       consumed = "oneOff";
@@ -460,6 +470,9 @@ async function refundStory(uid, consumed, db, jobId = null) {
       if (existing.exists) return;
     }
     if (consumed === "oneOff") tx.update(userRef, { oneOffAvailable: true });
+    else if (consumed === "stagingTestCredits" && STAGING_TEST_CREDITS_ENABLED) {
+      tx.update(userRef, { stagingTestCredits: FieldValue.increment(1) });
+    }
     else if (consumed === "starterCredits") {
       tx.set(billingRef, { uid, starterCredits: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
       tx.update(userRef, { starterCredits: FieldValue.increment(1) });
@@ -2211,6 +2224,29 @@ app.post("/api/admin/diagnostic-event", requireAdmin, express.json({ limit: "2kb
   }
 });
 
+app.post("/api/admin/staging-test-credits", requireAdmin, express.json({ limit: "2kb" }), async (req, res) => {
+  if (!STAGING_TEST_CREDITS_ENABLED) {
+    return res.status(404).json({ error: "Staging test credits are disabled." });
+  }
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const uid = String(req.body?.uid || "").trim();
+  if (!email && !uid) return res.status(400).json({ error: "A Firebase email or UID is required." });
+  try {
+    const target = uid ? await getAdminAuth().getUser(uid) : await getAdminAuth().getUserByEmail(email);
+    const db = getFirestoreDb();
+    await db.collection("users").doc(target.uid).set({
+      stagingTestCredits: 2,
+      stagingTestCreditsGrantedAt: Date.now(),
+      stagingTestCreditsGrantedBy: String(req.authUser.uid),
+    }, { merge: true });
+    logEvent(`[ADMIN] staging test credits granted target=${target.uid} by=${req.authUser.uid}`);
+    return res.json({ ok: true, credits: 2, targetUid: target.uid });
+  } catch (error) {
+    logEvent(`[ADMIN] staging test credit grant failed: ${error.message}`);
+    return res.status(404).json({ error: "The selected Firebase user could not be found." });
+  }
+});
+
 // =============================================================================
 // Polish endpoint — runs a pre-generated story through the editor pass only
 // Used as fallback when procedural stories need AI polish
@@ -2328,13 +2364,14 @@ app.get("/api/teddy-topup", corsMiddleware, requireAiAuth, async (req, res) => {
     const userData = userSnap.exists ? userSnap.data() : {};
     const ledgerSnap = await billingLedgerRef(db, uid).get();
     const buckets = readBillingBuckets(userData, ledgerSnap.exists ? ledgerSnap.data() : {});
-    const remaining = buckets.monthlyRemaining + buckets.bonusCredits + buckets.starterCredits + (userData.oneOffAvailable ? 1 : 0);
+    const remaining = buckets.monthlyRemaining + buckets.bonusCredits + buckets.starterCredits + buckets.stagingTestCredits + (userData.oneOffAvailable ? 1 : 0);
     const isPremium = !!(userData.isSubscribed || userData.isPremium);
     return res.json({
       teddies_remaining: remaining,
       monthly_remaining: buckets.monthlyRemaining,
       bonus_credits: buckets.bonusCredits,
       starter_credits: buckets.starterCredits,
+      staging_test_credits: buckets.stagingTestCredits,
       teddies_last_reset: userData.subscriptionStartDate || null,
       is_premium: isPremium,
     });

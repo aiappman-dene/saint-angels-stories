@@ -39,6 +39,14 @@
         <article class="panel"><div class="section-head"><h2 data-i18n="static_admin_recent_jobs">Recent jobs</h2></div><div id="jobs" class="table-wrap"></div></article>
       </section>
       <section class="panel"><div class="section-head"><h2 data-i18n="static_admin_diagnostics">Diagnostics</h2><span class="muted" data-i18n="static_admin_sanitised_events_only">Sanitised events only</span></div><div id="events" class="event-list"></div></section>
+      <section class="panel staging-tools">
+        <div class="section-head"><h2>Staging test access</h2><span class="muted">Staging only · grants 2 isolated test credits</span></div>
+        <form id="stagingCreditsForm" class="staging-form">
+          <label>Email or Firebase UID<input id="stagingCreditsTarget" required autocomplete="off" /></label>
+          <button class="primary" type="submit">Grant 2 test credits</button>
+        </form>
+        <p id="stagingCreditsMessage" class="muted" role="status"></p>
+      </section>
       <footer class="muted footer" data-i18n="static_admin_admin_access_is_allowlisted_server_side_do_not_paste_passwords_tok">Admin access is allowlisted server-side. Do not paste passwords, tokens, story text, or child details into support notes.</footer>
     </section>
   </main>

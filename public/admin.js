@@ -33,6 +33,21 @@ async function adminFetch(path) {
   return payload;
 }
 
+async function grantStagingCredits(target) {
+  const user = auth.currentUser;
+  if (!user) throw Object.assign(new Error("Sign-in required"), { uiKey: "static_admin_sign_in_again" });
+  const value = String(target || "").trim();
+  const token = await user.getIdToken();
+  const response = await fetch(`${apiBase}/api/admin/staging-test-credits`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(value.includes("@") ? { email: value } : { uid: value }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error("Credit grant failed"), { status: response.status });
+  return payload;
+}
+
 function renderTable(target, columns, rows) {
   target.replaceChildren();
   if (!rows?.length) {
@@ -151,6 +166,17 @@ document.getElementById("logoutBtn").addEventListener("click", () => {
   signOut(auth).catch(() => setStatus("static_admin_sign_out_failed", "Could not sign out. Please try again.", true));
 });
 document.getElementById("refreshBtn").addEventListener("click", loadDashboard);
+document.getElementById("stagingCreditsForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const message = document.getElementById("stagingCreditsMessage");
+  message.textContent = "Granting staging credits…";
+  try {
+    const result = await grantStagingCredits(document.getElementById("stagingCreditsTarget").value);
+    message.textContent = `Granted ${result.credits} staging test credits.`;
+  } catch (error) {
+    message.textContent = error.status ? `Credit grant failed (${error.status}).` : "Credit grant failed.";
+  }
+});
 // Re-render cached diagnostics locally; a language change never triggers a request.
 window.addEventListener("sas:languagechange", () => { if (lastDashboard) renderDashboard(lastDashboard); });
 onAuthStateChanged(auth, async user => {
