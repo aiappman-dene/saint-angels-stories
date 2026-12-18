@@ -11,6 +11,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PrivateTranslationPlugin.class);
         registerPlugin(SaintAngelsBillingPlugin.class);
         super.onCreate(savedInstanceState);
+        if (BuildConfig.ADMIN_APP) {
+            getBridge().getWebView().loadUrl("https://localhost/admin.html");
+        }
     }
 
 }

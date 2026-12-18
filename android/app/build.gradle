@@ -1,10 +1,12 @@
 apply plugin: 'com.android.application'
 
-// Apply Firebase plugins before the android {} block so the firebaseCrashlytics {}
-// DSL extension is registered and available when android {} is evaluated.
+// Apply customer Firebase plugins before the android {} block. The separate
+// admin APK uses Firebase Web Auth from admin.html and intentionally does not
+// require a matching native google-services client/package.
+def isAdminBuild = gradle.startParameter.taskNames.any { it.toLowerCase().contains('admin') }
 try {
     def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
+    if (!isAdminBuild && servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
         apply plugin: 'com.google.firebase.crashlytics'
     }
@@ -29,6 +31,22 @@ if (isReleaseTask && !(System.getenv('ANDROID_VERSION_CODE') ?: '').isInteger())
 android {
     namespace = "com.saintangelsstories.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig true
+    }
+    flavorDimensions "edition"
+    productFlavors {
+        admin {
+            dimension "edition"
+            applicationIdSuffix ".admin"
+            versionNameSuffix "-admin"
+            buildConfigField "boolean", "ADMIN_APP", "true"
+        }
+        customer {
+            dimension "edition"
+            buildConfigField "boolean", "ADMIN_APP", "false"
+        }
+    }
     defaultConfig {
         applicationId "com.saintangelsstories.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -40,6 +58,7 @@ android {
         def configuredVersionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0"
         versionCode configuredVersionCode.toInteger()
         versionName configuredVersionName
+        buildConfigField "boolean", "ADMIN_APP", "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -68,7 +87,7 @@ android {
 
     // Upload ProGuard mapping files only when the operator supplies the
     // optional Google services configuration for a release build.
-    if (file('google-services.json').exists()) {
+    if (!isAdminBuild && file('google-services.json').exists()) {
         firebaseCrashlytics {
             mappingFileUploadEnabled true
             nativeSymbolUploadEnabled false
