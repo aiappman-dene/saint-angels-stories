@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assessNarrativeQuality } from "../../services/story-narrative-quality.js";
+
+test("rejects repetitive, generic prose like the reported story", () => {
+  const weak = `Once upon a time, an excited little boy named Dimitrie was in a quiet island cove. The bay was calm and quiet, with soft moonlight on the water. Everything felt warm and safe. Dimitrie's sister Sophia was nearby. A calm gleam showed a calm pirate mission. A small sea turtle waited on the quiet path. Dimitrie set out to return a lost shell. He crossed the quiet shore with calm courage. A soft compass appeared beside the quiet water. Dimitrie smiled softly. They returned the shell and went home. The quiet room stayed calm and sleep came softly.`;
+  const report = assessNarrativeQuality(weak, { childName: "Dimitrie", interests: ["pirates"] });
+  assert.equal(report.passed, false);
+  assert.ok(report.defects.some((defect) => defect.includes("repetitive")));
+  assert.ok(report.defects.some((defect) => defect.includes("compressed") || defect.includes("generic")));
+});
+
+test("accepts a developed child-led plot with a concrete resolution", () => {
+  const strong = `Dimitrie noticed that the pirate ship's brass compass pointed toward the wrong star. Sophia asked what had changed, and he compared the needle with the tide marks. Beneath the deck, they found a map with one corner folded into a tiny boat. The map showed that the turtle's lost shell had been carried toward the floating lighthouse. Dimitrie chose the safest route through the lantern garden instead of taking the fastest tunnel. At the lighthouse, he discovered three bells with different tones and tested each one carefully. The middle bell answered with the same rhythm as the compass. He and Sophia followed that rhythm to a nest beside the water. The turtle recognised its shell, but the shell was holding the lighthouse key. Dimitrie returned it gently, then used the key to open the keeper's door. Inside, he found a note asking future visitors to leave the harbour kinder than they found it. He chose to repair the broken railing before going home. Sophia tied a bright ribbon to the new post so sailors could see it. The turtle carried the compass back to the pirate ship, where its needle settled on the right star. Dimitrie kept one small map corner as a reminder of his choice. At home, he told the adventure slowly, and the familiar room gathered around him. The sea became a distant hush, the map rested under his blanket, and sleep arrived with the lighthouse still shining in his dream.`;
+  const report = assessNarrativeQuality(strong, { childName: "Dimitrie", interests: ["pirates"] });
+  assert.equal(report.passed, true, report.defects.join("; "));
+  assert.ok(report.namedActionSentences >= 2);
+});

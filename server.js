@@ -135,6 +135,7 @@ import { PremiumQualityValidator } from "./story-engine/validation/premium-quali
 import { GlobalLocalizationValidator } from "./story-engine/validation/global-localization-validator.js";
 import { runStoryRuntime, applyPostProcessing } from "./story-engine/runtime/story-runtime.js";
 import { runValidationPipeline, splitStoryIntoSections } from "./story-engine/validation/validation-pipeline.js";
+import { assessNarrativeQuality } from "./services/story-narrative-quality.js";
 
 import {
   normalizeStoryOutput,
@@ -1406,6 +1407,11 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     hasFamilyMagic: storyInputs.familyMagic?.enabled === true,
     childName: storyInputs.name,
   });
+  const narrativeReport = assessNarrativeQuality(text, {
+    childName: storyInputs.name,
+    interests,
+  });
+  if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
 
   let score = 0;
   if (words >= bounds.min && words <= bounds.max) score += 1;
@@ -1442,10 +1448,11 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
 
   return {
     score,
-    passed: score >= 8,
+    passed: score >= 8 && narrativeReport.passed,
     reasons,
     analytics: qualityReport,
     premium: premiumReport,
+    narrative: narrativeReport,
   };
 }
 
