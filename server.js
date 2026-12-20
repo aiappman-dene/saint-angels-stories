@@ -536,6 +536,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("neurodivergentFriendly").optional().isBoolean(),
       body("dyslexiaMode").optional().isBoolean(),
       body("neurodivergentMode").optional().isBoolean(),
+      body("includeClassicTales").optional().isBoolean(),
       body("accessibilityPreferences").optional().isObject(),
     ],
     async (req, res) => {
@@ -566,7 +567,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childId: rawChildId, everlastingStory, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childId: rawChildId, everlastingStory, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -828,6 +829,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           dyslexiaMode: cleanAccessibility.dyslexia,
           neurodivergentMode: cleanAccessibility.neurodivergent,
           accessibilityPreferences: cleanAccessibility,
+          includeClassicTales: includeClassicTales !== false,
           childId: cleanChildId,
           everlastingStory: everlastingStory === true,
         };
@@ -1395,9 +1397,9 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     .map((interest) => interest.trim().toLowerCase())
     .filter((interest) => interest.length >= 3)
     .slice(0, 8);
-  const bounds = (storyInputs.length === "short" || storyInputs.storyType === "oneoff-sample")
+  const bounds = storyInputs.storyType === "oneoff-sample"
     ? { min: 300, max: 500 }
-    : getAgeWordBounds(storyInputs.age, options.mode);
+    : { min: 1200, max: 1800 };
   const words = countWords(text);
   const qualityReport = calculateStoryQuality(text, {
     comfortItems: storyInputs.familyMagic?.comfortItems || [],
@@ -1410,6 +1412,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
   const narrativeReport = assessNarrativeQuality(text, {
     childName: storyInputs.name,
     interests,
+    requireStandardLength: bounds.min >= 1200,
   });
   if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
 
@@ -2789,8 +2792,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
       if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
     }
     if (!isStoryOutputSafe(story)) {
-      const fallback = createLocalFallback({ ...storyInputs, name: cleanName });
-      story = fallback.sections.join("\n\n");
+      feedback = "The draft failed the child-safety check. Rewrite it safely without substituting a local template.";
+      continue;
     }
     try { story = (await applyPostProcessing({ story, childName: cleanName, mode, language: storyInputs.language })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
 

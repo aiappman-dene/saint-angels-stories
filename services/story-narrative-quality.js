@@ -15,24 +15,41 @@ function countOccurrences(text, word) {
   return (String(text || "").toLowerCase().match(new RegExp(`\\b${word}\\b`, "g")) || []).length;
 }
 
+function repeatedSentenceCount(list) {
+  const seen = new Map();
+  for (const sentence of list) {
+    const normalized = sentence.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    if (normalized.length >= 25) seen.set(normalized, (seen.get(normalized) || 0) + 1);
+  }
+  return [...seen.values()].filter((count) => count > 1).reduce((sum, count) => sum + count - 1, 0);
+}
+
 /**
  * Deterministic prose checks that complement the model-based quality score.
  * These are intentionally conservative: a failure means the draft should be
  * regenerated, not shown to a child.
  */
-export function assessNarrativeQuality(text, { childName = "", interests = [] } = {}) {
+export function assessNarrativeQuality(text, { childName = "", interests = [], requireStandardLength = false } = {}) {
   const value = String(text || "").trim();
   const lower = value.toLowerCase();
   const list = sentences(value);
   const defects = [];
   const first = list[0] || "";
   const name = String(childName || "").trim().toLowerCase();
+  const words = countWords(value);
   const normalizedInterests = (Array.isArray(interests) ? interests : String(interests || "").split(/[;,]/))
     .map((item) => String(item).trim().toLowerCase()).filter((item) => item.length >= 3).slice(0, 8);
 
   if (/^(once upon a time|there was once|in a quiet|one day)/i.test(first)) {
     defects.push("generic opening; begin with a specific child-led moment");
   }
+
+  if (requireStandardLength && words < 1200) defects.push(`standard bedtime stories require at least 1200 words (received ${words})`);
+  if (requireStandardLength && words > 1800) defects.push(`standard bedtime stories must stay within 1800 words (received ${words})`);
+
+  const repeatedSentences = repeatedSentenceCount(list);
+  if (repeatedSentences > 0) defects.push("repeated sentences or filler phrases weaken originality");
+  if (/the peaceful sea was simply pleased/i.test(value)) defects.push("known filler phrase is not allowed");
 
   const comfortCounts = COMFORT_WORDS.map((word) => [word, countOccurrences(lower, word)]);
   const comfortTotal = comfortCounts.reduce((sum, [, count]) => sum + count, 0);
@@ -86,5 +103,7 @@ export function assessNarrativeQuality(text, { childName = "", interests = [] } 
     comfortTotal,
     namedActionSentences,
     sentenceCount: list.length,
+    wordCount: words,
+    repeatedSentences,
   };
 }

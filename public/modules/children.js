@@ -422,6 +422,7 @@ export async function saveChild() {
     pet: pet || "",
     bestFriend: bestFriend || "",
     favToy: favToy || "",
+    includeClassicTales: previousRecord?.includeClassicTales !== false,
   };
 
   const wasEditing = editingChildIndex !== null;

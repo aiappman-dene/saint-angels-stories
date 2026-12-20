@@ -204,8 +204,14 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const seed = createStorySeed(recentSeeds);
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
+  const useClassicTale = inputs.includeClassicTales !== false && Math.random() < 0.2;
   const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
-  if (!isVertexConfigured()) return createLocalFallback(fallbackInputs);
+  if (!isEnglishContent(inputs.language) && !hasExpectedScript("", inputs.language)) {
+    throw Object.assign(new Error("STORY_LANGUAGE_UNAVAILABLE"), { code: "STORY_LANGUAGE_UNAVAILABLE" });
+  }
+  if (!isVertexConfigured()) {
+    throw Object.assign(new Error("VERTEX_AI_UNAVAILABLE"), { code: "VERTEX_AI_UNAVAILABLE" });
+  }
   const prompt = [
     "Create one deeply original, calming bedtime story for a child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
     `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,
@@ -214,6 +220,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     inputs.dyslexiaMode || inputs.dyslexiaFriendly ? "DYSLEXIA MODE: write shorter, clear sentences averaging 10–15 words; use crisp paragraph breaks every 2–3 sentences; use familiar everyday vocabulary; and keep a clear chronological flow without dense walls of text." : "",
     inputs.neurodivergentMode || inputs.neurodivergentFriendly ? "NEURODIVERGENT MODE: avoid sudden loud noises, startling surprises, chaotic plot twists, and overwhelming sensory descriptions; use gentle, predictable scene transitions, clear emotional reassurance, and a steady, soothing bedtime cadence tailored for autistic, ADHD, and sensory-sensitive children." : "",
     inputs.everlastingStory ? "EVERLASTING STORY: the child remains the clear hero. End with a warm, reassuring doorway discovery that invites the next night without fear, threat, or a scary cliffhanger. The doorway may lead toward an age-appropriate wonder such as a pirate ship, flying ship, dinosaur valley, cloud kingdom, or underwater library, but do not force a specific world. Make the current chapter complete and sleepy while leaving one gentle curiosity. Put that curiosity in doorwayDiscovery and include the key setting, companions, discoveries, emotional tone, and child choices in continuitySummary." : "",
+    useClassicTale ? "INCLUSIVE CLASSIC TALE MODE: Retell only a genuinely public-domain moral, folk, or faith-inspired pattern through this child's eyes. Keep it warm, non-preachy, culturally respectful, and centered on kindness, courage, gratitude, caring for animals, or helping a traveller. Make the child the active hero and create original wording. Do not use modern copyrighted or trademarked characters, brands, or franchise names." : "ORIGINAL ADVENTURE MODE: Create a wholly new imaginative adventure rather than retelling a known story.",
+    "Never use modern copyrighted or trademarked characters or brands, including Disney, Peppa Pig, PAW Patrol, Marvel, or similar properties.",
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",
     `Context: ${JSON.stringify({ comfortItems, familyMembers: inputs.familyMagic?.familyMembers || [], childParticipants: inputs.familyMagic?.childParticipants || [], dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
@@ -223,6 +231,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       ? `FINAL QUALITY GATE FEEDBACK FROM A REJECTED DRAFT: ${String(inputs.qualityGateFeedback).slice(0, 900)}. Correct every listed issue in this new story. Do not mention the feedback.`
       : "",
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
+    "STANDARD STORY LENGTH: Write 1,300–1,800 words for a 7–10 minute bedtime read. Never return a short template, summary, outline, or compressed 300-word story. Every one of the five sections must be substantial and advance the plot.",
     ageGuidance(inputs.age),
     "NARRATIVE QUALITY CONTRACT: Write a genuinely original five-part story, not a sequence of atmospheric sentences. Open with a specific action by the child, then establish one concrete problem, develop at least two meaningful clues or attempts, show a child-led choice that changes what happens, and deliver a satisfying resolution with a real consequence. The child must act in at least two separate sections, and every named companion must contribute something useful. Use the child's interests as plot machinery, not as decoration. Avoid generic openings such as Once upon a time, repeated comfort adjectives, filler, unexplained magical objects, and phrases that merely announce that something is calm or gentle. Do not use the same comfort word more than three times unless it is genuinely necessary. Use exactly five substantial page-like sections with clear transitions and complete beginning, middle, resolution, and ending. Aim for the requested age-appropriate length without padding; the final section must be the sleepiest 20% with fewer new details, slower rhythm, reassurance, and a quiet ending.",
     "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
@@ -235,8 +244,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
     return result;
   } catch (error) {
-    console.warn(`[GEMINI] generation failed; using local fallback: ${error.message}`);
-    return createLocalFallback(fallbackInputs);
+    console.warn(`[GEMINI] generation failed; paid request will fail closed: ${error.message}`);
+    throw error;
   }
 }
 export default generateStory;

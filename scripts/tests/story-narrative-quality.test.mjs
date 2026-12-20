@@ -22,3 +22,15 @@ test("accepts a developed child-led plot with a concrete resolution", () => {
   assert.equal(report.passed, true, report.defects.join("; "));
   assert.ok(report.namedActionSentences >= 2);
 });
+
+test("rejects short or repeated standard-story drafts", () => {
+  const repeated = Array.from({ length: 24 }, (_, index) => `Dimitrie chose a new careful step beside the moonlit harbour and checked clue ${index + 1}.`).join(" ");
+  const report = assessNarrativeQuality(repeated, {
+    childName: "Dimitrie",
+    interests: ["pirates"],
+    requireStandardLength: true,
+  });
+  assert.equal(report.passed, false);
+  assert.ok(report.defects.some((defect) => defect.includes("at least 1200 words")));
+  assert.ok(report.defects.some((defect) => defect.includes("repeated") || defect.includes("problem")));
+});

@@ -3367,6 +3367,7 @@ async function handleGenerate(input) {
     neurodivergentMode: payload.neurodivergentFriendly,
   };
   const activeChildForRequest = getSelectedChild();
+  payload.includeClassicTales = activeChildForRequest?.includeClassicTales !== false;
   if (activeChildForRequest?.id) payload.childId = activeChildForRequest.id;
   payload.everlastingStory = Boolean(payload.everlastingStory || payload.seriesContext || _seriesContextOverride || mode === "hero");
   if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
