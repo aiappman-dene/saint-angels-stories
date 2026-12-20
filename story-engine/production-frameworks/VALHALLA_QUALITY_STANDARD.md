@@ -27,9 +27,9 @@ Every scene must change the situation. Do not write a chain of atmospheric descr
 
 ## 3. PERSONALISATION
 
-The child's stated interests must control the logic of the adventure. An interest is not decoration. A pirate interest should influence navigation, maps, knots, tides, or treasure choices; a dinosaur interest should influence observation, behaviour, footprints, or habitat; a baking interest should influence measurement, patience, transformation, or sharing.
+The child's stated interests are available as optional creative anchors, not mandatory plot requirements. Use an interest as story machinery when it fits naturally and makes the adventure more personal; do not force it into every story. A pirate interest may influence navigation, maps, knots, tides, or treasure choices; a dinosaur interest may influence observation, behaviour, footprints, or habitat; a baking interest may influence measurement, patience, transformation, or sharing.
 
-The story should fail the replacement test: if the child's name and interests were replaced, the story should no longer work in the same way.
+Every story must be personal through the child's agency, voice, choices, age, and emotional situation. The story should not feel like a generic template, but it may explore a fresh subject beyond the child's listed interests when that creates the strongest adventure.
 
 ## 4. PROSE QUALITY
 
@@ -51,7 +51,7 @@ Reject and regenerate any draft that fails any of these conditions:
 - below the active story word bounds;
 - weak or missing child agency;
 - an unrequested companion;
-- unused stated interests;
+- forced, decorative, or implausible use of a stated interest;
 - repeated or filler prose;
 - missing problem, midpoint turn, consequence, or resolution;
 - weak paragraph development or abrupt ending;

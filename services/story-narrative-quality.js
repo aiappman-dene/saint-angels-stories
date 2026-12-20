@@ -126,10 +126,6 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     else forms.push(`${interest}s`);
     return forms.some((form) => lower.includes(form));
   });
-  if (normalizedInterests.length && !interestUsed) {
-    defects.push("the child's stated interest is not used naturally");
-  }
-
   return {
     passed: defects.length === 0,
     defects,
@@ -138,5 +134,6 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     sentenceCount: list.length,
     wordCount: words,
     repeatedSentences,
+    interestUsed,
   };
 }

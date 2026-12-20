@@ -33,7 +33,7 @@ export function createNarrativeBlueprint({ childName = "the child", interests = 
   const name = text(childName, 80) || "the child";
   const usableInterests = list(interests).slice(0, 4);
   const interestInstruction = usableInterests.length
-    ? `Use ${usableInterests.join(", ")} as story machinery: it must help ${name} understand, choose, or solve something.`
+    ? `Optional inspiration for ${name}: ${usableInterests.join(", ")}. Use an interest only when it fits naturally; otherwise let the child solve a fresh, age-appropriate problem through observation, choice, kindness, or skill.`
     : `Give ${name} one concrete observation or skill that becomes useful to the solution.`;
   return {
     version: 1,

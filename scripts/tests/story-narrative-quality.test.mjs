@@ -23,6 +23,19 @@ test("accepts a developed child-led plot with a concrete resolution", () => {
   assert.ok(report.namedActionSentences >= 2);
 });
 
+test("does not force a listed interest into every story", () => {
+  const freshSubject = [
+    "Dimitrie measured the rainwater collecting beside the greenhouse door and noticed that it was flowing backwards. A lost label had slipped into the drain, and the gardener needed it before morning. Dimitrie marked the water level and examined the stones carefully.",
+    "He chose to follow the tiny stream beneath the stepping stones, where a folded bridge plan had become stuck. The first route produced a muddy clue but no answer. Dimitrie asked which leaves had moved, then followed their direction instead of guessing.",
+    "The path led to a locked gate, but Dimitrie examined the hinges and changed his strategy. He discovered that the missing label had caught on a wheel. Because the water rose quickly, he moved the plan onto a dry bench and tried again.",
+    "Dimitrie used the loose watering-can handle to lift the latch without damaging the gate. He returned the label to the gardener, then solved the backwards stream by clearing one small stone. The water flowed forward, and the greenhouse path opened safely again.",
+    "The gardener thanked Dimitrie for noticing the first detail instead of rushing. He washed his hands, told the story at bedtime, and remembered how each careful choice changed the next step. The rain softened against the window, and sleep arrived with the greenhouse safe.",
+  ].join("\n\n");
+  const report = assessNarrativeQuality(freshSubject, { childName: "Dimitrie", interests: ["dinosaurs"] });
+  assert.equal(report.passed, true, report.defects.join("; "));
+  assert.equal(report.interestUsed, false);
+});
+
 test("rejects short or repeated standard-story drafts", () => {
   const repeated = Array.from({ length: 24 }, (_, index) => `Dimitrie chose a new careful step beside the moonlit harbour and checked clue ${index + 1}.`).join(" ");
   const report = assessNarrativeQuality(repeated, {
