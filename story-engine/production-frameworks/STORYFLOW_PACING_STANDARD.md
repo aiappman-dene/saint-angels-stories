@@ -1,6 +1,6 @@
 # STORYFLOW PACING STANDARD
 ## Saint Angels Stories Length, Rhythm & Section Architecture
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

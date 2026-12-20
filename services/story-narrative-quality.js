@@ -4,6 +4,7 @@ const RESOLUTION_WORDS = ["solved", "returned", "found", "repaired", "shared", "
 const ACTION_WORDS = ["noticed", "chose", "decided", "asked", "followed", "searched", "examined", "offered", "carried", "made", "tried", "solved", "helped", "found", "returned", "opened"];
 const TURN_WORDS = ["but", "however", "instead", "when", "although", "because", "then", "finally"];
 const CONSEQUENCE_WORDS = ["so", "therefore", "which meant", "as a result", "that allowed", "after", "until"];
+const AUTOMATIC_COMPANIONS = ["parrot", "sleepy otter", "robin", "tortoise", "badger", "fox cub", "patient heron", "mouse librarian", "moth-sized robot", "friendly seal", "squirrel"];
 
 function countWords(text) {
   return String(text || "").trim().split(/\s+/).filter(Boolean).length;
@@ -31,7 +32,7 @@ function repeatedSentenceCount(list) {
  * These are intentionally conservative: a failure means the draft should be
  * regenerated, not shown to a child.
  */
-export function assessNarrativeQuality(text, { childName = "", interests = [], requireStandardLength = false } = {}) {
+export function assessNarrativeQuality(text, { childName = "", interests = [], requestedCompanions = [], requireStandardLength = false } = {}) {
   const value = String(text || "").trim();
   const lower = value.toLowerCase();
   const list = sentences(value);
@@ -41,6 +42,10 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
   const words = countWords(value);
   const normalizedInterests = (Array.isArray(interests) ? interests : String(interests || "").split(/[;,]/))
     .map((item) => String(item).trim().toLowerCase()).filter((item) => item.length >= 3).slice(0, 8);
+  const allowedCompanions = [
+    ...normalizedInterests,
+    ...(Array.isArray(requestedCompanions) ? requestedCompanions : [requestedCompanions]),
+  ].map((item) => String(item).trim().toLowerCase()).filter(Boolean);
 
   if (/^(once upon a time|there was once|in a quiet|one day)/i.test(first)) {
     defects.push("generic opening; begin with a specific child-led moment");
@@ -52,6 +57,13 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
   const repeatedSentences = repeatedSentenceCount(list);
   if (repeatedSentences > 0) defects.push("repeated sentences or filler phrases weaken originality");
   if (/the peaceful sea was simply pleased/i.test(value)) defects.push("known filler phrase is not allowed");
+
+  const unrequestedCompanions = AUTOMATIC_COMPANIONS.filter((companion) =>
+    lower.includes(companion) && !allowedCompanions.some((allowed) => allowed.includes(companion) || companion.includes(allowed))
+  );
+  if (unrequestedCompanions.length) {
+    defects.push(`unrequested companion introduced: ${unrequestedCompanions.join(", ")}`);
+  }
 
   const comfortCounts = COMFORT_WORDS.map((word) => [word, countOccurrences(lower, word)]);
   const comfortTotal = comfortCounts.reduce((sum, [, count]) => sum + count, 0);

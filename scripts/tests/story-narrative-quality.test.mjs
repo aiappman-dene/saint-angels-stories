@@ -47,3 +47,12 @@ test("rejects a long atmospheric draft with no real plot turns or consequences",
   assert.equal(report.passed, false);
   assert.ok(report.defects.some((defect) => defect.includes("repetition") || defect.includes("turns") || defect.includes("consequences")));
 });
+
+test("rejects the former automatic parrot sidekick unless explicitly requested", () => {
+  const report = assessNarrativeQuality(
+    "Dimitrie chose a route across the harbour and solved the missing-map problem. The parrot watched from the pier while Dimitrie checked the compass, changed direction, and returned the map. The choice helped the harbour settle, and Dimitrie went home feeling proud.",
+    { childName: "Dimitrie", interests: ["pirates"], requestedCompanions: [] }
+  );
+  assert.equal(report.passed, false);
+  assert.ok(report.defects.some((defect) => defect.includes("unrequested companion")));
+});

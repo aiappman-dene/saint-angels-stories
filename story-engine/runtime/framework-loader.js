@@ -1,18 +1,18 @@
 /**
  * Framework Loader
  *
- * Preloads all Opus-authored production framework documents and locked-config
+ * Preloads all production framework documents and locked-config
  * JSON files at server startup. Zero disk I/O at request time.
  *
- * Frameworks are the locked storytelling constitution — authored by Opus once,
- * used by Sonnet forever. Editing a framework file and restarting the server
- * is the only correct way to upgrade storytelling quality.
+ * Frameworks are the locked storytelling constitution used by the Gemini 2.5
+ * Flash runtime. Editing a framework file and restarting the server is the
+ * only correct way to upgrade storytelling quality.
  *
  * Usage:
  *   import { frameworkLoader } from "./story-engine/runtime/framework-loader.js";
  *   frameworkLoader.preload();              // call once at server boot
  *   frameworkLoader.get("masterConstitution")  // O(1) at request time
- *   frameworkLoader.buildSonnetSystemPrompt()  // assembles full system prompt
+ *   frameworkLoader.buildGeminiSystemPrompt()  // assembles full system prompt
  */
 
 import fs from "fs";
@@ -22,11 +22,10 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRAMEWORKS_DIR   = path.join(__dirname, "..", "production-frameworks");
 const LOCKED_CONFIG_DIR = path.join(__dirname, "..", "locked-config");
-const LEGACY_DIR       = path.join(__dirname, "..", "frameworks");
-
-// Production framework files — authored by Opus, loaded in display order
+// Production framework files, loaded in display order
 const FRAMEWORK_FILES = {
   masterConstitution:      "MASTER_STORY_CONSTITUTION.md",
+  valhallaQuality:         "VALHALLA_QUALITY_STANDARD.md",
   disneyQuality:           "DISNEY_QUALITY_STANDARD.md",
   familyMagicConstitution: "FAMILY_MAGIC_CONSTITUTION.md",
   bedtimePsychology:       "BEDTIME_PSYCHOLOGY_SYSTEM.md",
@@ -37,15 +36,7 @@ const FRAMEWORK_FILES = {
   storyflowPacing:         "STORYFLOW_PACING_STANDARD.md",
   validationConstitution:  "VALIDATION_CONSTITUTION.md",
   refinementConstitution:  "REFINEMENT_CONSTITUTION.md",
-  sonnetDirective:         "SONNET_RUNTIME_DIRECTIVE.md",
-};
-
-// Legacy framework files (Phase 3–4)
-const LEGACY_FILES = {
-  familyMagicRuntime: "family-magic-runtime.md",
-  familyMagicRules:   "family-magic-rules.md",
-  cinematicRules:     "cinematic-bedtime-rules.md",
-  adaptiveRules:      "adaptive-bedtime-rules.md",
+  runtimeDirective:        "GEMINI_RUNTIME_DIRECTIVE.md",
 };
 
 // Locked config JSON files
@@ -59,9 +50,10 @@ const CONFIG_FILES = {
   validatorRules:  "validator-rules.json",
 };
 
-// Ordered list of frameworks to include in Sonnet system prompt
+// Ordered list of frameworks to include in the Gemini system prompt
 const SYSTEM_PROMPT_ORDER = [
   "masterConstitution",
+  "valhallaQuality",
   "disneyQuality",
   "emotionalRhythm",
   "bedtimePsychology",
@@ -71,7 +63,7 @@ const SYSTEM_PROMPT_ORDER = [
   "continuityMemory",
   "familyMagicConstitution",
   "refinementConstitution",
-  "sonnetDirective",
+  "runtimeDirective",
 ];
 
 export class FrameworkLoader {
@@ -97,6 +89,13 @@ export class FrameworkLoader {
     }
   }
 
+  _normalizeRuntimeTerminology(content) {
+    return String(content || "")
+      .replace(/Gemini\s+Opus/gi, "Gemini 2.5 Flash")
+      .replace(/\bSonnet\b/gi, "Gemini 2.5 Flash")
+      .replace(/\bOpus\b/gi, "Gemini 2.5 Flash");
+  }
+
   preload() {
     let loaded = 0;
     let missing = 0;
@@ -105,19 +104,13 @@ export class FrameworkLoader {
     for (const [key, filename] of Object.entries(FRAMEWORK_FILES)) {
       const content = this._readFile(FRAMEWORKS_DIR, filename);
       if (content) {
-        this.frameworks[key] = content;
+        this.frameworks[key] = this._normalizeRuntimeTerminology(content);
         loaded++;
       } else {
         this.frameworks[key] = "";
         missing++;
         console.warn(`[FrameworkLoader] Missing production framework: ${filename}`);
       }
-    }
-
-    // Load legacy frameworks
-    for (const [key, filename] of Object.entries(LEGACY_FILES)) {
-      const content = this._readFile(LEGACY_DIR, filename);
-      if (content) this.frameworks[key] = content;
     }
 
     // Load locked config
@@ -160,12 +153,12 @@ export class FrameworkLoader {
   }
 
   /**
-   * Assembles the full Sonnet system prompt from loaded production frameworks.
+   * Assembles the full Gemini system prompt from loaded production frameworks.
    * Falls back gracefully if frameworks are incomplete.
    *
    * @returns {string|null} Assembled system prompt, or null if < 4 frameworks loaded
    */
-  buildSonnetSystemPrompt() {
+  buildGeminiSystemPrompt() {
     if (!this._loaded) this.preload();
 
     const parts = SYSTEM_PROMPT_ORDER
@@ -177,7 +170,7 @@ export class FrameworkLoader {
       return null;
     }
 
-    return `SAINT ANGELS STORIES LOCKED PRODUCTION FRAMEWORK\nVersion: 1.0.0 | Authored by Gemini Opus | Runtime: Gemini Sonnet\n\n${"=".repeat(60)}\n\n${parts.join(`\n\n${"=".repeat(60)}\n\n`)}`;
+    return `SAINT ANGELS STORIES LOCKED PRODUCTION FRAMEWORK\nVersion: 1.0.0 | Runtime: Gemini 2.5 Flash\n\n${"=".repeat(60)}\n\n${parts.join(`\n\n${"=".repeat(60)}\n\n`)}`;
   }
 
   isLoaded() {

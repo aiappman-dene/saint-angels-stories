@@ -1,6 +1,6 @@
 # BEDTIME PSYCHOLOGY SYSTEM
 ## Saint Angels Stories Sleep Science & Narrative Deceleration
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

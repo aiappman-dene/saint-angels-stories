@@ -1,6 +1,6 @@
 # SONNET RUNTIME DIRECTIVE
 ## Saint Angels Stories Runtime Role & Responsibilities
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

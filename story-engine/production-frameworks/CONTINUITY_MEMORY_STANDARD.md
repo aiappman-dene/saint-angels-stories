@@ -1,6 +1,6 @@
 # CONTINUITY MEMORY STANDARD
 ## Saint Angels Stories Story & Character Consistency System
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

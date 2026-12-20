@@ -1,6 +1,6 @@
 # MASTER STORY CONSTITUTION
 ## Saint Angels Stories — Permanent Locked Standard
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

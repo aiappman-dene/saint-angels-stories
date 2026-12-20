@@ -1,6 +1,6 @@
 # DISNEY QUALITY STANDARD
 ## Saint Angels Stories Prose and Emotional Craft
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

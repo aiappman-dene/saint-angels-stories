@@ -1,6 +1,6 @@
 # VALIDATION CONSTITUTION
 ## Saint Angels Stories Story Quality Gates
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 
@@ -32,12 +32,14 @@ A story must pass ALL of the following before delivery:
 - WANT (external goal) is established and resolved on-page
 - NEED (internal realisation) is present at the Heart Moment
 - Child is the hero — no family member or companion solves the challenge
+- No unrequested companion, sibling, parent, guide, or animal is introduced
 - No generic opener ("Once upon a time", "There was a child named")
 - No abrupt cut-off (story must end with terminal punctuation)
 
 ### Gate 4: Length
-- Minimum: 1,200 words (or age-appropriate minimum for young children)
-- Maximum: 1,500 words (or age-appropriate maximum)
+- Paid standard story: 1,200–1,800 words
+- Explicit one-off sample: 300–500 words
+- Family shared story may use the configured family limit when requested
 - Not severely unbalanced across sections
 
 ### Gate 5: Language Consistency
@@ -95,7 +97,7 @@ For non-English stories, additionally check:
 ## VALIDATION OUTCOME
 
 **PASS** — deliver story as-is
-**WARN** — deliver story, log warnings for quality monitoring
+**WARN** — retain only for internal diagnostics; do not deliver a draft that violates a mandatory gate
 **FAIL** — trigger refinement pass or regeneration
 
 A FAIL is triggered by:

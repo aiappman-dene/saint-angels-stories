@@ -144,14 +144,14 @@ export function createStorySeed(recentSeeds = [], random = Math.random) {
     const seed = {
       setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random),
       sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random),
-      sidekick: pick(STORY_SEED_DIMENSIONS.sidekicks, random), resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random),
+      sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random),
     };
     const hook = `${seed.problem}; resolve it ${seed.resolution}`;
     const fingerprint = hashText([seed.setting, seed.mechanic, seed.problem, seed.sidekick].map(normalizeForMatch).join("|"));
     const signature = normalizeForMatch(`${seed.setting} ${seed.mechanic} ${seed.problem} ${seed.sidekick}`);
     if (!recent.includes(fingerprint) && !recent.includes(signature.slice(0, 70))) return { ...seed, hook, plotFingerprint: fingerprint };
   }
-  const seed = { setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random), sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random), sidekick: pick(STORY_SEED_DIMENSIONS.sidekicks, random), resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random) };
+  const seed = { setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random), sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random), sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random) };
   return { ...seed, hook: `${seed.problem}; resolve it ${seed.resolution}`, plotFingerprint: hashText(JSON.stringify(seed)) };
 }
 
@@ -169,11 +169,18 @@ export function createLocalFallback(inputs = {}) {
   const name = cleanSeed(inputs.name, "Little Star");
   const seed = inputs.seed || createStorySeed(inputs.recentSeeds || []);
   const comfort = cleanSeed(inputs.comfortItems?.[0], "a favourite soft blanket");
+  const requestedCompanion = String(inputs.recurring_character || "").trim();
+  const companionOpening = requestedCompanion
+    ? `${requestedCompanion} had asked for help with a problem that needed a careful kind of attention.`
+    : "A problem waited for careful attention, and no one else could make the first choice for them.";
+  const companionClosing = requestedCompanion
+    ? `${requestedCompanion} smiled, and the ${seed.mechanic} made the whole place feel a little more welcoming.`
+    : `The ${seed.mechanic} made the whole place feel a little more welcoming.`;
   const sections = [
-    `${name} noticed ${seed.sensoryDetail} before the ${seed.setting} appeared. ${seed.sidekick} was waiting there, holding a problem that needed a careful kind of attention.`,
+    `${name} noticed ${seed.sensoryDetail} before the ${seed.setting} appeared. ${companionOpening}`,
     `The problem was simple to describe: ${seed.problem}. ${name} listened, looked closely, and used an idea that belonged especially to them.`,
     "Together they tried one small step. It did not hurry or make a fuss. It simply showed them where the next clue had been resting.",
-    `${name} solved the puzzle ${seed.resolution}. The sidekick smiled, and the ${seed.mechanic} made the whole place feel a little more welcoming.`,
+    `${name} solved the puzzle ${seed.resolution}. ${companionClosing}`,
     `With ${comfort} close by, ${name} followed the familiar way home. The night grew still, the last clue became a comforting memory, and sleep arrived softly.`,
   ];
   return { language: normalizeContentLanguage(inputs.language || inputs.dialect), title: `${name}'s Gentle Adventure`, sections, continuitySummary: `${name} helped with ${seed.problem} in ${seed.setting}, using careful attention and kindness.`, usedSeed: seed };
@@ -204,6 +211,11 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const seed = createStorySeed(recentSeeds);
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
+  const requestedCompanions = [
+    ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.familyMembers || []).map((member) => member?.name || member).filter(Boolean) : []),
+    ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.childParticipants || []) : []),
+    ...(inputs.recurring_character ? [inputs.recurring_character] : []),
+  ].map((value) => String(value).trim()).filter(Boolean).slice(0, 8);
   const useClassicTale = inputs.includeClassicTales !== false && Math.random() < 0.2;
   const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
   if (!isEnglishContent(inputs.language) && !hasExpectedScript("", inputs.language)) {
@@ -213,7 +225,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     throw Object.assign(new Error("VERTEX_AI_UNAVAILABLE"), { code: "VERTEX_AI_UNAVAILABLE" });
   }
   const prompt = [
-    "Create one deeply original, calming bedtime story for a child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
+    "Create one deeply original, professionally written bedtime story for the selected child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
     `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,
     inputs.language === "en-US" ? "Use American English spelling." : inputs.language === "en-GB" ? "Use British English spelling." : "Do not add an English introduction, heading, ending or translation.",
     `Child profile: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
@@ -223,7 +235,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     useClassicTale ? "INCLUSIVE CLASSIC TALE MODE: Retell only a genuinely public-domain moral, folk, or faith-inspired pattern through this child's eyes. Keep it warm, non-preachy, culturally respectful, and centered on kindness, courage, gratitude, caring for animals, or helping a traveller. Make the child the active hero and create original wording. Do not use modern copyrighted or trademarked characters, brands, or franchise names." : "ORIGINAL ADVENTURE MODE: Create a wholly new imaginative adventure rather than retelling a known story.",
     "Never use modern copyrighted or trademarked characters or brands, including Disney, Peppa Pig, PAW Patrol, Marvel, or similar properties.",
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",
-    `Context: ${JSON.stringify({ comfortItems, familyMembers: inputs.familyMagic?.familyMembers || [], childParticipants: inputs.familyMagic?.childParticipants || [], dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
+    `COMPANION CONTRACT: The child is solo by default. Only include these explicitly requested companions: ${JSON.stringify(requestedCompanions)}. If the list is empty, do not invent a parrot, animal, sibling, parent, guide, helper, or named friend. Do not treat ordinary interests such as pirates, animals, or space as permission to add a companion. Any requested companion must have a clear purpose, be introduced before acting, and never solve the child's central problem.`,
+    `Context: ${JSON.stringify({ comfortItems, familyMembers: requestedCompanions, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
     `Fresh multidimensional seed (all dimensions must meaningfully shape the plot): ${JSON.stringify(seed)}`,
     `Strict exclusion history — last ${Math.min(15, recentSeeds.length)} stories. Do not reuse any listed title, setting, sidekick, object, mechanic, problem, hook, or fingerprint: ${JSON.stringify(recentSeeds.slice(-15))}`,
@@ -233,7 +246,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
     "STANDARD STORY LENGTH: Write 1,300–1,800 words for a 7–10 minute bedtime read. Never return a short template, summary, outline, or compressed 300-word story. Every one of the five sections must be substantial and advance the plot.",
     ageGuidance(inputs.age),
-    "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter, not a sequence of atmospheric sentences and not a summary. Use exactly five substantial sections, each with a distinct scene, a concrete setting, an active exchange, and a consequence that changes the next scene. Section 1: begin in the middle of a specific child action; introduce the child's personal interest as useful story machinery and establish a concrete problem. Section 2: the child investigates and makes a first choice that produces a partial result or new complication. Section 3: introduce a meaningful turn; the child's first idea is insufficient, so the child notices a new clue, asks a precise question, or changes strategy. Section 4: the child makes the decisive choice, takes a real but gentle risk, and solves the central problem through skill, kindness, courage, or careful observation. Section 5: show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the chapter is complete. The child must perform at least three specific actions across the story, and each named companion must contribute something useful without taking over. Use interests as plot machinery, not decoration. Every important object must have a clear purpose. Avoid generic openings, repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and phrases that merely announce that something is calm or gentle. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
+    "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter, not a sequence of atmospheric sentences and not a summary. Use exactly five substantial sections, each with a distinct scene, a concrete setting, an active exchange, and a consequence that changes the next scene. Section 1: begin in the middle of a specific child action; introduce the child's personal interest as useful story machinery and establish a concrete problem. Section 2: the child investigates and makes a first choice that produces a partial result or new complication. Section 3: introduce a meaningful turn; the child's first idea is insufficient, so the child notices a new clue, asks a precise question, or changes strategy. Section 4: the child makes the decisive choice, takes a real but gentle risk, and solves the central problem through skill, kindness, courage, or careful observation. Section 5: show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the chapter is complete. The child must perform at least three specific actions across the story, and any requested companion must contribute something useful without taking over. Use interests as plot machinery, not decoration. Every important object must have a clear purpose. Avoid generic openings, repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and phrases that merely announce that something is calm or gentle. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
     "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
     "Return only the requested JSON object; no markdown and no commentary.",
   ].join("\n");

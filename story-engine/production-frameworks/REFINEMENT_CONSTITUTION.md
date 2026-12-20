@@ -1,6 +1,6 @@
 # REFINEMENT CONSTITUTION
 ## Saint Angels Stories Story Improvement System
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 
@@ -69,9 +69,9 @@ Actions:
 If a story fails multiple quality gates and cannot be refined into compliance:
 
 1. Generate a fresh story with the same inputs
-2. Apply maximum 2 regeneration attempts
-3. If still failing: deliver the best available version with quality warnings logged
-4. Never deliver the safe fallback story if the generated story is above 60% quality threshold
+2. Apply the configured regeneration attempts
+3. If still failing: reject the generation, refund the consumed credit, and expose no draft to the child
+4. Never use a procedural fallback as a completed paid story
 
 The safe fallback is a last resort — it has no personalisation and breaks the emotional promise of Saint Angels Stories.
 

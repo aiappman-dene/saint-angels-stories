@@ -111,30 +111,15 @@ import RUNTIME_LIMITS              from "./config/runtime-limits.js";
 import {
   STORY_SYSTEM_PROMPT,
   EDITOR_SYSTEM_PROMPT,
-  VALIDATOR_SYSTEM_PROMPT,
-  DELIVERY_QA_SYSTEM_PROMPT,
-  BLUEPRINT_SYSTEM_PROMPT,
-  buildStoryPrompt,
-  buildBlueprintPrompt,
   buildGrammarPrompt,
-  buildValidationPrompt,
-  buildDeliveryQaPrompt,
-  buildTitlePrompt,
-  resolveLanguageCode,
-  getDialectInstruction,
 } from "./prompts.js";
 import { applyBedtimeSoftness } from "./story-engine/orchestration/bedtime-softness-balancer.js";
-import { applyRhythm } from "./story-engine/orchestration/prose-rhythm-engine.js";
-import { buildAdaptiveStoryflow } from "./story-engine/orchestration/adaptive-storyflow-orchestrator.js";
 // Phase 5 — Global Scaling & Premiumization
 import { frameworkLoader } from "./story-engine/runtime/framework-loader.js";
 import { getLockedSystemPrompt } from "./story-engine/runtime/runtime-pipeline.js";
 import { calculateStoryQuality } from "./story-engine/analytics/story-quality-engine.js";
-import { buildStoryCompletionEvent, extractUsedComfortAnchors } from "./story-engine/analytics/retention-intelligence.js";
 import { PremiumQualityValidator } from "./story-engine/validation/premium-quality-validator.js";
-import { GlobalLocalizationValidator } from "./story-engine/validation/global-localization-validator.js";
-import { runStoryRuntime, applyPostProcessing } from "./story-engine/runtime/story-runtime.js";
-import { runValidationPipeline, splitStoryIntoSections } from "./story-engine/validation/validation-pipeline.js";
+import { applyPostProcessing } from "./story-engine/runtime/story-runtime.js";
 import { assessNarrativeQuality } from "./services/story-narrative-quality.js";
 
 import {
@@ -1412,6 +1397,11 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
   const narrativeReport = assessNarrativeQuality(text, {
     childName: storyInputs.name,
     interests,
+    requestedCompanions: [
+      ...(storyInputs.familyMagic?.enabled === true ? (storyInputs.familyMagic.familyMembers || []).map((member) => member?.name || member) : []),
+      ...(storyInputs.familyMagic?.enabled === true ? (storyInputs.familyMagic.childParticipants || []) : []),
+      ...(storyInputs.recurring_character ? [storyInputs.recurring_character] : []),
+    ],
     requireStandardLength: bounds.min >= 1200,
   });
   if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
@@ -2914,9 +2904,9 @@ setInterval(() => {
   sweepStalePendingJobs().catch(e => logEvent(`Sweeper run error: ${e.message}`));
 }, JOB_SWEEP_INTERVAL_MS);
 
-// Phase 5: preload Opus-authored production frameworks at boot — zero latency at request time
+// Preload production story frameworks at boot — zero latency at request time
 frameworkLoader.preload();
-// Resolve locked system prompt once — used by Sonnet at runtime instead of static STORY_SYSTEM_PROMPT
+// Resolve the locked Gemini system prompt once instead of rebuilding it per request.
 const LOCKED_SYSTEM_PROMPT = getLockedSystemPrompt();
 if (LOCKED_SYSTEM_PROMPT) {
   logEvent(`[FRAMEWORK] Locked production framework system active (${LOCKED_SYSTEM_PROMPT.length.toLocaleString()} chars)`);

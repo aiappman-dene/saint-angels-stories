@@ -111,6 +111,9 @@ The child character MUST be the absolute hero of the story. The story is about t
 
 NO EXCEPTIONS. If the child is passive, rescued, or not central to the resolution, the story FAILS.
 
+COMPANION CONSENT RULE:
+The selected child is the only default protagonist and may have a solo adventure. Do not invent a parrot, animal friend, sibling, parent, guide, helper, or other companion merely to make the story feel fuller. A companion may appear only when the request explicitly names that companion, selects another child/family participant, supplies a recurring character, or makes that companion essential to the custom idea. Saved siblings and family profiles are not story participants unless the request selects them.
+
 ====================================
 CORE PRINCIPLE (DISNEY STANDARD)
 ====================================
@@ -460,10 +463,10 @@ CULTURAL AUTHENTICITY:
 - Never stereotypical — always respectful and warm
 
 FAMILY & SIBLINGS:
-- Include family members as loving supportive characters
-- Give each sibling one small but meaningful moment
-- Parents/guardians appear as warm and safe presence
-- Family makes the child feel protected and loved
+- Include only family members explicitly selected for this story
+- Never add an unselected sibling, parent, guardian, or family profile
+- If no family participant is selected, keep the adventure child-led and solo
+- Selected family members support the child briefly; they never solve the central problem
 
 STORY CONTINUITY:
 - If recurring_character exists — bring them back naturally
@@ -790,7 +793,7 @@ Structure:
 6. The ending is soft and intimate — the child returns to warmth, and sleep comes gently.
 
 Family member rules (MANDATORY):
-- Each family member may appear ONCE, warmly and briefly
+- Each explicitly selected family member may appear ONCE, warmly and briefly
 - They provide encouragement, never solutions
 - They respond to the child's success — they do not cause it
 - Dialogue should be short, loving, and in their voice
@@ -972,7 +975,7 @@ One moment of "what will happen?" per story — quickly resolved, never distress
 Danger exists at the level of: a wrong path, a locked door, a small creature who needs help.
 No genuine threat to the child's safety, no real peril, no darkness.
 
-CHARACTERS: Two or three characters. One companion is ideal.
+CHARACTERS: The selected child alone by default. Add one companion only when the request explicitly names or selects one; never manufacture a companion to fill space.
 A single antagonistic force is permitted — but it must be comical, misunderstood, or quickly befriended.
 No true villains. Conflict is a puzzle, not a threat.
 
