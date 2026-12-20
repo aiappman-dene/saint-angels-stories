@@ -58,6 +58,18 @@ export function assessNarrativeQuality(text, { childName = "", interests = [] } 
     defects.push("the narrative is too compressed to develop a beginning, turn, consequence, and ending");
   }
 
+  const paragraphs = value.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+  if (paragraphs.length < 5 || paragraphs.some((paragraph) => countWords(paragraph) < 35)) {
+    defects.push("each story section needs enough detail to feel like a developed scene");
+  }
+
+  const middle = list.slice(2, -2).join(" ").toLowerCase();
+  const hasTurn = PROBLEM_WORDS.some((word) => middle.includes(word))
+    && ACTION_WORDS.some((word) => new RegExp(`\\b${word}\\b`, "i").test(middle));
+  if (!hasTurn) {
+    defects.push("the middle needs a clear child-led turn rather than a sequence of descriptions");
+  }
+
   const interestUsed = normalizedInterests.some((interest) => {
     const forms = [interest];
     if (interest.endsWith("s")) forms.push(interest.slice(0, -1));
