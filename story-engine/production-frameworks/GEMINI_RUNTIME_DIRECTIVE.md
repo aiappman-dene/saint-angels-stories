@@ -1,4 +1,4 @@
-# SONNET RUNTIME DIRECTIVE
+# GEMINI RUNTIME DIRECTIVE
 ## Saint Angels Stories Runtime Role & Responsibilities
 ### Runtime: Gemini 2.5 Flash
 

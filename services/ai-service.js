@@ -6,6 +6,7 @@ import { normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpected
 import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
+import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint } from "./narrative-engine.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 // A lower temperature keeps the structured bedtime contract more consistent,
@@ -194,7 +195,8 @@ export function normalizeStoryResult(value, inputs = {}) {
   if (!result || typeof result !== "object") return fail();
   const sections = Array.isArray(result.sections) ? result.sections.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 5) : [];
   if (sections.length !== 5 || sections.some((section) => hasEnglishLeak(section, language))
-      || !hasExpectedScript(sections.join(" "), language)) return fail();
+      || !hasExpectedScript(sections.join(" "), language)
+      || !validateNarrativeBlueprint(sections, { childName: inputs.name, requireStandardLength: true }).passed) return fail();
   const fallback = isEnglishContent(language) ? createLocalFallback(inputs) : { title: "", continuitySummary: "" };
   if (!isEnglishContent(language) && !String(result.title || "").trim()) return fail();
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
@@ -210,6 +212,12 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const seed = createStorySeed(recentSeeds);
+  const narrativeBlueprint = createNarrativeBlueprint({
+    childName: inputs.name,
+    interests: inputs.interests,
+    seed,
+    everlastingStory: inputs.everlastingStory === true,
+  });
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
   const requestedCompanions = [
     ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.familyMembers || []).map((member) => member?.name || member).filter(Boolean) : []),
@@ -239,6 +247,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `Context: ${JSON.stringify({ comfortItems, familyMembers: requestedCompanions, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
     `Fresh multidimensional seed (all dimensions must meaningfully shape the plot): ${JSON.stringify(seed)}`,
+    `NARRATIVE ENGINE BLUEPRINT (treat this as a five-node story graph; every beat must be fulfilled in order, and each beat must cause the next): ${formatNarrativeBlueprint(narrativeBlueprint)}`,
     `Strict exclusion history — last ${Math.min(15, recentSeeds.length)} stories. Do not reuse any listed title, setting, sidekick, object, mechanic, problem, hook, or fingerprint: ${JSON.stringify(recentSeeds.slice(-15))}`,
     inputs.qualityGateFeedback
       ? `FINAL QUALITY GATE FEEDBACK FROM A REJECTED DRAFT: ${String(inputs.qualityGateFeedback).slice(0, 900)}. Correct every listed issue in this new story. Do not mention the feedback.`
