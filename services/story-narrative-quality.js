@@ -2,6 +2,8 @@ const COMFORT_WORDS = ["calm", "quiet", "soft", "gentle", "peaceful", "still", "
 const PROBLEM_WORDS = ["lost", "missing", "forgot", "couldn't", "could not", "needed", "problem", "unsure", "worried", "puzzle", "clue", "search"];
 const RESOLUTION_WORDS = ["solved", "returned", "found", "repaired", "shared", "helped", "opened", "restored", "answered", "together"];
 const ACTION_WORDS = ["noticed", "chose", "decided", "asked", "followed", "searched", "examined", "offered", "carried", "made", "tried", "solved", "helped", "found", "returned", "opened"];
+const TURN_WORDS = ["but", "however", "instead", "when", "although", "because", "then", "finally"];
+const CONSEQUENCE_WORDS = ["so", "therefore", "which meant", "as a result", "that allowed", "after", "until"];
 
 function countWords(text) {
   return String(text || "").trim().split(/\s+/).filter(Boolean).length;
@@ -75,6 +77,16 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     defects.push("the narrative is too compressed to develop a beginning, turn, consequence, and ending");
   }
 
+  const distinctSentences = new Set(list.map((sentence) => sentence.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim()));
+  if (list.length >= 12 && distinctSentences.size / list.length < 0.82) {
+    defects.push("too much sentence-level repetition makes the story feel templated");
+  }
+
+  const concreteNouns = (lower.match(/\b(boat|ship|map|key|door|bridge|garden|tower|river|cave|book|bell|lantern|shell|wheel|garden|island|path|star|window|pocket|rope|island)\b/g) || []).length;
+  if (words >= 300 && concreteNouns < 4) {
+    defects.push("the adventure needs more concrete objects and places for the child to interact with");
+  }
+
   const paragraphs = value.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
   if (paragraphs.length < 5 || paragraphs.some((paragraph) => countWords(paragraph) < 35)) {
     defects.push("each story section needs enough detail to feel like a developed scene");
@@ -85,6 +97,15 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     && ACTION_WORDS.some((word) => new RegExp(`\\b${word}\\b`, "i").test(middle));
   if (!hasTurn) {
     defects.push("the middle needs a clear child-led turn rather than a sequence of descriptions");
+  }
+
+  const turnCount = TURN_WORDS.filter((word) => new RegExp(`\\b${word}\\b`, "i").test(lower)).length;
+  const consequenceCount = CONSEQUENCE_WORDS.filter((word) => lower.includes(word)).length;
+  if (words >= 300 && turnCount < 2) {
+    defects.push("the plot needs at least two visible turns or changes in direction");
+  }
+  if (words >= 300 && consequenceCount < 2) {
+    defects.push("the child's choices need clearer consequences so events do not feel like a list");
   }
 
   const interestUsed = normalizedInterests.some((interest) => {

@@ -2787,9 +2787,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
     }), 85000);
     let story = structured.sections.join("\n\n");
     story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));
-    if (isEnglishContent(storyInputs.language)) {
-      story = enforceLength(story, storyInputs.age);
-      if (storyInputs.familyMagic?.enabled) story = applyBedtimeSoftness(story);
+    if (isEnglishContent(storyInputs.language) && storyInputs.familyMagic?.enabled) {
+      story = applyBedtimeSoftness(story);
     }
     if (!isStoryOutputSafe(story)) {
       feedback = "The draft failed the child-safety check. Rewrite it safely without substituting a local template.";

@@ -34,3 +34,16 @@ test("rejects short or repeated standard-story drafts", () => {
   assert.ok(report.defects.some((defect) => defect.includes("at least 1200 words")));
   assert.ok(report.defects.some((defect) => defect.includes("repeated") || defect.includes("problem")));
 });
+
+test("rejects a long atmospheric draft with no real plot turns or consequences", () => {
+  const shallow = Array.from({ length: 18 }, () =>
+    "Dimitrie walked beside the moonlit shore while the quiet water shimmered softly and the gentle night felt warm and peaceful."
+  ).join("\n\n");
+  const report = assessNarrativeQuality(shallow, {
+    childName: "Dimitrie",
+    interests: ["pirates"],
+    requireStandardLength: true,
+  });
+  assert.equal(report.passed, false);
+  assert.ok(report.defects.some((defect) => defect.includes("repetition") || defect.includes("turns") || defect.includes("consequences")));
+});
