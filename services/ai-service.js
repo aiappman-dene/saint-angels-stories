@@ -7,6 +7,7 @@ import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint } from "./narrative-engine.js";
+import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet } from "./story-quality-passes.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 // A lower temperature keeps the structured bedtime contract more consistent,
@@ -111,6 +112,8 @@ const STORY_SCHEMA = {
   type: "object",
   properties: {
     title: { type: "string" },
+    storyBible: STORY_BIBLE_SCHEMA,
+    beatSheet: BEAT_SHEET_SCHEMA,
     sections: { type: "array", items: { type: "string" }, minItems: 5, maxItems: 5 },
     continuitySummary: { type: "string" },
     doorwayDiscovery: { type: "string" },
@@ -124,7 +127,7 @@ const STORY_SCHEMA = {
       required: ["setting", "sidekick", "hook", "mechanic", "problem", "sensoryDetail", "resolution", "plotFingerprint"],
     },
   },
-  required: ["title", "sections", "continuitySummary", "usedSeed"],
+  required: ["title", "storyBible", "beatSheet", "sections", "continuitySummary", "usedSeed"],
 };
 
 function cleanSeed(value, fallback) { return String(value || fallback).replace(/[<>\[\]{}]/g, "").trim().slice(0, 180); }
@@ -202,7 +205,7 @@ export function normalizeStoryResult(value, inputs = {}) {
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
-  return { language, title: cleanSeed(result.title, fallback.title), sections, continuitySummary: summary || fallback.continuitySummary, doorwayDiscovery: cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night."), usedSeed: {
+  return { language, title: cleanSeed(result.title, fallback.title), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary || fallback.continuitySummary, doorwayDiscovery: cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night."), usedSeed: {
     setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
@@ -232,6 +235,25 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   if (!isVertexConfigured()) {
     throw Object.assign(new Error("VERTEX_AI_UNAVAILABLE"), { code: "VERTEX_AI_UNAVAILABLE" });
   }
+  const ai = createVertexClient();
+  const planningPrompt = [
+    "Create the locked planning JSON for a Saint Angels Stories bedtime chapter. Do not write prose or dialogue.",
+    `Child: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
+    `Seed: ${JSON.stringify(seed)}`,
+    inputs.everlastingStory ? "This is an Everlasting Story chapter; include one gentle doorway curiosity in the plan." : "This is a complete standalone bedtime story.",
+    "The Story Bible must distinguish protagonist want from protagonist need, define a flaw that genuinely causes trouble in Act 2, define one world rule or limitation that preserves stakes, and list immutable visual/voice traits. The Beat Sheet must contain 6–10 beats; every beat needs emotional change, an obstacle or reversal, and one concrete sensory detail or visual gag. Return JSON only.",
+  ].join("\n");
+  const planningResponse = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: planningPrompt,
+    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 1200 },
+  });
+  const lockedPlan = JSON.parse(planningResponse.text || "{}");
+  const lockedStoryBible = normalizeStoryBible(lockedPlan.storyBible);
+  const lockedBeatSheet = normalizeBeatSheet(lockedPlan.beatSheet);
+  if (!lockedStoryBible.protagonistWant || !lockedStoryBible.protagonistNeed || !lockedStoryBible.actTwoFlaw || !lockedStoryBible.worldRule || lockedStoryBible.immutableTraits.length < 2 || lockedBeatSheet.length < 6) {
+    throw Object.assign(new Error("STORY_PLAN_INVALID"), { code: "STORY_PLAN_INVALID" });
+  }
   const prompt = [
     "Create one deeply original, professionally written bedtime story for the selected child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
     `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,
@@ -248,6 +270,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
     `Fresh multidimensional seed (all dimensions must meaningfully shape the plot): ${JSON.stringify(seed)}`,
     `NARRATIVE ENGINE BLUEPRINT (treat this as a five-node story graph; every beat must be fulfilled in order, and each beat must cause the next): ${formatNarrativeBlueprint(narrativeBlueprint)}`,
+    `LOCKED STORY BIBLE (do not change these fields): ${JSON.stringify(lockedStoryBible)}`,
+    `LOCKED BEAT SHEET (write scenes in this order and preserve each emotional change, reversal, and sensory detail): ${JSON.stringify(lockedBeatSheet)}`,
     `Strict exclusion history — last ${Math.min(15, recentSeeds.length)} stories. Do not reuse any listed title, setting, sidekick, object, mechanic, problem, hook, or fingerprint: ${JSON.stringify(recentSeeds.slice(-15))}`,
     inputs.qualityGateFeedback
       ? `FINAL QUALITY GATE FEEDBACK FROM A REJECTED DRAFT: ${String(inputs.qualityGateFeedback).slice(0, 900)}. Correct every listed issue in this new story. Do not mention the feedback.`
@@ -257,13 +281,14 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     ageGuidance(inputs.age),
     "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter, not a sequence of atmospheric sentences and not a summary. Use exactly five substantial sections, each with a distinct scene, a concrete setting, an active exchange, and a consequence that changes the next scene. Section 1: begin in the middle of a specific child action and establish a concrete problem; use a listed interest as plot machinery only if it fits naturally. Section 2: the child investigates and makes a first choice that produces a partial result or new complication. Section 3: introduce a meaningful turn; the first idea is insufficient, so the child notices a new clue, asks a precise question, or changes strategy. Section 4: the child makes the decisive choice, takes a real but gentle risk, and solves the central problem through skill, kindness, courage, or careful observation. Section 5: show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the chapter is complete. The child must perform at least three specific actions across the story, and any requested companion must contribute something useful without taking over. Do not force listed interests into the plot or repeat the same interest-led premise every time. Every important object must have a clear purpose. Avoid generic openings, repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and phrases that merely announce that something is calm or gentle. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
     "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
+    "FOUR-PASS CONTRACT: Return storyBible first with locked protagonistWant, protagonistNeed, actTwoFlaw, worldRule, and immutableTraits. Then return beatSheet with 6–10 beats; each beat must state emotionalChange (start state -> end state), obstacleOrReversal, and one concrete sensoryDetail or visual gag. Only then write exactly five scene sections using that Bible and Beat Sheet. Do not reveal planning commentary outside the JSON.",
+    "STRICT NEGATIVE RULES: Never end with a cliché summary moral or a lesson statement. Show emotion through physical action, choices, silence, gesture, and subtext rather than labels such as 'she felt sad'. Keep dialogue punchy, purposeful, and distinct for each character. No smooth sailing: every beat needs an obstacle or reversal. Do not let a companion solve the child's problem.",
     "Return only the requested JSON object; no markdown and no commentary.",
   ].join("\n");
   try {
-    const ai = createVertexClient();
     const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(3000, RUNTIME_LIMITS.maxTokensPerStory) } });
     const result = normalizeStoryResult(response.text || "", fallbackInputs);
-    addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
+    addSpend((((response.usageMetadata?.candidatesTokenCount || 0) + (planningResponse.usageMetadata?.candidatesTokenCount || 0)) / 1_000_000) * 0.0003);
     return result;
   } catch (error) {
     console.warn(`[GEMINI] generation failed; paid request will fail closed: ${error.message}`);

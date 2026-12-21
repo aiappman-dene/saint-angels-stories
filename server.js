@@ -144,6 +144,7 @@ import { createGooglePlayClient, verifyAndGrantPurchase, processRtdnPurchase } f
 import { registerProfileLocalizationRoutes } from "./services/profile-localization.js";
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
+import { criticStory, buildTargetedRewriteFeedback } from "./services/story-quality-passes.js";
 import { isContentLanguage, normalizeContentLanguage, isEnglishContent } from "./public/modules/story-locale.js";
 
 // =============================================================================
@@ -2760,6 +2761,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const mode = options.rawMode || options.mode || "default";
   let best = null;
   let feedback = "";
+  let criticRewriteUsed = false;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const runtimeContext = {
@@ -2801,7 +2803,22 @@ async function runStoryPipeline(storyInputs, options = {}) {
       best = { story, structured, quality };
     }
     if (quality.passed) {
-      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, qualityScore: quality.score, language: storyInputs.language };
+      let critic;
+      try {
+        critic = await criticStory({ story, storyBible: structured.storyBible, beatSheet: structured.beatSheet, language: storyInputs.language });
+      } catch (criticError) {
+        logEvent(`[QUALITY_CRITIC] failed attempt=${attempt + 1}: ${criticError.message}`);
+        feedback = "The independent quality critic was unavailable. Regenerate the story and preserve the full Story Bible and Beat Sheet contract.";
+        continue;
+      }
+      logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} weakest=${critic.weakestScore}/10 passed=${critic.passed}`);
+      if (!critic.passed) {
+        if (criticRewriteUsed) throw new Error("QUALITY_GATE_FAILED");
+        criticRewriteUsed = true;
+        feedback = buildTargetedRewriteFeedback(critic);
+        continue;
+      }
+      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, qualityScore: Math.min(quality.score, critic.weakestScore), criticScores: critic, language: storyInputs.language };
     }
     feedback = quality.reasons.join("; ");
   }

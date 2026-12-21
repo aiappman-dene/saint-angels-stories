@@ -2349,51 +2349,20 @@ function updateHomeChildCard() {
   updateContinueSection();
 }
 
-/** Populate the "Continue Your Last Story" strip on the home page. */
+/** Show continuation only for the selected child's active Everlasting Story. */
 function updateContinueSection() {
-  const section = $("continueSection");
-  const titleEl = $("continueTitle");
-  const metaEl = $("continueMeta");
-  const playBtn = $("continuePlayBtn");
   const sequelBtn = $("continueStoryBtn");
-  if (!section) return;
-
-  if (state.cachedChildren.length === 0 || state.cachedLibrary.length === 0) {
-    section.classList.add("hidden");
-    return;
-  }
-
+  if (!sequelBtn) return;
   const child = state.cachedChildren[state.selectedChildIndex] || {};
-  const stories = state.cachedLibrary
-    .filter((s) => s && s.childName === child.name)
-    .sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
-
-  if (stories.length === 0) {
-    section.classList.add("hidden");
-    return;
+  let savedState = state.cachedContinuation;
+  if (!savedState) {
+    try { savedState = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
   }
-
-  const last = stories[0];
-  if (titleEl) titleEl.textContent = getSavedStoryTitle(last);
-  if (metaEl) metaEl.textContent = formatSavedDate(last.savedAt) || t("continue_last_meta");
-  if (playBtn) playBtn.onclick = () => reReadFromLibrary(last.id);
-
-  // Show sequel button when a Firestore-synced continuation exists for this child
-  if (sequelBtn) {
-    // Firestore (state) is authoritative; localStorage is offline fallback
-    let savedState = state.cachedContinuation;
-    if (!savedState) {
-      try { savedState = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
-    }
-    const hasSequel = savedState && savedState.childName === child.name
-      && state.cachedEverlastingThreads?.[child.id]?.paused !== true;
-    sequelBtn.classList.toggle("hidden", !hasSequel);
-    if (hasSequel && savedState) {
-      sequelBtn.textContent = t("continue_sequel_dynamic", { title: getSavedStoryTitle(stories.find((entry) => entry.title === savedState.title) || { title: savedState.title }) });
-    }
-  }
-
-  section.classList.remove("hidden");
+  const thread = child.id ? state.cachedEverlastingThreads?.[child.id] : null;
+  savedState = savedState || thread?.pendingChapter || null;
+  const hasSequel = Boolean(savedState?.childId === child.id && thread?.paused !== true && (thread?.chapter || thread?.chapterCount || thread?.pendingChapter));
+  sequelBtn.classList.toggle("hidden", !hasSequel);
+  if (hasSequel) sequelBtn.textContent = t("continue_sequel_dynamic", { title: savedState.title || t("worlds_title") });
 }
 
 /**
@@ -2406,6 +2375,8 @@ function continueLastStory() {
   if (!saved) {
     try { saved = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
   }
+  const selectedChild = state.cachedChildren[state.selectedChildIndex] || {};
+  saved = saved || state.cachedEverlastingThreads?.[selectedChild.id]?.pendingChapter || null;
   if (!saved || !saved.childName) {
     showToast(t("story_no_continuation"), "info");
     return;
@@ -3914,13 +3885,6 @@ onAuthStateChanged(auth, async (user) => {
       }, 600);
     }
 
-    // Light continuity — remind returning users of their last theme
-    try {
-      const lastTheme = localStorage.getItem("dt-lastTheme");
-      if (lastTheme && localStorage.getItem("dt-first-story")) {
-        setTimeout(() => showToast(t("home_continue_theme", { theme: lastTheme }), "info"), 1800);
-      }
-    } catch {}
     // Second-session retention metric — fires once per user on their return visit
     if (localStorage.getItem("dt-first-story") && !localStorage.getItem("dt-returned-once")) {
       localStorage.setItem("dt-returned-once", "1");
