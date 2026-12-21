@@ -188,7 +188,10 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .toggle-label input:checked + .toggle-slider { background: var(--sa-purple); }
 .toggle-label input:checked + .toggle-slider::before { transform: translateX(18px); }
 .toggle-label input:focus-visible + .toggle-slider { outline: 3px solid var(--sa-gold); outline-offset: 3px; }
-	.loading-overlay { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: rgba(5,7,20,.88); backdrop-filter: blur(14px); }
+	/* Generation is a blocking state; prevent the Home screen from bleeding through. */
+	.loading-overlay { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; isolation: isolate; opacity: 1 !important; visibility: visible; background: #050714 !important; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+	.loading-overlay.hidden { display: none !important; visibility: hidden; }
+	.loading-overlay > * { position: relative; z-index: 1; }
 	.loading-content { text-align: center; color: var(--sa-gold-light); }
 	.consent-banner { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgba(3,4,16,.86); backdrop-filter: blur(12px); color: var(--sa-text); text-align: center; font-family: var(--font); }
 	.consent-content { width: min(100%, 480px); padding: 28px 22px 24px; border: 1px solid var(--sa-line-gold); border-radius: 26px; background: linear-gradient(155deg, rgba(37,39,91,.98), rgba(13,16,40,.98)); box-shadow: 0 24px 80px rgba(0,0,0,.46); line-height: 1.6; }
