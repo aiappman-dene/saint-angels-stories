@@ -229,9 +229,6 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].map((value) => String(value).trim()).filter(Boolean).slice(0, 8);
   const useClassicTale = inputs.includeClassicTales !== false && Math.random() < 0.2;
   const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
-  if (!isEnglishContent(inputs.language) && !hasExpectedScript("", inputs.language)) {
-    throw Object.assign(new Error("STORY_LANGUAGE_UNAVAILABLE"), { code: "STORY_LANGUAGE_UNAVAILABLE" });
-  }
   if (!isVertexConfigured()) {
     throw Object.assign(new Error("VERTEX_AI_UNAVAILABLE"), { code: "VERTEX_AI_UNAVAILABLE" });
   }
@@ -240,6 +237,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     "Create the locked planning JSON for a Saint Angels Stories bedtime chapter. Do not write prose or dialogue.",
     `Child: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
     `Seed: ${JSON.stringify(seed)}`,
+    `Request context: ${JSON.stringify({ mode: inputs.mode, storyType: inputs.storyType, customIdea: inputs.customIdea, childWish: inputs.childWish, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, familyMagic: inputs.familyMagic, accessibilityPreferences: inputs.accessibilityPreferences, everlastingStory: inputs.everlastingStory === true })}`,
     inputs.everlastingStory ? "This is an Everlasting Story chapter; include one gentle doorway curiosity in the plan." : "This is a complete standalone bedtime story.",
     "The Story Bible must distinguish protagonist want from protagonist need, define a flaw that genuinely causes trouble in Act 2, define one world rule or limitation that preserves stakes, and list immutable visual/voice traits. The Beat Sheet must contain 6–10 beats; every beat needs emotional change, an obstacle or reversal, and one concrete sensory detail or visual gag. Return JSON only.",
   ].join("\n");

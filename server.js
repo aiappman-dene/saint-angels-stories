@@ -825,7 +825,9 @@ async function refundStory(uid, consumed, db, jobId = null) {
         // can be refunded by the sweeper from the durable record alone.
         try {
           if (db) {
-            const provisionalJobId = crypto.randomUUID();
+            // Reuse the ID allocated by consumeStory when present. This keeps
+            // the idempotency record, lock, task, and durable job consistent.
+            const provisionalJobId = jobId || crypto.randomUUID();
             const lock = await acquireGenerationLock(uid, provisionalJobId, db);
             if (!lock.ok) {
               await refundStory(uid, consumption.consumed, db, provisionalJobId).catch(refundErr =>

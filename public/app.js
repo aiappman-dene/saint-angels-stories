@@ -776,7 +776,9 @@ window.openEverlastingSetup = function (world = "toyland") {
   if (modal) {
     modal.classList.remove("hidden");
     modal.setAttribute("aria-hidden", "false");
-    document.getElementById("everlastingInterestInput")?.focus();
+    const interestInput = document.getElementById("everlastingInterestInput");
+    if (interestInput) interestInput.value = "";
+    interestInput?.focus();
   }
 };
 
@@ -2389,9 +2391,6 @@ function continueLastStory() {
     : "";
   const seriesContext = `Continuing "${saved.title}". Story so far: ${saved.summary}.${toneNote}${charNote}`;
 
-  // Clear from both Firestore and localStorage — it's been used now
-  clearContinuationFromFirestore();
-
   handleGenerate({
     mode: saved.mode || "hero",
     idea: seriesContext,
@@ -2401,6 +2400,7 @@ function continueLastStory() {
     _emotionalTone: saved.emotionalTone || "",
     childId: saved.childId || childIdForName(saved.childName),
     everlastingStory: true,
+    _clearContinuationOnSuccess: true,
   });
 }
 
@@ -3106,6 +3106,7 @@ async function handleGenerate(input) {
         language: requestToken.language, dialect: requestToken.language,
         customIdea: rawIdea,
         seriesContext: seriesContext || undefined,
+        everlastingStory: Boolean(input?.everlastingStory),
         appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
       };
@@ -3495,6 +3496,8 @@ async function handleGenerate(input) {
     if (story) {
       recordStoryUsed();
     }
+
+    if (input?._clearContinuationOnSuccess) clearContinuationFromFirestore();
 
     // Navigation is handled by displayStory → navigateTo("story")
 

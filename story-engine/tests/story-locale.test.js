@@ -52,7 +52,7 @@ assert.throws(() => createLocalFallback({ name: "Mia", language: "fr" }), /STORY
 assert.throws(() => normalizeStoryResult("invalid JSON", { language: "ur" }), /STORY_LANGUAGE_UNAVAILABLE/);
 assert.throws(() => normalizeStoryResult({ title: "The story", sections: Array(5).fill("The child was safe and they had found their way with a friend.") }, { language: "fr" }), /STORY_LANGUAGE_UNAVAILABLE/);
 const noKey = process.env.GEMINI_API_KEY; delete process.env.GEMINI_API_KEY;
-await assert.rejects(generateStory({ runtimeContext: { language: "ja", name: "Mia" } }), /STORY_LANGUAGE_UNAVAILABLE/);
+await assert.rejects(generateStory({ runtimeContext: { language: "ja", name: "Mia" } }), /VERTEX_AI_UNAVAILABLE/, "Supported non-English locales must reach provider availability checks");
 if (noKey !== undefined) process.env.GEMINI_API_KEY = noKey;
 const prose = "Mia remarque une étoile.\n\nLa nuit est calme et douce.";
 assert.equal((await applyPostProcessing({ story: prose, language: "fr", childName: "Mia" })).story, prose, "Localized postprocessing must never append an English ending");
