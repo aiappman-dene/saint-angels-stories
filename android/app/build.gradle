@@ -1,12 +1,16 @@
 apply plugin: 'com.android.application'
 
-// Apply customer Firebase plugins before the android {} block. The separate
-// admin APK uses Firebase Web Auth from admin.html and intentionally does not
-// require a matching native google-services client/package.
-def isAdminBuild = gradle.startParameter.taskNames.any { it.toLowerCase().contains('admin') }
+// Apply Firebase plugins only to the customer variant. The admin APK uses
+// Firebase Web Auth from admin.html and has no native Firebase client.
+def requestedTasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
+def isAdminBuild = requestedTasks.any { it.contains('admin') }
+def isCustomerBuild = requestedTasks.any { it.contains('customer') }
+if (isAdminBuild && isCustomerBuild) {
+    throw new GradleException('Admin and customer variants must not be built together.')
+}
 try {
     def servicesJSON = file('google-services.json')
-    if (!isAdminBuild && servicesJSON.text) {
+    if (isCustomerBuild && servicesJSON.exists() && servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
         apply plugin: 'com.google.firebase.crashlytics'
     }
@@ -21,6 +25,9 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+if (isReleaseTask && !isCustomerBuild) {
+    throw new GradleException('Release builds must explicitly target the customer variant (for example :app:bundleCustomerRelease).')
+}
 if (isReleaseTask && !keystorePropertiesFile.exists()) {
     throw new GradleException('Release signing requires android/keystore.properties; refusing to build an unsigned production artifact.')
 }
@@ -87,7 +94,7 @@ android {
 
     // Upload ProGuard mapping files only when the operator supplies the
     // optional Google services configuration for a release build.
-    if (!isAdminBuild && file('google-services.json').exists()) {
+    if (isCustomerBuild && file('google-services.json').exists()) {
         firebaseCrashlytics {
             mappingFileUploadEnabled true
             nativeSymbolUploadEnabled false

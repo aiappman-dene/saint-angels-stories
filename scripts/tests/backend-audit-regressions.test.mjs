@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs";
+import { scoreLocalizedStoryQuality } from "../../services/localized-story-quality.js";
+
+const server = fs.readFileSync(new URL("../../server.js", import.meta.url), "utf8");
+
+const localizedStory = Array.from({ length: 5 }, (_, i) => `Sofia notó una luz suave en la noche y eligió ayudar con calma. El sueño llegó tranquilo mientras todo quedaba seguro. ${"palabra ".repeat(45)}Sección ${i + 1}.`).join("\n\n");
+
+test("localized standard stories use the premium 1200-word floor", () => {
+  const result = scoreLocalizedStoryQuality(localizedStory, { language: "es", length: "medium", name: "Sofia" });
+  assert.equal(result.reasons.includes("produce a complete age-appropriate story, not a fragment"), true);
+});
+
+test("generation idempotency is queue-independent and request-bound", () => {
+  assert.match(server, /normalizeIdempotencyKey\(req\.body\?\.idempotencyKey\)/);
+  assert.doesNotMatch(server, /if \(isStoryQueueEnabled\(\)\) \{[\s\S]{0,300}normalizeIdempotencyKey\(req\.body\?\.idempotencyKey\)/);
+  assert.match(server, /IDEMPOTENCY_KEY_REQUEST_MISMATCH/);
+  assert.match(server, /requestFingerprint/);
+});
+
+test("Everlasting persistence is transactional, monotonic, and keeps pending child identity", () => {
+  assert.match(server, /pendingChapter: \{ jobId, childId/);
+  assert.match(server, /return db\.runTransaction\(async \(tx\) =>/);
+  assert.match(server, /chapter\.jobId === result\.jobId/);
+  assert.match(server, /chapterCount: Math\.max/);
+  assert.match(server, /pendingChapter: null/);
+});
+
+test("global inspiration is included in safety and prompt-injection checks", () => {
+  assert.match(server, /cleanLastStorySummary, \.\.\.cleanGlobalInspiration/);
+  assert.match(server, /cleanGlobalInspiration\.some\(containsSuspiciousContent\)/);
+});

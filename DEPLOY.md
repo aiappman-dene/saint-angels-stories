@@ -8,6 +8,7 @@ Set these on the Cloud Run service, using Secret Manager for secret values:
 
 ```text
 NODE_ENV=production
+APP_ENV=production
 PORT=8080
 FIREBASE_PROJECT_ID=<your-real-firebase-project-id>
 GCP_PROJECT_ID=<your-real-gcp-project-id>
@@ -24,11 +25,13 @@ ADMIN_UIDS=<optional comma-separated Firebase admin UIDs>
 ADMIN_DIAGNOSTICS_ENABLED=false
 GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app
 GOOGLE_PLAY_BILLING_ENABLED=false
+STORY_QUEUE_ENABLED=false
+OTA_ENABLED=true|false
 ```
 
 Vertex AI uses Cloud Run Application Default Credentials and the attached runtime service account with `roles/aiplatform.user`; no Gemini consumer API key is accepted by the server. `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` remain Secret Manager values. Stripe Checkout is retained only as a server-side legacy compatibility route; the Android client never redirects to it. Android purchases use the `/api/google-play/verify` contract and must remain fail-closed until Google Play Developer API verification is configured with Cloud Run ADC.
 
-The unapplied staging contracts are documented in `infra/staging-cloud-tasks.json` and `infra/staging-resilience.json`. They must not be applied to production without explicit approval and a reviewed staging worker/API deployment.
+The unapplied staging contracts are documented in `infra/staging-cloud-tasks.json` and `infra/staging-resilience.json`. Production uses `story-generation-production` and `story-generation-production-dlq`; a production configuration containing staging names fails closed.
 
 The canonical subscription price is **£5.99 per month** (`599` minor GBP units). If Stripe is enabled, set `STRIPE_PRICE_SUBSCRIPTION` to a Stripe Price object whose amount is 599 GBP and whose recurring interval is monthly. The server checks those values before creating subscription checkout and returns an error instead of charging a mismatched Price object. One-off and pack Price IDs remain separate products. Google Play must have a matching monthly subscription product configured in Play Console before `GOOGLE_PLAY_BILLING_ENABLED` is changed from `false`; this repository does not invent or enable that external product ID.
 
@@ -93,13 +96,15 @@ Create `android/keystore.properties` locally from `android/keystore.properties.e
 
 ```bash
 export VITE_API_BASE_URL="https://<cloud-run-service-url-from-deploy>"
+export APP_ENV=production
+export OTA_ENABLED=false # or true with an HTTPS OTA_MANIFEST_URL
 npm run android:aab
 ```
 
 The signed bundle is written to:
 
 ```text
-android/app/build/outputs/bundle/release/app-release.aab
+android/app/build/outputs/bundle/customerRelease/app-customer-release.aab
 ```
 
 Upload that AAB to Google Play Console. Configure the Play Billing product IDs to match the product IDs sent to `/api/google-play/verify`, and only set `GOOGLE_PLAY_BILLING_ENABLED=true` after server-side purchase-token verification through the Google Play Developer API has been implemented and tested.
@@ -108,10 +113,12 @@ Upload that AAB to Google Play Console. Configure the Play Billing product IDs t
 
 Do not replace the Firebase/GCP placeholders with guessed values. Set `FIREBASE_PROJECT_ID` and `GCP_PROJECT_ID` to the verified project ID, provide the six Firebase web-runtime values required by `scripts/configure-android.mjs`, and replace the Cloud Run URL only after deployment returns the real `europe-west2` HTTPS service URL. Configure and monitor `SUPPORT_EMAIL` and `PRIVACY_EMAIL` before Play submission.
 
-The Android configuration command requires all of these values:
+The Android configuration command requires all of these values. It also requires `APP_ENV` and an explicit OTA policy.
 
 ```bash
 export VITE_API_BASE_URL="https://<cloud-run-service-url-from-deploy>"
+export APP_ENV=production
+export OTA_ENABLED=false
 export FIREBASE_API_KEY="<firebase-web-api-key>"
 export FIREBASE_AUTH_DOMAIN="<firebase-project>.firebaseapp.com"
 export FIREBASE_PROJECT_ID="<verified-firebase-project-id>"

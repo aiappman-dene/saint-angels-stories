@@ -77,7 +77,7 @@ export function getSelectedChild() {
 
   return {
     ...child,
-    name: child.name || "a little one",
+    name: child.name || t("child_fallback_name"),
     age: Number(child.age) || 5,
     gender: (child.gender || "neutral").toLowerCase(),
     interests: interestsArray,
@@ -212,7 +212,7 @@ export function renderHeroSiblings() {
 
   const selectedNames = new Set(Array.from(list.querySelectorAll('input:checked'), (box) => box.value));
   list.innerHTML = "";
-  if (!child.name || child.name === "a little one" || siblings.length === 0) {
+  if (!child.name || child.name === t("child_fallback_name") || siblings.length === 0) {
     wrap.classList.add("hidden");
     return;
   }
@@ -259,7 +259,7 @@ export function updateHeroSeriesLabel() {
   if (!label || !resetBtn) return;
 
   const child = getSelectedChild();
-  if (!child.name || child.name === "a little one") {
+  if (!child.name || child.name === t("child_fallback_name")) {
     label.textContent = t("series_start");
     resetBtn.classList.add("hidden");
     return;
@@ -280,7 +280,7 @@ export function updateHeroSeriesLabel() {
 /** Reset the series counter for the selected child (local + Firestore). */
 export async function resetHeroSeries() {
   const child = getSelectedChild();
-  if (!child.name || child.name === "a little one") return;
+  if (!child.name || child.name === t("child_fallback_name")) return;
   if (!confirm(t("series_reset_confirm", { name: child.name }))) return;
 
   delete state.cachedSeries[child.name];

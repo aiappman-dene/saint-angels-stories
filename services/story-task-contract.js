@@ -1,15 +1,24 @@
 import crypto from "node:crypto";
 
+const requestedEnvironment = String(process.env.APP_ENV || process.env.NODE_ENV || "staging").trim().toLowerCase();
+const environment = requestedEnvironment === "production" ? "production" : "staging";
+if (environment !== "staging" && environment !== "production") throw new Error("APP_ENV must be staging or production for story queue configuration.");
+const queuePrefix = environment === "production" ? "story-generation-production" : "story-generation-staging";
+
 export const STORY_TASK_QUEUE_CONFIG = Object.freeze({
-  queueId: "story-generation-staging",
+  environment,
+  queueId: queuePrefix,
   location: process.env.CLOUD_TASKS_LOCATION || "europe-west2",
   maxDispatchesPerSecond: 25,
   maxConcurrentDispatches: 100,
   maxAttempts: 5,
   maxRetrySeconds: 1800,
   maxBackoffSeconds: 300,
-  deadLetterQueueId: "story-generation-staging-dlq",
+  deadLetterQueueId: `${queuePrefix}-dlq`,
 });
+if (environment === "production" && /staging/u.test(`${STORY_TASK_QUEUE_CONFIG.queueId} ${STORY_TASK_QUEUE_CONFIG.deadLetterQueueId}`)) {
+  throw new Error("Production story queue configuration cannot use staging queue or DLQ names.");
+}
 
 const IDEMPOTENCY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/u;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;

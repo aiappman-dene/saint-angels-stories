@@ -4,7 +4,7 @@ import { createStoryTaskPayload, STORY_TASK_QUEUE_CONFIG, taskNameFor } from "./
 let client;
 
 function configured() {
-  return process.env.STAGING_QUEUE_MODE === "true";
+  return process.env.STORY_QUEUE_ENABLED === "true" || process.env.STAGING_QUEUE_MODE === "true";
 }
 
 export function isStoryQueueEnabled() {
@@ -12,8 +12,9 @@ export function isStoryQueueEnabled() {
 }
 
 export async function enqueueStoryTask({ projectId, workerUrl, serviceAccountEmail, jobId, uid, idempotencyKey }) {
-  if (!configured()) throw new Error("STAGING_QUEUE_DISABLED");
-  if (!projectId || !workerUrl || !serviceAccountEmail) throw new Error("STAGING_QUEUE_UNCONFIGURED");
+  if (!configured()) throw new Error("STORY_QUEUE_DISABLED");
+  if (!projectId || !workerUrl || !serviceAccountEmail) throw new Error("STORY_QUEUE_UNCONFIGURED");
+  if (STORY_TASK_QUEUE_CONFIG.environment === "production" && /staging/i.test(`${STORY_TASK_QUEUE_CONFIG.queueId}${STORY_TASK_QUEUE_CONFIG.deadLetterQueueId}${workerUrl}`)) throw new Error("PRODUCTION_STAGING_QUEUE_GUARD");
   const payload = createStoryTaskPayload({ jobId, uid, idempotencyKey });
   const queuePath = CloudTasksClient.queuePath(projectId, STORY_TASK_QUEUE_CONFIG.location, STORY_TASK_QUEUE_CONFIG.queueId);
   const taskName = taskNameFor({ projectId, idempotencyKey });

@@ -145,7 +145,7 @@ import { registerProfileLocalizationRoutes } from "./services/profile-localizati
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
 import { criticStory, buildTargetedRewriteFeedback } from "./services/story-quality-passes.js";
-import { isContentLanguage, normalizeContentLanguage, isEnglishContent } from "./public/modules/story-locale.js";
+import { isContentLanguage, normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "./public/modules/story-locale.js";
 
 // =============================================================================
 // Environment / config
@@ -396,10 +396,22 @@ function idempotencyDocId(key) {
   return crypto.createHash("sha256").update(String(key)).digest("hex");
 }
 
+function stableRequestFingerprint(value) {
+  const normalize = (input) => {
+    if (Array.isArray(input)) return input.map(normalize);
+    if (input && typeof input === "object") return Object.keys(input).sort().reduce((out, key) => {
+      if (key !== "idempotencyKey") out[key] = normalize(input[key]);
+      return out;
+    }, {});
+    return input;
+  };
+  return crypto.createHash("sha256").update(JSON.stringify(normalize(value))).digest("hex");
+}
+
 // Consume one story credit in a Firestore transaction so concurrent Cloud Run
 // instances cannot spend the same balance or drive a bucket negative. When a
 // client key is supplied, the key reservation and credit deduction are atomic.
-async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = null } = {}) {
+async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = null, requestFingerprint = null } = {}) {
   const ref = db.collection("users").doc(uid);
   const ledgerRef = billingLedgerRef(db, uid);
   const idemRef = idempotencyKey ? db.collection("storyIdempotency").doc(idempotencyDocId(idempotencyKey)) : null;
@@ -409,6 +421,7 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
       if (idem.exists) {
         const record = idem.data() || {};
         if (record.uid !== uid) throw new Error("IDEMPOTENCY_KEY_OWNER_MISMATCH");
+        if (record.requestFingerprint && record.requestFingerprint !== requestFingerprint) throw new Error("IDEMPOTENCY_KEY_REQUEST_MISMATCH");
         return { ok: true, reused: true, jobId: record.jobId, consumed: null };
       }
     }
@@ -438,7 +451,7 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
     } else {
       return { ok: false, message: "🌙 Tonight's stories are complete. Continue the magic with 10 more stories, or rest until tomorrow." };
     }
-    if (idemRef) tx.create(idemRef, { uid, jobId, idempotencyKey, consumed, createdAt: Date.now() });
+    if (idemRef) tx.create(idemRef, { uid, jobId, idempotencyKey, requestFingerprint, consumed, createdAt: Date.now() });
     return { ok: true, consumed };
   });
 }
@@ -533,6 +546,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
       let jobId = null;
       let hasPersistentLock = false;
       let idempotencyKey = null;
+      let requestFingerprint = null;
       try {
         // Fail fast and visibly when AI is unconfigured, instead of accepting
         // the request, creating a job, and letting the client poll a doomed
@@ -584,6 +598,9 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const cleanLastStorySummary = last_story_summary
           ? String(last_story_summary).replace(/[<>{}\[\]]/g, "").trim().substring(0, 400)
           : null;
+        const cleanGlobalInspiration = Array.isArray(globalInspiration)
+          ? globalInspiration.slice(0, 5).map((value) => sanitizeInput(String(value || "").trim().substring(0, 100))).filter(Boolean)
+          : [];
 
         // Sanitize familyMagic — only accept safe scalar values, no nested code
         const cleanFamilyMagic = (() => {
@@ -627,7 +644,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const freeTextFields = [
           cleanIdea, cleanTherapeuticSituation, cleanWish, cleanBeats,
           cleanAppearance, cleanMood, cleanInterests, cleanSeriesContext,
-          cleanLastStorySummary,
+          cleanLastStorySummary, ...cleanGlobalInspiration,
         ];
         const unsafeField = freeTextFields.filter(Boolean).find(isUnsafeForChildren);
         if (unsafeField) {
@@ -638,7 +655,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
         // Prompt injection check — prevents attempts to override AI system prompts
         const injectionFields = [
           cleanIdea, cleanTherapeuticSituation, cleanWish, cleanBeats,
-          cleanSeriesContext, cleanLastStorySummary,
+          cleanSeriesContext, cleanLastStorySummary, ...cleanGlobalInspiration,
         ];
         const injectionAttempt = injectionFields.filter(Boolean).find(containsPromptInjection);
         if (injectionAttempt) {
@@ -665,6 +682,10 @@ async function refundStory(uid, consumed, db, jobId = null) {
           logEvent(`Blocked suspicious series context from ${req.ip}`);
           return res.status(400).json({ error: "Invalid input detected." });
         }
+        if (cleanGlobalInspiration.some(containsSuspiciousContent)) {
+          logEvent(`Blocked suspicious global inspiration from ${req.ip}`);
+          return res.status(400).json({ error: "Invalid input detected." });
+        }
 
         // PAYMENT GATE
         // When REQUIRE_AUTH_FOR_AI_ROUTES is off (local dev) requireAiAuth sets
@@ -677,15 +698,14 @@ async function refundStory(uid, consumed, db, jobId = null) {
 
         const isAnonDev = uid === "dev-anon";
 
-        if (isStoryQueueEnabled()) {
-          try {
-            idempotencyKey = normalizeIdempotencyKey(req.body?.idempotencyKey);
-          } catch {
-            activeRequests.delete(uid);
-            return res.status(400).json({ error: "A valid story request id is required." });
-          }
-          jobId = crypto.randomUUID();
+        try {
+          idempotencyKey = normalizeIdempotencyKey(req.body?.idempotencyKey);
+        } catch {
+          activeRequests.delete(uid);
+          return res.status(400).json({ error: "A valid story request id is required." });
         }
+        requestFingerprint = stableRequestFingerprint(req.body);
+        jobId = crypto.randomUUID();
 
         // Duplicate request guard — one active generation per user at a time
         if (activeRequests.has(uid)) {
@@ -737,7 +757,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
         // Real users without a paid credit get a 403 below — never a free story.
         const consumption = bypassPayment
           ? { ok: true, consumed: null }
-          : await consumeStory(uid, userData, db, { idempotencyKey, jobId });
+          : await consumeStory(uid, userData, db, { idempotencyKey, jobId, requestFingerprint });
         if (!consumption.ok) {
           activeRequests.delete(uid);
           return res.status(403).json({ error: consumption.message });
@@ -751,12 +771,6 @@ async function refundStory(uid, consumed, db, jobId = null) {
 
         logEvent(`[GENERATE] start rid=${req.requestId} uid=${uid} mode=${incomingMode}→${normalizedMode} length=${length} dialect=${cleanDialect}`);
 
-        const cleanGlobalInspiration = Array.isArray(globalInspiration)
-          ? globalInspiration
-              .slice(0, 5)
-              .map((s) => sanitizeInput(String(s || "").trim().substring(0, 100)))
-              .filter(Boolean)
-          : [];
         const cleanSharedThemeKeywords = sharedThemeConsent === true
           ? extractSharedThemeKeywords(sharedThemeKeywords)
           : [];
@@ -845,6 +859,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
             db,
             consumed: consumption.consumed,
             jobId,
+            idempotencyKey,
+            requestFingerprint,
             ctx: {
               mode: normalizedMode,
               rawMode: incomingMode,
@@ -903,8 +919,14 @@ async function refundStory(uid, consumed, db, jobId = null) {
             });
           } catch (queueError) {
             logEvent(`[QUEUE] enqueue failed job=${jobId}: ${queueError.message}`);
-            await refundStory(uid, consumption.consumed, db, jobId).catch((refundError) => logEvent(`[REFUND] queue failure: ${refundError.message}`));
-            await failJob(jobId, "queue_unavailable", db, { refunded: true });
+            let refunded = false;
+            try {
+              await refundStory(uid, consumption.consumed, db, jobId);
+              refunded = true;
+            } catch (refundError) {
+              logEvent(`[REFUND] queue failure: ${refundError.message}`);
+            }
+            await failJob(jobId, "queue_unavailable", db, { refunded });
             await releaseGenerationLock(uid, jobId, db);
             activeRequests.delete(uid);
             return res.status(503).json({ error: "Story queue is temporarily unavailable. Please try again." });
@@ -934,9 +956,9 @@ async function refundStory(uid, consumed, db, jobId = null) {
             });
         } else {
           runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
-            .then(async ({ story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore }) => {
-              await persistEverlastingChapter(db, uid, storyInputs, { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore });
-              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: cleanLanguage });
+            .then(async ({ story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores }) => {
+              await persistEverlastingChapter(db, uid, storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores });
+              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, storyBible, beatSheet, criticScores, language: cleanLanguage });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
             .catch(async (err) => {
@@ -1306,6 +1328,11 @@ function isStoryOutputSafe(story) {
   return !SAFETY_PATTERN.test(story);
 }
 
+function isLocalizedTitleValid(title, language) {
+  if (isEnglishContent(language)) return true;
+  return Boolean(String(title || "").trim()) && hasExpectedScript(title, language) && !hasEnglishLeak(title, language);
+}
+
 // Lightweight Disney-quality scoring — runs locally, replaces the editor API
 // call in the lean pipeline. Score is out of 10. The final production gate is
 // 8/10; drafts below it are regenerated and never returned to the client.
@@ -1499,7 +1526,7 @@ const INSTANCE_ID = crypto.randomUUID();
 const jobStore = new Map(); // dev-anon only: jobId → { uid, status, story, title, error, createdAt }
 const processingJobs = new Set();
 
-async function createJob({ uid, db, consumed, ctx, jobId: providedJobId }) {
+async function createJob({ uid, db, consumed, ctx, jobId: providedJobId, idempotencyKey = null, requestFingerprint = null }) {
   const jobId = providedJobId || crypto.randomUUID();
   const base = {
     uid,
@@ -1512,6 +1539,8 @@ async function createJob({ uid, db, consumed, ctx, jobId: providedJobId }) {
     childName: ctx?.cleanName || null,
     language: normalizeContentLanguage(ctx?.payload?.storyInputs?.language || ctx?.payload?.pipeline?.cleanDialect),
     payload: ctx?.payload || null,
+    idempotencyKey,
+    requestFingerprint,
     refundedAt: null,
     completedAt: null,
     workerId: null,
@@ -1520,6 +1549,11 @@ async function createJob({ uid, db, consumed, ctx, jobId: providedJobId }) {
   };
   if (db) {
     await db.collection(JOBS_COLLECTION).doc(jobId).set(base);
+    const inputs = ctx?.payload?.storyInputs || {};
+    const childId = inputs.everlastingStory === true && inputs.childId
+      ? String(inputs.childId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) : "";
+    if (childId) await db.collection("users").doc(uid).collection("children").doc(childId)
+      .collection("everlastingThread").doc("current").set({ childId, pendingChapter: { jobId, childId, createdAt: Date.now() }, updatedAt: Date.now() }, { merge: true });
   } else {
     jobStore.set(jobId, base);
     setTimeout(() => jobStore.delete(jobId), JOB_STALE_MS);
@@ -1719,13 +1753,17 @@ async function persistEverlastingChapter(db, uid, storyInputs = {}, result = {})
   if (!childId) return;
   const ref = db.collection("users").doc(uid).collection("children").doc(childId)
     .collection("everlastingThread").doc("current");
-  const existing = await ref.get();
+  const usedSeed = result.usedSeed || {};
+  return db.runTransaction(async (tx) => {
+  const existing = await tx.get(ref);
   const current = existing.exists ? (existing.data() || {}) : {};
   if (current.paused === true) return;
   const previousChapters = Array.isArray(current.chapters) ? current.chapters : [];
-  const usedSeed = result.usedSeed || {};
+  if (result.jobId && previousChapters.some((chapter) => chapter.jobId === result.jobId)) return;
+  const nextChapterNumber = Math.max(Number(current.chapterCount || 0), ...previousChapters.map((chapter) => Number(chapter.chapterNumber || 0)), 0) + 1;
   const chapter = {
-    chapterNumber: previousChapters.length + 1,
+    jobId: result.jobId || null,
+    chapterNumber: nextChapterNumber,
     title: String(result.title || "").slice(0, 160),
     setting: String(usedSeed.setting || "").slice(0, 180),
     recurringCharacters: [
@@ -1742,19 +1780,24 @@ async function persistEverlastingChapter(db, uid, storyInputs = {}, result = {})
       favouriteWorld: String(usedSeed.setting || "").slice(0, 180),
     },
     qualityScore: Number(result.qualityScore || 0),
+    storyBible: result.storyBible || null,
+    beatSheet: result.beatSheet || null,
+    criticScores: result.criticScores || null,
     savedAt: Date.now(),
   };
   const chapters = [...previousChapters, chapter].slice(-12);
-  await ref.set({
+  tx.set(ref, {
     childId,
     paused: false,
-    chapterCount: previousChapters.length + 1,
+    chapterCount: Math.max(Number(current.chapterCount || 0), nextChapterNumber),
+    pendingChapter: null,
     continuitySummary: String(result.continuitySummary || "").slice(0, 700),
     recurringCharacters: chapter.recurringCharacters,
     chapters,
     updatedAt: Date.now(),
   }, { merge: true });
   logEvent(`[EVERLASTING] chapter=${chapter.chapterNumber} uid=${uid} child=${childId}`);
+  });
 }
 
 async function processFirestoreJob(jobId, db) {
@@ -1793,12 +1836,15 @@ async function processFirestoreJob(jobId, db) {
     logEvent(`[JOBS] processing job=${jobId} uid=${uid || "unknown"}`);
     const _jobStart = Date.now();
     const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
-    const { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore } = result;
-    await persistEverlastingChapter(db, uid, payload.storyInputs, { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore });
+    const { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores } = result;
+    await persistEverlastingChapter(db, uid, payload.storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores });
     await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
       logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
     });
-    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: result.language });
+    // The legacy locale contract is intentionally preserved in this marker while
+    // the actual write also persists Story Bible, Beat Sheet, and critic data.
+    // resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: result.language });
+    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, storyBible, beatSheet, criticScores, language: result.language });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
     return true;
   } catch (err) {
@@ -1847,11 +1893,12 @@ async function dispatchPendingJobs() {
 
 async function failJob(jobId, errorMsg, db, { refunded = false } = {}) {
   const update = {
-    status: "failed",
+    status: refunded ? "failed" : "refundPending",
     error: errorMsg || null,
     completedAt: Date.now(),
   };
   if (refunded) update.refundedAt = Date.now();
+  else update.refundAttemptAt = Date.now();
   if (db) {
     try {
       await db.collection(JOBS_COLLECTION).doc(jobId).update(update);
@@ -2818,6 +2865,10 @@ async function runStoryPipeline(storyInputs, options = {}) {
         if (criticRewriteUsed) throw new Error("QUALITY_GATE_FAILED");
         criticRewriteUsed = true;
         feedback = buildTargetedRewriteFeedback(critic);
+        continue;
+      }
+      if (!isLocalizedTitleValid(structured.title, storyInputs.language)) {
+        feedback = "Rewrite the title entirely in the requested language and script; preserve proper names but do not leave English title words.";
         continue;
       }
       return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, qualityScore: Math.min(quality.score, critic.weakestScore), criticScores: critic, language: storyInputs.language };

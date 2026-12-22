@@ -21,8 +21,11 @@ export function scoreLocalizedStoryQuality(story, inputs = {}, { safe = true } =
   const paragraphs = text.split(/\n\s*\n/u).filter(Boolean);
   const ending = lower.slice(Math.floor(lower.length * 0.7));
   const count = countContentWords(text, language);
-  const bounds = inputs.length === "short" || inputs.storyType === "oneoff-sample"
-    ? { min: 180, max: 900 } : { min: 300, max: 1600 };
+  const bounds = inputs.storyType === "oneoff-sample"
+    ? { min: 300, max: 500 }
+    : inputs.length === "short"
+      ? { min: 500, max: 900 }
+      : { min: 1200, max: 1800 };
   const checks = [
     [count >= bounds.min && count <= bounds.max, "produce a complete age-appropriate story, not a fragment"],
     [Boolean(inputs.name) && lower.includes(String(inputs.name).toLowerCase()), "preserve the selected child's name"],

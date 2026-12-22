@@ -154,7 +154,7 @@ export function renderLibrary() {
   const name = child.name;
   const childInterests = Array.isArray(child.interests) ? child.interests : [];
 
-  const items = (name && name !== "a little one")
+  const items = (name && name !== t("child_fallback_name"))
     ? state.cachedLibrary
         .filter((s) => s && s.childName === name)
         .sort((a, b) => {
@@ -251,7 +251,6 @@ export function renderLibrary() {
         } catch { /* Offline: keep the saved original, never discard the story. */ }
       }
     };
-    void refreshTitles();
     void refreshTitles();
   }
 }

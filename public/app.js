@@ -572,7 +572,7 @@ window.startAdventureStory = function () {
 
 window.startFamilyMagicStory = function () {
   const child = getSelectedChild();
-  if (!child || !child.name || child.name === "a little one") {
+  if (!child || !child.name || child.name === t("child_fallback_name")) {
     showToast(t("alert_add_child"), "error");
     return;
   }
@@ -592,7 +592,7 @@ function showFamilyMagicOnboarding() {
   // Reopen the saved family setup when it exists. The selected child is always the hero.
   const child = getSelectedChild();
   const saved = child?.familyMagic?.enabled ? child.familyMagic : {};
-  const hero = child?.name && child.name !== "a little one"
+  const hero = child?.name && child.name !== t("child_fallback_name")
     ? [{ kind: "child", childId: child.id || child.name, childName: child.name, relationship: "child", name: child.name }]
     : [];
   const savedChildren = (saved.childParticipants || [])
@@ -625,7 +625,7 @@ let _fmMembers = [];
 
 function familyMagicMembersReset() {
   const hero = getSelectedChild();
-  _fmMembers = hero?.name && hero.name !== "a little one"
+  _fmMembers = hero?.name && hero.name !== t("child_fallback_name")
     ? [{ kind: "child", childName: hero.name, relationship: "child", name: hero.name }]
     : [];
   renderFamilyMemberList();
@@ -957,16 +957,21 @@ async function getGlobalIdeaInspiration(ageGroup, language) {
 }
 
 
-async function saveLanguageToFirestore(langCode) {
+let languageWriteQueue = Promise.resolve();
+
+function saveLanguageToFirestore(langCode) {
   // Always persist locally first — instant, works offline, survives CSP issues
   try { localStorage.setItem(LS_LANG_KEY, langCode); } catch {}
-  if (!state.currentUser) return;
-  try {
-    // Use shared db instance from firebase-init.js (never create new instance)
-    await setDoc(doc(db, "users", state.currentUser.uid), { language: langCode }, { merge: true });
-  } catch (err) {
-    console.error("Failed to save language preference:", err);
-  }
+  languageWriteQueue = languageWriteQueue.catch(() => {}).then(async () => {
+    if (!state.currentUser) return;
+    try {
+      // Use shared db instance from firebase-init.js (never create new instance)
+      await setDoc(doc(db, "users", state.currentUser.uid), { language: langCode }, { merge: true });
+    } catch (err) {
+      console.error("Failed to save language preference:", err);
+    }
+  });
+  return languageWriteQueue;
 }
 
 async function loadUserProfile(snap) {
@@ -997,7 +1002,7 @@ async function loadUserProfile(snap) {
     } else {
       // Existing user with no language set — default silently
       setCurrentLanguage("en-GB");
-      saveLanguageToFirestore("en-GB");
+      void saveLanguageToFirestore("en-GB");
     }
     return { isNewUser: false };
   } catch (err) {
@@ -1669,7 +1674,7 @@ function enterReadingMode() {
   }
 
   // Record streak for the selected child (the "listened" moment)
-  if (child?.name && child.name !== "a little one") {
+  if (child?.name && child.name !== t("child_fallback_name")) {
     recordStreakForChild(child.name);
   }
 }
@@ -1894,13 +1899,15 @@ document.addEventListener("visibilitychange", async () => {
       const prepared = await prepareGeneratedStory(data, pending.token);
       if (!prepared) return;
       displayStory(prepared.title, prepared.text, { childName: pending.childName, mode: pending.mode, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
-      document.body.style.overflow = "";
-      document.getElementById("story-loading")?.classList.add("hidden");
-      generationInProgress = false;
       enterReadingMode();
     }
   } catch {
     // If resume fails, leave the loading screen — the main flow's catch will handle it
+  } finally {
+    document.body.style.overflow = "";
+    document.getElementById("story-loading")?.classList.add("hidden");
+    generationInProgress = false;
+    setGeneratingState(false);
   }
 });
 
@@ -1938,7 +1945,7 @@ function checkReturnUser() {
       // Show a warm welcome-back toast after the home page settles
       setTimeout(() => {
         const child = getSelectedChild();
-        const name = child?.name && child.name !== "a little one" ? ` ${child.name}` : "";
+        const name = child?.name && child.name !== t("child_fallback_name") ? ` ${child.name}` : "";
         const toast = document.createElement("div");
         toast.style.cssText =
           "position:fixed;bottom:80px;left:50%;transform:translateX(-50%);" +
@@ -2096,7 +2103,7 @@ function refreshDynamicLabels() {
   const child = getSelectedChild();
   ["todayChildLabel", "createChildLabel"].forEach((id) => {
     const label = $(id);
-    if (label) label.textContent = child.name && child.name !== "a little one" ? t("story_for", { name: child.name }) : "";
+    if (label) label.textContent = child.name && child.name !== t("child_fallback_name") ? t("story_for", { name: child.name }) : "";
   });
   const title = $("createPageTitle");
   if (title) {
@@ -2222,14 +2229,14 @@ function navigateTo(page) {
   } else if (page === "today") {
     const child = getSelectedChild();
     const label = $("todayChildLabel");
-    if (label) label.textContent = child.name !== "a little one" ? t("story_for", { name: child.name }) : "";
+    if (label) label.textContent = child.name !== t("child_fallback_name") ? t("story_for", { name: child.name }) : "";
   } else if (page === "create") {
     const child = getSelectedChild();
     const label = $("createChildLabel");
     const titleEl = $("createPageTitle");
     const lengthInput = $("createLength");
     const length = lengthInput?.value || "medium";
-    if (label) label.textContent = child.name !== "a little one" ? t("story_for", { name: child.name }) : "";
+    if (label) label.textContent = child.name !== t("child_fallback_name") ? t("story_for", { name: child.name }) : "";
     if (titleEl) titleEl.textContent = length === "long" ? t("long_my_idea") : t("medium_my_idea");
   } else if (page === "library") {
     renderLibrary();
@@ -3039,7 +3046,7 @@ async function handleGenerate(input) {
   // Hero quick-card mode: one-tap personalised hero story.
   if (mode === "hero") {
     const child = getSelectedChild();
-    if (!child.name || child.name === "a little one") {
+    if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
@@ -3074,7 +3081,7 @@ async function handleGenerate(input) {
   else if (mode === "custom" || mode === "therapeutic") {
     // { mode: "custom", idea } or { mode: "therapeutic", situation }
     const child = getSelectedChild();
-    if (!child.name || child.name === "a little one") {
+    if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
@@ -3149,7 +3156,7 @@ async function handleGenerate(input) {
   else if (mode === "today") {
     // ---- Story from Today: weave real day-beats into a gentle story ----
     const child = getSelectedChild();
-    if (!child.name || child.name === "a little one") {
+    if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
@@ -3193,7 +3200,7 @@ async function handleGenerate(input) {
   } else if (mode === "family-magic") {
     // ---- Family Magic: personalised story with family warmth woven in ----
     const child = getSelectedChild();
-    if (!child.name || child.name === "a little one") {
+    if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
@@ -3220,7 +3227,7 @@ async function handleGenerate(input) {
   } else if (mode === "sleepy" || mode === "medium-surprise" || mode === "long-surprise") {
     // ---- Surprise Me: random idea, child from profile ----
     const child = getSelectedChild();
-    if (!child.name || child.name === "a little one") {
+    if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
@@ -3277,7 +3284,7 @@ async function handleGenerate(input) {
   } else if (mode === "create") {
     // ---- My Idea: parent's idea, child from profile ----
     const child = getSelectedChild();
-    if (!child.name || child.name === "a little one") {
+    if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
@@ -3594,7 +3601,7 @@ async function handleGenerate(input) {
         ? selectedChild.interests
         : [heroIdea].filter(Boolean);
       fallbackChild = {
-        name: selectedChild?.name || "a little one",
+        name: selectedChild?.name || t("child_fallback_name"),
         age: Number(selectedChild?.age) || 5,
         gender: selectedChild?.gender || "neutral",
         interests: heroInterestsBase,
@@ -3608,7 +3615,7 @@ async function handleGenerate(input) {
         ? selectedChild.interests
         : [heroIdea];
       fallbackChild = {
-        name: selectedChild?.name || "a little one",
+        name: selectedChild?.name || t("child_fallback_name"),
         age: Number(selectedChild?.age) || 5,
         gender: selectedChild?.gender || "neutral",
         interests: heroInterestsBase,
@@ -4225,12 +4232,12 @@ function scheduleLocalBedtimeNotification(childName, time) {
     target.setHours(hours, minutes, 0, 0);
     if (target <= now) target.setDate(target.getDate() + 1);
     const delayMs = target - now;
-    const name = childName && childName !== "a little one" ? childName : t("your_little_one");
+    const name = childName && childName !== t("child_fallback_name") ? childName : t("your_little_one");
     reg.active?.postMessage({
       type: "SCHEDULE_NOTIFICATION",
       language: getCurrentLanguage(),
       delayMs,
-      title: "Saint Angels Stories ✨",
+      title: t("static_brand_name"),
       body: t("bedtime_notification_body", { name }),
       tag: "dt-bedtime-reminder",
     });
