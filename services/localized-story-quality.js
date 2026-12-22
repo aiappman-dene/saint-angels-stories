@@ -23,9 +23,9 @@ export function scoreLocalizedStoryQuality(story, inputs = {}, { safe = true } =
   const count = countContentWords(text, language);
   const bounds = inputs.storyType === "oneoff-sample"
     ? { min: 300, max: 500 }
-    : inputs.length === "short"
-      ? { min: 500, max: 900 }
-      : { min: 1200, max: 1800 };
+    : inputs.storyType === "family-magic" || inputs.familyMagic?.enabled === true
+      ? { min: 600, max: 1000 }
+      : { min: 600, max: 800 };
   const checks = [
     [count >= bounds.min && count <= bounds.max, "produce a complete age-appropriate story, not a fragment"],
     [Boolean(inputs.name) && lower.includes(String(inputs.name).toLowerCase()), "preserve the selected child's name"],

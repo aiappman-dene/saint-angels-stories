@@ -58,6 +58,15 @@ function isRateLimited(userId) {
   return timestamps.length > maxRequests;
 }
 
+function releaseRateLimitReservation(userId) {
+  if (!userId) return;
+  const timestamps = userRequests.get(userId);
+  if (!timestamps?.length) return;
+  timestamps.pop();
+  if (timestamps.length) userRequests.set(userId, timestamps);
+  else userRequests.delete(userId);
+}
+
 // =============================
 // Middleware definitions
 // =============================
@@ -357,26 +366,35 @@ async function ensureSubscriptionFresh(uid, userData, db) {
   if (Date.now() < (userData.subscriptionEndDate || 0)) return userData;
 
   const now = Date.now();
-  const reset = {
-    storiesRemaining: 30,
-    subscriptionStartDate: now,
-    subscriptionEndDate: addOneMonth(now),
-  };
+  let resetApplied = false;
+  let reset;
   await db.runTransaction(async (tx) => {
     const userRef = db.collection("users").doc(uid);
     const ledgerRef = billingLedgerRef(db, uid);
-    tx.set(userRef, { ...reset, monthlyRemaining: 30 }, { merge: true });
+    const [userSnap, ledgerSnap] = await Promise.all([tx.get(userRef), tx.get(ledgerRef)]);
+    const current = userSnap.exists ? userSnap.data() : {};
+    const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
+    if (!current.isSubscribed || Date.now() < Number(current.subscriptionEndDate || ledger.billingCycleEnd || 0)) return;
+    const cycleStart = now;
+    reset = {
+      storiesRemaining: 30,
+      monthlyRemaining: 30,
+      subscriptionStartDate: cycleStart,
+      subscriptionEndDate: addOneMonth(cycleStart),
+    };
+    tx.set(userRef, reset, { merge: true });
     tx.set(ledgerRef, {
       uid,
       monthlyRemaining: 30,
-      bonusCredits: Number(userData.bonusCredits ?? userData.extraStoryCredits ?? 0),
-      billingCycleStart: now,
+      bonusCredits: Number(ledger.bonusCredits ?? current.bonusCredits ?? current.extraStoryCredits ?? 0),
+      billingCycleStart: cycleStart,
       billingCycleEnd: reset.subscriptionEndDate,
       updatedAt: now,
     }, { merge: true });
+    resetApplied = true;
   });
-  logEvent(`[SUBSCRIPTION] Monthly reset for ${uid}`);
-  return { ...userData, ...reset, monthlyRemaining: 30 };
+  if (resetApplied) logEvent(`[SUBSCRIPTION] Monthly reset for ${uid}`);
+  return resetApplied ? { ...userData, ...reset } : { ...userData };
 }
 
 // Total paid credits a user has right now — sum, not nullish-coalesce.
@@ -469,7 +487,11 @@ async function refundStory(uid, consumed, db, jobId = null) {
       const existing = await tx.get(ledgerRef);
       if (existing.exists) return;
     }
-    if (consumed === "oneOff") tx.update(userRef, { oneOffAvailable: true });
+    const userSnap = await tx.get(userRef);
+    const ledgerSnap = await tx.get(billingRef);
+    const user = userSnap.exists ? userSnap.data() : {};
+    const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
+    if (consumed === "oneOff") tx.set(userRef, { oneOffAvailable: true }, { merge: true });
     else if (consumed === "stagingTestCredits" && STAGING_TEST_CREDITS_ENABLED) {
       tx.update(userRef, { stagingTestCredits: FieldValue.increment(1) });
     }
@@ -478,8 +500,13 @@ async function refundStory(uid, consumed, db, jobId = null) {
       tx.update(userRef, { starterCredits: FieldValue.increment(1) });
     }
     else if (consumed === "monthlyRemaining" || consumed === "storiesRemaining") {
-      tx.set(billingRef, { uid, monthlyRemaining: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
-      tx.update(userRef, { monthlyRemaining: FieldValue.increment(1), storiesRemaining: FieldValue.increment(1) });
+      const currentMonthly = Math.max(0, Number(ledger.monthlyRemaining ?? user.monthlyRemaining ?? user.storiesRemaining ?? 0));
+      const restoredMonthly = Math.min(30, currentMonthly + 1);
+      const delta = restoredMonthly - currentMonthly;
+      if (delta > 0) {
+        tx.set(billingRef, { uid, monthlyRemaining: restoredMonthly, updatedAt: Date.now() }, { merge: true });
+        tx.set(userRef, { monthlyRemaining: restoredMonthly, storiesRemaining: restoredMonthly }, { merge: true });
+      }
     } else {
       tx.set(billingRef, { uid, bonusCredits: FieldValue.increment(1), updatedAt: Date.now() }, { merge: true });
       tx.update(userRef, { bonusCredits: FieldValue.increment(1), extraStoryCredits: FieldValue.increment(1) });
@@ -672,7 +699,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
             ...cleanFamilyMagic.familyMembers.map((m) => m.name),
             ...(cleanFamilyMagic.comfortItems || []),
           ].filter(Boolean);
-          if (fmTexts.find(isUnsafeForChildren)) {
+          if (fmTexts.find((value) => isUnsafeForChildren(value) || containsPromptInjection(value))) {
             logEvent(`Blocked unsafe family magic content from ${req.ip}`);
             return res.status(400).json({ error: SAFE_MSG, unsafe: true });
           }
@@ -685,6 +712,20 @@ async function refundStory(uid, consumed, db, jobId = null) {
         if (cleanGlobalInspiration.some(containsSuspiciousContent)) {
           logEvent(`Blocked suspicious global inspiration from ${req.ip}`);
           return res.status(400).json({ error: "Invalid input detected." });
+        }
+
+        const nestedPromptText = flattenPromptText({
+          safetyPreferences: rawSafetyPreferences,
+          accessibilityPreferences: rawAccessibilityPreferences,
+          familyMagic: cleanFamilyMagic,
+          gender: cleanGender,
+          siblings: cleanSiblings,
+          family: cleanFamily,
+          cultural_world: cleanCulturalWorld,
+          recurring_character: cleanRecurringCharacter,
+        });
+        if (nestedPromptText.some((value) => isUnsafeForChildren(value) || containsPromptInjection(value))) {
+          return res.status(400).json({ error: SAFE_MSG, unsafe: true });
         }
 
         // PAYMENT GATE
@@ -713,9 +754,11 @@ async function refundStory(uid, consumed, db, jobId = null) {
         }
 
         // Per-user rate limit — max 3 requests per 10s window (skipped for devs)
+        let inMemoryRateReserved = false;
         if (!isAnonDev && isRateLimited(uid)) {
           return res.status(429).json({ error: "🌙 Let the story settle before creating another" });
         }
+        inMemoryRateReserved = !isAnonDev;
 
         activeRequests.add(uid);
         // Only the explicit anonymous local-development identity bypasses credits.
@@ -732,6 +775,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           {
             const persistentRate = await enforcePersistentUserRateLimit(uid, db);
             if (persistentRate.limited) {
+              if (inMemoryRateReserved) releaseRateLimitReservation(uid);
               activeRequests.delete(uid);
               const msg = persistentRate.reason === "daily"
                 ? "🌙 You've created lots of magic today — come back tonight for more adventures"
@@ -739,6 +783,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
               return res.status(429).json({ error: msg });
             }
           }
+          persistentRateReserved = true;
 
           // Profile cache — avoids redundant Firestore reads on rapid requests
           let cachedUser = getCachedProfile(uid);
@@ -759,10 +804,12 @@ async function refundStory(uid, consumed, db, jobId = null) {
           ? { ok: true, consumed: null }
           : await consumeStory(uid, userData, db, { idempotencyKey, jobId, requestFingerprint });
         if (!consumption.ok) {
+          if (inMemoryRateReserved) releaseRateLimitReservation(uid);
           activeRequests.delete(uid);
           return res.status(403).json({ error: consumption.message });
         }
         if (consumption.reused) {
+          if (inMemoryRateReserved) releaseRateLimitReservation(uid);
           activeRequests.delete(uid);
           return res.json({ jobId: consumption.jobId, idempotentReplay: true });
         }
@@ -901,6 +948,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
           if (db && hasPersistentLock && uid && jobId) {
             await releaseGenerationLock(uid, jobId, db);
           }
+          if (db && persistentRateReserved) await releasePersistentUserRateReservation(uid, db);
+          if (inMemoryRateReserved) releaseRateLimitReservation(uid);
             await refundStory(uid, consumption.consumed, db, jobId).catch(refundErr =>
             logEvent(`[REFUND] inline refund after createJob fail: ${refundErr.message}`)
           );
@@ -928,6 +977,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
             }
             await failJob(jobId, "queue_unavailable", db, { refunded });
             await releaseGenerationLock(uid, jobId, db);
+            if (persistentRateReserved) await releasePersistentUserRateReservation(uid, db);
+            if (inMemoryRateReserved) releaseRateLimitReservation(uid);
             activeRequests.delete(uid);
             return res.status(503).json({ error: "Story queue is temporarily unavailable. Please try again." });
           }
@@ -965,6 +1016,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
               logEvent(`[GENERATE] job=${jobId} failed uid=${uid}: ${err.message}`);
               let refunded = false;
               try {
+                if (persistentRateReserved) await releasePersistentUserRateReservation(uid, db);
+                if (inMemoryRateReserved) releaseRateLimitReservation(uid);
                 await refundStory(uid, consumption.consumed, db, jobId);
                 refunded = true;
                 logEvent(`[REFUND] job=${jobId} uid=${uid} bucket=${consumption.consumed || "none"}`);
@@ -986,6 +1039,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
         if (db && hasPersistentLock && uid && jobId) {
           await releaseGenerationLock(uid, jobId, db);
         }
+        if (db && persistentRateReserved) await releasePersistentUserRateReservation(uid, db);
+        if (inMemoryRateReserved) releaseRateLimitReservation(uid);
         res.status(500).json({ error: "Something went wrong. Please try again." });
       }
     }
@@ -1174,6 +1229,13 @@ function isUnsafeForChildren(text) {
 function containsPromptInjection(text) {
   if (!text) return false;
   return INJECTION_PATTERN.test(text);
+}
+
+function flattenPromptText(value, output = []) {
+  if (typeof value === "string") output.push(value);
+  else if (Array.isArray(value)) value.forEach((item) => flattenPromptText(item, output));
+  else if (value && typeof value === "object") Object.values(value).forEach((item) => flattenPromptText(item, output));
+  return output;
 }
 
 function getSafeFallbackStory(name) {
@@ -1414,7 +1476,9 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     .slice(0, 8);
   const bounds = storyInputs.storyType === "oneoff-sample"
     ? { min: 300, max: 500 }
-    : { min: 1200, max: 1800 };
+    : storyInputs.storyType === "family-magic" || storyInputs.familyMagic?.enabled === true
+      ? { min: 600, max: 1000 }
+      : { min: 600, max: 800 };
   const words = countWords(text);
   const qualityReport = calculateStoryQuality(text, {
     comfortItems: storyInputs.familyMagic?.comfortItems || [],
@@ -1432,7 +1496,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
       ...(storyInputs.familyMagic?.enabled === true ? (storyInputs.familyMagic.childParticipants || []) : []),
       ...(storyInputs.recurring_character ? [storyInputs.recurring_character] : []),
     ],
-    requireStandardLength: bounds.min >= 1200,
+    requireStandardLength: bounds.min >= 600,
   });
   if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
 
@@ -1493,10 +1557,24 @@ function finalizeStoryLocally(storyText, dialect, label) {
 // =============================================================================
 // Gemini generation helpers
 // =============================================================================
-async function generateWithTimeout(promise, ms = 85000) {
+async function generateWithTimeout(operation, ms = 85000) {
+  const controller = new AbortController();
   let timeout;
-  const timeoutPromise = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("SERVER_TIMEOUT")), ms); });
-  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timeout));
+  const timeoutPromise = new Promise((_, reject) => {
+    timeout = setTimeout(() => {
+      controller.abort(new Error("SERVER_TIMEOUT"));
+      reject(new Error("SERVER_TIMEOUT"));
+    }, ms);
+  });
+  const operationPromise = Promise.resolve().then(() => operation(controller.signal));
+  try {
+    return await Promise.race([operationPromise, timeoutPromise]);
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("SERVER_TIMEOUT");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 // =============================================================================
@@ -1615,6 +1693,25 @@ async function enforcePersistentUserRateLimit(uid, db) {
   } catch (e) {
     logEvent(`[RATE] persistent limiter failed for uid=${uid}: ${e.message}`);
     return { limited: true, reason: "unavailable" };
+  }
+}
+
+async function releasePersistentUserRateReservation(uid, db) {
+  if (!uid || !db) return;
+  const rateRef = db.collection(USER_RATE_COLLECTION).doc(uid);
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(rateRef);
+      if (!snap.exists) return;
+      const data = snap.data() || {};
+      tx.set(rateRef, {
+        count: Math.max(0, Number(data.count || 0) - 1),
+        dailyCount: Math.max(0, Number(data.dailyCount || 0) - 1),
+        updatedAt: Date.now(),
+      }, { merge: true });
+    });
+  } catch (error) {
+    logEvent(`[RATE] reservation rollback failed uid=${uid}: ${error.message}`);
   }
 }
 
@@ -2315,7 +2412,7 @@ app.post("/api/story/translate", corsMiddleware, requireAppCheck, requireAiAuth,
   if (!validationResult(req).isEmpty()) return res.status(400).json({ code: "story_translation_invalid" });
   if (!AI_ENABLED) return res.status(503).json({ code: "story_translation_unavailable" });
   try {
-    const translated = await generateWithTimeout(translateStoryContent(req.body), 85000);
+    const translated = await generateWithTimeout((signal) => translateStoryContent(req.body, { signal }), 85000);
     if (!isStoryOutputSafe(translated.text) || isUnsafeForChildren(translated.text)) {
       return res.status(422).json({ code: "story_translation_unsafe" });
     }
@@ -2383,8 +2480,8 @@ app.post(
       res.json({ story: finalStory, language: cleanDialect });
     } catch (error) {
       if (isAiProviderUnavailableError(error)) {
-        logEvent(`Polish endpoint: AI unavailable, returning original story unchanged. Reason: ${error.message}`);
-        return res.json({ story: req.body?.story || "" });
+        logEvent(`Polish endpoint: AI unavailable; fallback rejected closed. Reason: ${error.message}`);
+        return res.status(503).json({ error: "Story polishing is temporarily unavailable." });
       }
 
       logEvent(`Polish endpoint error: ${error.message}`);
@@ -2821,10 +2918,11 @@ async function runStoryPipeline(storyInputs, options = {}) {
         qualityGateFeedback: feedback,
       },
     };
-    const structured = await generateWithTimeout(generateGeminiStory({
+    const structured = await generateWithTimeout((signal) => generateGeminiStory({
       systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
       runtimeContext,
       recentSeeds,
+      signal,
     }), 85000);
     let story = structured.sections.join("\n\n");
     story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));

@@ -51,8 +51,8 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     defects.push("generic opening; begin with a specific child-led moment");
   }
 
-  if (requireStandardLength && words < 1200) defects.push(`standard bedtime stories require at least 1200 words (received ${words})`);
-  if (requireStandardLength && words > 1800) defects.push(`standard bedtime stories must stay within 1800 words (received ${words})`);
+  if (requireStandardLength && words < 600) defects.push(`standard bedtime stories require at least 600 words (received ${words})`);
+  if (requireStandardLength && words > 800) defects.push(`ordinary bedtime stories must stay within 800 words (received ${words})`);
 
   const repeatedSentences = repeatedSentenceCount(list);
   if (repeatedSentences > 0) defects.push("repeated sentences or filler phrases weaken originality");

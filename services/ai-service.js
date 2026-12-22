@@ -133,6 +133,14 @@ const STORY_SCHEMA = {
 function cleanSeed(value, fallback) { return String(value || fallback).replace(/[<>\[\]{}]/g, "").trim().slice(0, 180); }
 function normalizeForMatch(value) { return String(value || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim(); }
 function hashText(value) { let hash = 2166136261; for (const char of String(value)) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); } return (hash >>> 0).toString(36); }
+function parseBoundedJson(value, maxChars = 16000) {
+  const text = String(value || "").trim().slice(0, maxChars).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/u, "");
+  try { return JSON.parse(text); } catch {}
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start || end - start > maxChars) throw new Error("MODEL_JSON_INVALID");
+  try { return JSON.parse(text.slice(start, end + 1)); } catch { throw new Error("MODEL_JSON_INVALID"); }
+}
 function pick(items, random = Math.random) { return items[Math.floor(random() * items.length)]; }
 function ageGuidance(age) {
   const n = Number.parseInt(age, 10) || 5;
@@ -211,7 +219,7 @@ export function normalizeStoryResult(value, inputs = {}) {
   } };
 }
 
-export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [] } = {}) {
+export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [], signal } = {}) {
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const seed = createStorySeed(recentSeeds);
@@ -241,12 +249,13 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     inputs.everlastingStory ? "This is an Everlasting Story chapter; include one gentle doorway curiosity in the plan." : "This is a complete standalone bedtime story.",
     "The Story Bible must distinguish protagonist want from protagonist need, define a flaw that genuinely causes trouble in Act 2, define one world rule or limitation that preserves stakes, and list immutable visual/voice traits. The Beat Sheet must contain 6–10 beats; every beat needs emotional change, an obstacle or reversal, and one concrete sensory detail or visual gag. Return JSON only.",
   ].join("\n");
+  if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
   const planningResponse = await ai.models.generateContent({
     model: GEMINI_MODEL,
     contents: planningPrompt,
     config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 1200 },
   });
-  const lockedPlan = JSON.parse(planningResponse.text || "{}");
+  const lockedPlan = parseBoundedJson(planningResponse.text, 12000);
   const lockedStoryBible = normalizeStoryBible(lockedPlan.storyBible);
   const lockedBeatSheet = normalizeBeatSheet(lockedPlan.beatSheet);
   if (!lockedStoryBible.protagonistWant || !lockedStoryBible.protagonistNeed || !lockedStoryBible.actTwoFlaw || !lockedStoryBible.worldRule || lockedStoryBible.immutableTraits.length < 2 || lockedBeatSheet.length < 6) {
@@ -275,7 +284,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       ? `FINAL QUALITY GATE FEEDBACK FROM A REJECTED DRAFT: ${String(inputs.qualityGateFeedback).slice(0, 900)}. Correct every listed issue in this new story. Do not mention the feedback.`
       : "",
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
-    "STANDARD STORY LENGTH: Write 1,300–1,800 words for a 7–10 minute bedtime read. Never return a short template, summary, outline, or compressed 300-word story. Every one of the five sections must be substantial and advance the plot.",
+    "STANDARD STORY LENGTH: Write 600–800 words for an ordinary story; family stories may use 600–1,000 words for a 7–10 minute bedtime read. Never return a short template, summary, outline, or compressed 300-word story. Every one of the five sections must be substantial and advance the plot.",
     ageGuidance(inputs.age),
     "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter, not a sequence of atmospheric sentences and not a summary. Use exactly five substantial sections, each with a distinct scene, a concrete setting, an active exchange, and a consequence that changes the next scene. Section 1: begin in the middle of a specific child action and establish a concrete problem; use a listed interest as plot machinery only if it fits naturally. Section 2: the child investigates and makes a first choice that produces a partial result or new complication. Section 3: introduce a meaningful turn; the first idea is insufficient, so the child notices a new clue, asks a precise question, or changes strategy. Section 4: the child makes the decisive choice, takes a real but gentle risk, and solves the central problem through skill, kindness, courage, or careful observation. Section 5: show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the chapter is complete. The child must perform at least three specific actions across the story, and any requested companion must contribute something useful without taking over. Do not force listed interests into the plot or repeat the same interest-led premise every time. Every important object must have a clear purpose. Avoid generic openings, repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and phrases that merely announce that something is calm or gentle. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
     "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
@@ -284,8 +293,9 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     "Return only the requested JSON object; no markdown and no commentary.",
   ].join("\n");
   try {
+    if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
     const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(3000, RUNTIME_LIMITS.maxTokensPerStory) } });
-    const result = normalizeStoryResult(response.text || "", fallbackInputs);
+    const result = normalizeStoryResult(parseBoundedJson(response.text, 30000), fallbackInputs);
     addSpend((((response.usageMetadata?.candidatesTokenCount || 0) + (planningResponse.usageMetadata?.candidatesTokenCount || 0)) / 1_000_000) * 0.0003);
     return result;
   } catch (error) {

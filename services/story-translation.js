@@ -42,12 +42,13 @@ export function validateStoryTranslation(result, original, language) {
 
 // Only called behind Firebase Auth + App Check. No public translation service,
 // shared story pool, persistent prompt logging, or stored-original mutation.
-export async function translateStoryContent({ title, text, language, sourceLanguage = null, preserveNames = [] }, { generateContent } = {}) {
+export async function translateStoryContent({ title, text, language, sourceLanguage = null, preserveNames = [] }, { generateContent, signal } = {}) {
   const target = normalizeContentLanguage(language, null);
   if (!target) throw new Error("STORY_LANGUAGE_UNSUPPORTED");
   if (!generateContent && !isVertexConfigured()) throw new Error("AI_UNCONFIGURED");
   const client = generateContent ? null : createVertexClient();
   const call = generateContent || client.models.generateContent.bind(client.models);
+  if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
   const response = await call({
     model: GEMINI_MODEL,
     contents: JSON.stringify({ title: String(title || ""), text: String(text || ""), sourceLanguage }),
@@ -59,9 +60,10 @@ export async function translateStoryContent({ title, text, language, sourceLangu
       responseSchema: TRANSLATION_SCHEMA,
       maxOutputTokens: 10000,
     },
+    ...(signal ? { signal } : {}),
   });
   if (response.candidates?.some((candidate) => candidate.finishReason === "MAX_TOKENS")) throw new Error("STORY_TRANSLATION_INCOMPLETE");
-  const result = validateStoryTranslation(JSON.parse(response.text || "{}"), { title, text, sourceLanguage, preserveNames }, target);
+  const result = validateStoryTranslation(parseBoundedJson(response.text, 50000), { title, text, sourceLanguage, preserveNames }, target);
   // Independent classification of the output, rather than trusting the
   // translator's own requested-language metadata (especially Latin scripts).
   const verification = await call({
@@ -74,9 +76,18 @@ export async function translateStoryContent({ title, text, language, sourceLangu
       maxOutputTokens: 100,
     },
   });
-  const detected = JSON.parse(verification.text || "{}");
+  const detected = parseBoundedJson(verification.text, 1000);
   const base = (code) => normalizeContentLanguage(code, null)?.split("-")[0];
   if (base(detected.bodyLanguage) !== base(target) || (detected.titleLanguage !== "names" && base(detected.titleLanguage) !== base(target))) throw new Error("STORY_TRANSLATION_LANGUAGE_MISMATCH");
   addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
   return result;
+}
+
+function parseBoundedJson(value, maxChars) {
+  const text = String(value || "").trim().slice(0, maxChars).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/u, "");
+  try { return JSON.parse(text); } catch {}
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("MODEL_JSON_INVALID");
+  try { return JSON.parse(text.slice(start, end + 1)); } catch { throw new Error("MODEL_JSON_INVALID"); }
 }

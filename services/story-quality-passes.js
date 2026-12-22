@@ -84,6 +84,15 @@ export function normalizeCritic(value = {}) {
   };
 }
 
+function parseBoundedJson(value, maxChars = 8000) {
+  const text = String(value || "").trim().slice(0, maxChars).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/u, "");
+  try { return JSON.parse(text); } catch {}
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start || end - start > maxChars) throw new Error("CRITIC_JSON_INVALID");
+  try { return JSON.parse(text.slice(start, end + 1)); } catch { throw new Error("CRITIC_JSON_INVALID"); }
+}
+
 export async function criticStory({ story, storyBible, beatSheet, language = "en-GB" } = {}) {
   if (!isVertexConfigured()) throw new Error("VERTEX_AI_UNAVAILABLE");
   const ai = createVertexClient();
@@ -97,7 +106,9 @@ export async function criticStory({ story, storyBible, beatSheet, language = "en
     ].join("\n\n"),
     config: { responseMimeType: "application/json", responseSchema: CRITIC_SCHEMA, temperature: 0.1, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 900 },
   });
-  return normalizeCritic(JSON.parse(response.text || "{}"));
+  const result = normalizeCritic(parseBoundedJson(response.text));
+  if (!result.specificCritique || !Number.isFinite(result.weakestScore)) throw new Error("CRITIC_JSON_INVALID");
+  return result;
 }
 
 export function buildTargetedRewriteFeedback(critic) {

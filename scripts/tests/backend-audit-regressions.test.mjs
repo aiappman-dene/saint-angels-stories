@@ -7,7 +7,7 @@ const server = fs.readFileSync(new URL("../../server.js", import.meta.url), "utf
 
 const localizedStory = Array.from({ length: 5 }, (_, i) => `Sofia notó una luz suave en la noche y eligió ayudar con calma. El sueño llegó tranquilo mientras todo quedaba seguro. ${"palabra ".repeat(45)}Sección ${i + 1}.`).join("\n\n");
 
-test("localized standard stories use the premium 1200-word floor", () => {
+test("localized standard stories use the current 600-800 word contract", () => {
   const result = scoreLocalizedStoryQuality(localizedStory, { language: "es", length: "medium", name: "Sofia" });
   assert.equal(result.reasons.includes("produce a complete age-appropriate story, not a fragment"), true);
 });
@@ -30,4 +30,22 @@ test("Everlasting persistence is transactional, monotonic, and keeps pending chi
 test("global inspiration is included in safety and prompt-injection checks", () => {
   assert.match(server, /cleanLastStorySummary, \.\.\.cleanGlobalInspiration/);
   assert.match(server, /cleanGlobalInspiration\.some\(containsSuspiciousContent\)/);
+});
+
+test("quality and safety hardening is fail-closed across fallback and nested prompt inputs", () => {
+  assert.match(server, /function flattenPromptText/);
+  assert.match(server, /nestedPromptText\.some/);
+  assert.match(server, /fallback rejected closed/);
+  assert.doesNotMatch(server, /return res\.json\(\{ story: req\.body\?\.story/);
+  const aiService = fs.readFileSync(new URL("../../services/ai-service.js", import.meta.url), "utf8");
+  assert.match(aiService, /family stories may use 600[–-]1,000 words/);
+  assert.match(server, /storyInputs\.storyType === "family-magic".*min: 600, max: 1000/s);
+  assert.match(server, /: \{ min: 600, max: 800 \}/);
+});
+
+test("generation timeout uses abortable operation rather than uncancelled Promise.race", () => {
+  assert.match(server, /new AbortController\(\)/);
+  assert.match(server, /controller\.abort/);
+  assert.doesNotMatch(server, /Promise\.race\(\[promise, timeoutPromise\]\)/);
+  assert.match(server, /generateWithTimeout\(\(signal\).*signal/s);
 });
