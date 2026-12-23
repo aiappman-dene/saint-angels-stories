@@ -38,7 +38,7 @@ import {
 import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, getLanguageLabel, LS_LANG_KEY, SUPPORTED_LANGUAGES, RTL_LANGUAGES } from './modules/i18n.js';
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
-import { generateQuickStory, buildProceduralTitle, buildSafeProceduralQuickStory, buildEmergencyFallbackStory, buildSafeFallbackWishHope, buildOfflineIdeaArc, buildSeriesContinuationContext, findQuickWishMatchedWorld, getAgeGroup, pickSuitableWorld, resolveWorldKey, siblingRelation, generateCharacter, findInterestMatchedWorld, pickRandomSuitableWorld } from './modules/story-engine.js?v=20261209f';
+import { buildSeriesContinuationContext, getAgeGroup } from './modules/story-engine.js?v=20261209f';
 import { state } from './modules/app-state.js';
 import { readAccessibilityPreferences, writeAccessibilityPreferences, normalizeAccessibilityProfile } from './modules/accessibility.js';
 import { normalizeContentLanguage, storedStoryLanguage, isEnglishContent } from './modules/story-locale.js';
@@ -599,13 +599,13 @@ function showFamilyMagicOnboarding() {
     .map((name) => state.cachedChildren.find((c) => c.name === name))
     .filter((profile) => profile && profile.id !== child?.id && profile.name !== child?.name)
     .slice(0, 3)
-    .map((profile) => ({ kind: "child", childId: profile.id || profile.name, childName: profile.name, relationship: "child", name: profile.name }));
+    .map((profile) => ({ kind: "child", childId: profile.id || profile.name, childName: profile.name, relationship: "child", name: formatName(profile.name) }));
   _fmMembers = [...hero, ...savedChildren, ...(saved.familyMembers || [])];
   const feelingEl = $("fmCozyFeeling");
   const placeEl = $("fmMagicalPlace");
   if (feelingEl) feelingEl.value = saved.favoriteCozyFeeling || "";
   if (placeEl) placeEl.value = saved.favoriteMagicalPlace || "";
-  modal.querySelectorAll(".fm-comfort-item").forEach((btn) => btn.classList.toggle("selected", (saved.comfortItems || []).includes(btn.dataset.item)));
+  modal.querySelectorAll(".fm-comfort-item").forEach((btn) => { const selected = (saved.comfortItems || []).includes(btn.dataset.item); btn.classList.toggle("selected", selected); btn.setAttribute("aria-pressed", String(selected)); });
 
   renderFamilyChildList();
   modal.classList.remove("hidden");
@@ -678,7 +678,8 @@ function renderFamilyChildList() {
       if (cb.checked) _fmMembers.push({ kind: "child", childId, childName: child.name, relationship: "child", name: child.name });
       renderFamilyMemberList();
     });
-    label.append(cb, document.createTextNode(" " + t(isHero ? "family_include_hero" : "family_include_child", { name: child.name })));
+    label.setAttribute("aria-label", t(isHero ? "family_include_hero" : "family_include_child", { name: formatName(child.name) }));
+    label.append(cb, document.createTextNode(" " + t(isHero ? "family_include_hero" : "family_include_child", { name: formatName(child.name) })));
     list.appendChild(label);
   });
 }
@@ -692,7 +693,7 @@ function renderFamilyMemberList() {
     const chip = document.createElement("div");
     chip.className = "fm-member-chip";
     const span = document.createElement("span");
-    span.textContent = `${m.kind === "child" ? t("family_relationship_child") : m.relationship} — ${m.name}`;
+    span.textContent = `${m.kind === "child" ? t("family_relationship_child") : m.relationship} — ${m.kind === "child" ? formatName(m.name) : m.name}`;
     const removeBtn = document.createElement("button");
     removeBtn.setAttribute("aria-label", t("remove"));
     removeBtn.textContent = "✕";
@@ -751,7 +752,9 @@ window.saveFamilyMagicSetup = async function () {
 };
 
 window.toggleFmComfortItem = function (btn) {
-  btn.classList.toggle("selected");
+  const selected = !btn.classList.contains("selected");
+  btn.classList.toggle("selected", selected);
+  btn.setAttribute("aria-pressed", String(selected));
 };
 
 window.startFeeling = function (situation) {
@@ -768,7 +771,7 @@ window.openEverlastingSetup = function (world = "toyland") {
   const modal = document.getElementById("everlastingSetupModal");
   const child = getSelectedChild();
   const childLabel = document.getElementById("everlastingSetupChild");
-  if (childLabel) childLabel.textContent = child?.name ? t("story_for", { name: child.name }) : "";
+  if (childLabel) childLabel.textContent = child?.name ? t("story_for", { name: formatName(child.name) }) : "";
   document.querySelectorAll(".everlasting-world-choice").forEach((button) => {
     button.classList.toggle("selected", button.dataset.world === _everlastingSetupWorld);
     button.setAttribute("aria-pressed", String(button.dataset.world === _everlastingSetupWorld));
@@ -1183,22 +1186,6 @@ function lockLongHeroOption(locked) {
     longOpt.dataset.i18n = "access_long";
     longOpt.textContent = t("access_long");
   }
-}
-
-/**
- * Returns true iff the user has the right to generate a story right now —
- * either an active subscription or at least one paid credit (one-off or
- * extras). The server is the source of truth via consumeStory; this client
- * check is purely to avoid serving a free local procedural story when the
- * API path is unavailable (offline, server error, rate limit).
- */
-function canGenerateStory() {
-  if (state.cachedIsPremium) return true;
-  if (typeof teddyCount === "number" && teddyCount > 0) return true;
-  // teddyCount === null means we haven't fetched credit state yet. Be
-  // conservative: refuse the procedural fallback rather than risk handing
-  // out a free story to an unknown user.
-  return false;
 }
 
 function isReadingModeOpen() {
@@ -1640,6 +1627,12 @@ function enterReadingMode() {
   const child = getSelectedChild();
   if (!readingMode || !readingTitle || !readingText) return;
 
+  if (readingMode.classList.contains("hidden")) {
+    state.readerReturnPage = state.currentPage && state.currentPage !== "story" ? state.currentPage : (state.readerReturnPage || "home");
+  }
+  state.currentPage = "story";
+  $("bottomNav")?.classList.add("hidden");
+
   readingTitle.textContent = state.currentStoryTitle || t("your_story");
   renderStoryWithReveal(formatStory(state.currentStoryText), getReadingMode());
 
@@ -1654,6 +1647,15 @@ function enterReadingMode() {
   const shareBtn = $("shareStoryBtn");
   if (shareBtn) {
     shareBtn.classList.toggle("hidden", !state.currentStoryText || state.currentStoryMode === "quick");
+  }
+
+  const saveLibraryBtn = $("saveToLibraryBtn");
+  if (saveLibraryBtn) {
+    const originalText = state.currentStoryOriginal?.text || state.currentStoryText;
+    const saved = state.cachedLibrary.some((entry) => entry.id === state.currentStorySourceEntryId || (entry.childName === state.currentStoryChildName && entry.text === originalText));
+    saveLibraryBtn.classList.toggle("hidden", !state.currentStoryText || !state.currentStoryChildName);
+    saveLibraryBtn.textContent = saved ? `✓ ${t("library_saved")}` : t("story_save_to_library");
+    saveLibraryBtn.disabled = saved;
   }
 
   // Restore saved preferences (dark mode + dyslexia font) before showing
@@ -1687,6 +1689,9 @@ function exitReadingMode() {
   localStorage.setItem("readingScroll", readingMode.scrollTop || 0);
   readingMode.classList.add("hidden");
   document.body.style.overflow = ""; // Restore scroll
+  const returnPage = state.readerReturnPage || "home";
+  state.readerReturnPage = null;
+  navigateTo(returnPage);
   window.SaintAngelsNative?.allowSleep?.();
 }
 
@@ -1860,20 +1865,20 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.curren
       }
       const res = await fetch(`${API_BASE}/api/job/${jobId}`, { headers });
       if (res.status === 401 || res.status === 403) {
-        throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
+        throw new Error("AI story generation unavailable");
       }
       const data = await res.json();
       if (data.status === "done") return data;
       if (data.status === "failed" || data.status === "expired") {
-        throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
+        throw new Error("AI story generation unavailable");
       }
       // status === "pending" — keep polling
     } catch (err) {
-      if (err.proceduralFallback || err.storyStale) throw err;
+      if (err.storyStale) throw err;
       // Network blip — keep trying
     }
   }
-  throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
+  throw new Error("AI story generation unavailable");
 }
 
 // When the phone wakes and the app becomes visible again, resume polling
@@ -2103,7 +2108,7 @@ function refreshDynamicLabels() {
   const child = getSelectedChild();
   ["todayChildLabel", "createChildLabel"].forEach((id) => {
     const label = $(id);
-    if (label) label.textContent = child.name && child.name !== t("child_fallback_name") ? t("story_for", { name: child.name }) : "";
+    if (label) label.textContent = child.name && child.name !== t("child_fallback_name") ? t("story_for", { name: formatName(child.name) }) : "";
   });
   const title = $("createPageTitle");
   if (title) {
@@ -2170,7 +2175,7 @@ window.wizardFinish = wizardFinish;
 // UI — Page Navigation
 // =============================================================================
 
-const ALL_PAGES = ["authScreen", "pageLanguage", "pageIntro", "pageWizard", "pageHome", "pageChildren", "pageCreate", "pageToday", "pageLibrary", "pageSettings", "pagePrivacy", "pageTerms", "storyCard"];
+const ALL_PAGES = ["authScreen", "pageLanguage", "pageIntro", "pageWizard", "pageHome", "pageChildren", "pageCreate", "pageLibrary", "pageSettings", "pagePrivacy", "pageTerms"];
 
 function navigateTo(page) {
   if (["privacy", "terms", "trust"].includes(page) && window.requireParentalGate && !window.requireParentalGate("open legal information")) {
@@ -2193,12 +2198,10 @@ function navigateTo(page) {
     home: "pageHome",
     children: "pageChildren",
     create: "pageCreate",
-    today: "pageToday",
     library: "pageLibrary",
     settings: "pageSettings",
     privacy: "pagePrivacy",
     terms: "pageTerms",
-    story: "storyCard",
   };
 
   const targetId = pageIdMap[page];
@@ -2210,7 +2213,7 @@ function navigateTo(page) {
   // Bottom nav visibility + active state
   const nav = $("bottomNav");
   if (nav) {
-    nav.classList.toggle("hidden", page === "auth" || page === "intro" || page === "wizard");
+    nav.classList.toggle("hidden", page === "auth" || page === "intro" || page === "wizard" || page === "story");
     nav.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.page === page);
     });
@@ -2226,17 +2229,13 @@ function navigateTo(page) {
     renderChildrenList();
     clearChildForm();
     setEditMode(null);
-  } else if (page === "today") {
-    const child = getSelectedChild();
-    const label = $("todayChildLabel");
-    if (label) label.textContent = child.name !== t("child_fallback_name") ? t("story_for", { name: child.name }) : "";
   } else if (page === "create") {
     const child = getSelectedChild();
     const label = $("createChildLabel");
     const titleEl = $("createPageTitle");
     const lengthInput = $("createLength");
     const length = lengthInput?.value || "medium";
-    if (label) label.textContent = child.name !== t("child_fallback_name") ? t("story_for", { name: child.name }) : "";
+    if (label) label.textContent = child.name !== t("child_fallback_name") ? t("story_for", { name: formatName(child.name) }) : "";
     if (titleEl) titleEl.textContent = length === "long" ? t("long_my_idea") : t("medium_my_idea");
   } else if (page === "library") {
     renderLibrary();
@@ -2283,7 +2282,7 @@ function openCreatePage(length) {
 }
 
 function closeStoryCard() {
-  navigateTo(state.previousPage || "home");
+  exitReadingMode();
 }
 
 function getTimeGreeting() {
@@ -2323,7 +2322,7 @@ function updateHomeChildCard() {
   const child = state.cachedChildren[state.selectedChildIndex] || {};
 
   if (childCard) childCard.classList.remove("hidden");
-  if (nameEl) nameEl.textContent = child.name || t("child_fallback_name");
+  if (nameEl) nameEl.textContent = formatName(child.name || t("child_fallback_name"));
   if (metaEl) {
     const parts = [`${t("age_label")} ${child.age || "?"}`];
     const g = (child.gender || "").toLowerCase();
@@ -2331,9 +2330,9 @@ function updateHomeChildCard() {
     metaEl.textContent = parts.join(" \u2022 ");
   }
   if (greetingEl) greetingEl.textContent = getTimeGreeting();
-  if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: child.name || t("your_child") });
+  if (heroTitleEl) heroTitleEl.textContent = t("hero_title", { name: formatName(child.name || t("your_child")) });
   if (avatarEl) {
-    avatarEl.textContent = (child.name || "?").charAt(0).toUpperCase();
+    avatarEl.textContent = formatName(child.name || "?").charAt(0);
     Object.entries(child.appearanceProfile || {}).forEach(([key, value]) => { avatarEl.dataset[key] = value || ""; });
   }
 
@@ -2468,7 +2467,7 @@ async function generateKeepsake(childName) {
     const data = await pollJob(initData.jobId, 5 * 60 * 1000, requestToken.uid);
     if (!data?.story || requestToken.uid !== state.currentUser?.uid) return;
 
-    const title = data.title || t("story_for", { name: child.name });
+    const title = data.title || t("story_for", { name: formatName(child.name) });
     const text = data.story;
 
     await saveStoryToLibrary({
@@ -2504,7 +2503,7 @@ function renderChildrenList() {
     const info = document.createElement("div");
     info.className = "child-list-info";
     const name = document.createElement("h3");
-    name.textContent = child.name || t("child_fallback_name");
+    name.textContent = formatName(child.name || t("child_fallback_name"));
     const meta = document.createElement("p");
     const parts = [`${t("age_label")} ${child.age || "?"}`];
     const g = (child.gender || "").toLowerCase();
@@ -2577,7 +2576,7 @@ function renderChildrenList() {
     resetBtn.textContent = t("everlasting_reset");
     resetBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (!confirm(t("everlasting_reset_confirm", { name: child.name }))) return;
+      if (!confirm(t("everlasting_reset_confirm", { name: formatName(child.name) }))) return;
       try { await resetEverlastingThread(child.id); renderChildrenList(); updateContinueSection(); }
       catch { showToast(t("alert_save_child_fail"), "error"); }
     });
@@ -2587,7 +2586,7 @@ function renderChildrenList() {
     deleteThreadBtn.textContent = t("everlasting_delete");
     deleteThreadBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (!confirm(t("everlasting_delete_confirm", { name: child.name }))) return;
+      if (!confirm(t("everlasting_delete_confirm", { name: formatName(child.name) }))) return;
       try { await deleteEverlastingThread(child.id); renderChildrenList(); updateContinueSection(); }
       catch { showToast(t("alert_save_child_fail"), "error"); }
     });
@@ -2623,7 +2622,7 @@ function renderLibraryChildFilter() {
   state.cachedChildren.forEach((child, index) => {
     const option = document.createElement("option");
     option.value = String(index);
-    option.textContent = child.name || "Child";
+    option.textContent = formatName(child.name || "Child");
     if (index === state.selectedChildIndex) option.selected = true;
     select.appendChild(option);
   });
@@ -2882,7 +2881,6 @@ function displayStory(title, text, context = {}) {
   // Reset oneoff flag — will be set to true after pollJob if consumed==="oneOff"
   if (!context._keepOneoffFlag) state.currentStoryIsOneoff = false;
 
-  const storyCard = $("storyCard");
   const storyTitle = $("storyTitle");
   const storyOutput = $("storyOutput");
   const saveLibBtn = $("saveToLibraryBtn");
@@ -2901,20 +2899,19 @@ function displayStory(title, text, context = {}) {
     saveLibBtn.disabled = false;
   }
 
-  if (storyCard) {
-    storyCard.classList.remove("hidden");
-    navigateTo("story");
-  }
+  // The reader is the only story presentation route. Generated and library
+  // stories should never stop at an intermediate full-text preview.
+  enterReadingMode();
 
   // Gentle "what next" nudge — builds bedtime habit without pushing
   setTimeout(() => {
-    if (state.currentPage === "story") showToast(t("story_tomorrow_nudge"), "info");
+    if (isReadingModeOpen()) showToast(t("story_tomorrow_nudge"), "info");
   }, 2500);
 
   // Soft upsell — shown 30s after story displays, only for non-premium users
   if (!state.cachedIsPremium) {
     setTimeout(() => {
-      if (state.currentPage === "story" && !isReadingModeOpen()) showUpsell(state.currentStoryChildName);
+      if (isReadingModeOpen()) showUpsell(state.currentStoryChildName);
     }, 30000);
   }
 }
@@ -3020,8 +3017,8 @@ async function handleGenerate(input) {
   try {
 
 
-  const storyOutput = $("storyOutput");
-  if (!storyOutput) return;
+  // Story output now lives exclusively in the unified reader.
+  if (!$("readingText")) return;
 
   // Silently ignore if a generation is already running
   if (generationInProgress) return;
@@ -3152,51 +3149,6 @@ async function handleGenerate(input) {
       generationInProgress = false;
       return;
     }
-  }
-  else if (mode === "today") {
-    // ---- Story from Today: weave real day-beats into a gentle story ----
-    const child = getSelectedChild();
-    if (!child.name || child.name === t("child_fallback_name")) {
-      showToast(t("alert_add_child"), "error");
-      generationInProgress = false;
-      return;
-    }
-    const dayBeats = ($("todayBeats")?.value || "").trim().slice(0, 400);
-    const dayMood = $("todayMood")?.value || "";
-
-    if (!dayBeats) {
-      showToast(t("alert_add_beats"), "error");
-      generationInProgress = false;
-      return;
-    }
-
-    if (!isClientInputSafe(dayBeats)) {
-      showSafetyMessage();
-      generationInProgress = false;
-      return;
-    }
-
-    const name = child.name;
-    const age = String(child.age || 5);
-    const baseInterests = child.interests?.length
-      ? child.interests.join(", ")
-      : pick(interestsByAge[getAgeGroup(child.age || 5)]);
-    const interests = enrichInterestsWithContext(baseInterests, child);
-
-    payload = {
-      name: formatName(name),
-      age,
-      interests,
-      length: "medium",
-      mode: "today",
-      storyType: "quick",
-      language: requestToken.language, dialect: requestToken.language,
-      dayBeats,
-      dayMood: dayMood || undefined,
-      appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
-      personalWorld: buildPersonalWorld(child),
-    };
-    buttonId = "generateTodayBtn";
   } else if (mode === "family-magic") {
     // ---- Family Magic: personalised story with family warmth woven in ----
     const child = getSelectedChild();
@@ -3368,13 +3320,13 @@ async function handleGenerate(input) {
       return;
     }
     // All modes hit the AI pipeline when online.
-    // Network failures fall through to the procedural catch block.
+    // Network failures fail closed after the bounded retry policy.
     // Job-based flow: POST returns a jobId immediately, we poll until done.
     // If the phone sleeps mid-poll, visibilitychange resumes it automatically.
     //
     // Auto-retry: transient server errors (5xx, network blip, cold-start 503)
     // are retried up to 2 times with a short delay before ever reaching the
-    // procedural fallback. This makes single-server hiccups invisible to users.
+    // bounded retry. This makes transient single-server hiccups invisible to users.
     payload.safetyPreferences = state.storySensitivity;
     let idempotencyKey = null;
     try {
@@ -3446,7 +3398,7 @@ async function handleGenerate(input) {
 
     const initData = await initResponse.json();
     if (initData?.fallback) {
-      throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
+      throw new Error("AI story generation unavailable");
     }
 
     // Save jobId so phone-sleep resume works
@@ -3462,7 +3414,7 @@ async function handleGenerate(input) {
     localStorage.removeItem("dt-active-story-idempotency");
 
     if (data?.fallback) {
-      throw Object.assign(new Error("AI unavailable, using procedural fallback."), { proceduralFallback: true });
+      throw new Error("AI story generation unavailable");
     }
 
     // Track whether this story was generated using a one-off credit so the
@@ -3479,7 +3431,7 @@ async function handleGenerate(input) {
 
     const storyChildName = payload.name;
     const storyChildObj = state.cachedChildren.find(c => c.name === storyChildName) || {};
-    const storyMode = (mode === "create" || mode === "hero") ? "hero" : mode === "today" ? "today" : "random";
+    const storyMode = (mode === "create" || mode === "hero") ? "hero" : "random";
     const storyAgeBand = data?.ageBand || state.currentStoryAgeBand || "";
     displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
 
@@ -3491,14 +3443,6 @@ async function handleGenerate(input) {
       if (ideaInput) ideaInput.value = "";
     }
 
-    // Clear today-story form so tomorrow starts fresh
-    if (mode === "today") {
-      const beatsInput = $("todayBeats");
-      const moodInput = $("todayMood");
-      if (beatsInput) beatsInput.value = "";
-      if (moodInput) moodInput.value = "";
-    }
-
     // Count this story against the current access limit
     if (story) {
       recordStoryUsed();
@@ -3506,7 +3450,7 @@ async function handleGenerate(input) {
 
     if (input?._clearContinuationOnSuccess) clearContinuationFromFirestore();
 
-    // Navigation is handled by displayStory → navigateTo("story")
+    // Navigation is handled by displayStory → enterReadingMode()
 
     enterReadingMode();
   } catch (error) {
@@ -3528,212 +3472,9 @@ async function handleGenerate(input) {
       return;
     }
 
-    if (!error?.proceduralFallback) {
-      console.warn("AI generation unavailable, using procedural fallback.", error);
-      showToast(t("story_creating_fallback"), "info", 4000);
-    }
-
-    // PAYWALL GATE: any local fallback (offline cache or procedural engine)
-    // is still a story being delivered to the user. If they have no paid
-    // credit, refuse to serve one — show the upsell and stop. Without this
-    // gate a non-paying user could put their phone offline and tap "Tell a
-    // Story" to get unlimited free local stories.
-    if (!canGenerateStory()) {
-      const child = getSelectedChild();
-      if (button) { button.disabled = false; button.textContent = originalText; }
-      generationInProgress = false;
-      showUpsell(child?.name);
-      return;
-    }
-
-    // OFFLINE CACHE: Before falling back to the procedural engine, check if we
-    // have a pre-generated AI story stored in IndexedDB for this child. Serves
-    // a real AI story on airplane mode for Medium / Long modes.
-    // Quick (tonight) skips this — procedural is intentional for quick stories.
-    if (window.StoryCache) {
-      try {
-        const offlineChild = getSelectedChild();
-        const offlineMode = (mode === "create" || mode === "hero") ? "hero" : mode === "long-surprise" ? "long" : "medium";
-        const cached = await window.StoryCache.claimCachedStory(
-          offlineChild?.name || "",
-          offlineMode,
-          requestToken.language,
-          requestToken.uid
-        );
-        if (!storyLocaleGuard.isCurrent(requestToken)) return;
-        if (cached) {
-          const storyText = applyDialectToText(cached.text, requestToken.language);
-          const storyTitle = applyDialectToText(cached.title, requestToken.language);
-          displayStory(storyTitle, storyText, {
-            childName: offlineChild?.name,
-            mode: offlineMode,
-            language: requestToken.language,
-          });
-          recordStoryUsed();
-          enterReadingMode();
-          // Replenish the slot we just consumed when back online
-          window.StoryCache.scheduleBackgroundFill(
-            state.cachedChildren,
-            () => state.currentUser?.getIdToken(),
-            getCurrentLanguage(),
-            getAppCheckToken
-          );
-          return;
-        }
-      } catch (cacheErr) {
-        console.warn("[StoryCache] claim failed:", cacheErr);
-      }
-    }
-
-    // FALLBACK: If API fails, serve a procedural story so bedtime still happens.
-    // Works for both Quick and Hero modes — quality insurance for parents.
-    const selectedChild = getSelectedChild();
-    let fallbackChild = selectedChild;
-    let fallbackTitle = t("story_quick_title");
-    let fallbackMode = "random";
-    let heroIdea = "";
-
-    if (mode === "create") {
-      // Build fallback from create form + selected child profile
-      heroIdea = ($("createIdea")?.value || "").trim();
-      const createLength = $("createLength")?.value || "medium";
-      const heroInterestsBase = selectedChild?.interests?.length
-        ? selectedChild.interests
-        : [heroIdea].filter(Boolean);
-      fallbackChild = {
-        name: selectedChild?.name || t("child_fallback_name"),
-        age: Number(selectedChild?.age) || 5,
-        gender: selectedChild?.gender || "neutral",
-        interests: heroInterestsBase,
-        customIdea: heroIdea,
-        requestedLength: createLength,
-      };
-      fallbackMode = "hero";
-    } else if (mode === "hero") {
-      heroIdea = `${selectedChild?.name || "The child"} is the hero of a magical journey where they make brave and kind choices.`;
-      const heroInterestsBase = selectedChild?.interests?.length
-        ? selectedChild.interests
-        : [heroIdea];
-      fallbackChild = {
-        name: selectedChild?.name || t("child_fallback_name"),
-        age: Number(selectedChild?.age) || 5,
-        gender: selectedChild?.gender || "neutral",
-        interests: heroInterestsBase,
-        customIdea: heroIdea,
-        requestedLength: "medium",
-      };
-      fallbackMode = "hero";
-    }
-
-    fallbackChild = {
-      ...fallbackChild,
-      requestedLength: fallbackChild?.requestedLength || payload?.length || "medium",
-    };
-
-
-    // Non-English users: procedural engine is English-only so we can't serve
-    // them a readable fallback. Show a retry prompt instead of a false
-    // "no connection" message — the issue is server availability, not the
-    // user's network.
-    const fallbackLang = requestToken.language;
-    const needsLocalTranslation = !isEnglishContent(fallbackLang);
-
-    const quickWish = "";
-    const quickFallbackChild = fallbackChild;
-    const heroFallbackChild = heroIdea
-      ? { ...fallbackChild, interests: [heroIdea] }
-      : fallbackChild;
-    const isHeroMode = mode === "create" || mode === "hero";
-    const selectedWorld = isHeroMode
-      ? (heroIdea ? (findQuickWishMatchedWorld(heroIdea, heroFallbackChild) || pickSuitableWorld(heroFallbackChild)) : pickSuitableWorld(fallbackChild))
-      : pickSuitableWorld(fallbackChild);
-    const siblings = isHeroMode ? [] : getSiblingsFor(fallbackChild);
-    const proceduralChild = isHeroMode ? heroFallbackChild : quickFallbackChild;
-    let finalText = "";
-    let displayTitle = fallbackTitle;
-
-    try {
-      const rawFallback = applyDialectToText(generateQuickStory(proceduralChild, selectedWorld, siblings), requestToken.language);
-      const fallbackWorldKey = resolveWorldKey(selectedWorld);
-      displayTitle = buildProceduralTitle(fallbackChild?.name, {
-        mode: fallbackMode,
-        customIdea: heroIdea,
-        worldKey: fallbackWorldKey,
-        world: selectedWorld,
-      }) || fallbackTitle;
-
-      finalText = rawFallback;
-      // Offline-safe polish: if the device has network, upgrade the procedural
-      // draft with a Sonnet polish pass for Disney-grade prose. If offline, or
-      // the polish call fails for any reason, we still serve the raw procedural
-      // story so bedtime always happens.
-      const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
-      if (isOnline && !needsLocalTranslation) {
-        try {
-          const polishResponse = await fetch(`${API_BASE}/polish`, {
-            method: "POST",
-            headers: await buildAuthenticatedJsonHeaders(),
-            body: JSON.stringify({
-              story: rawFallback,
-              language: requestToken.language, dialect: requestToken.language,
-              mode: "edit",
-            }),
-          });
-          if (polishResponse.ok) {
-            const polishData = await polishResponse.json();
-            finalText = applyDialectToText(polishData.story || rawFallback, requestToken.language);
-          }
-        } catch {
-          // Polish failed — serve raw procedural story, bedtime still happens.
-        }
-      }
-    } catch (fallbackError) {
-      console.error("Procedural fallback failed:", fallbackError);
-      try {
-        finalText = applyDialectToText(buildSafeProceduralQuickStory(proceduralChild, selectedWorld, siblings), requestToken.language);
-        const fallbackWorldKey = resolveWorldKey(selectedWorld);
-        displayTitle = buildProceduralTitle(fallbackChild?.name, {
-          mode: fallbackMode,
-          customIdea: heroIdea,
-          worldKey: fallbackWorldKey,
-          world: selectedWorld,
-        }) || fallbackTitle;
-      } catch (safeFallbackError) {
-        console.error("Safe procedural fallback failed:", safeFallbackError);
-        finalText = applyDialectToText(buildEmergencyFallbackStory(fallbackChild?.name), requestToken.language);
-        displayTitle = fallbackTitle;
-      }
-    }
-
-    if (!storyLocaleGuard.isCurrent(requestToken)) return;
-    let sourceEntry = null;
-    if (needsLocalTranslation) {
-      sourceEntry = { title: displayTitle || fallbackTitle, text: finalText, language: "en-GB", childName: fallbackChild?.name };
-      try {
-        const translated = await translateStoryForReading(sourceEntry, requestToken.language);
-        if (!storyLocaleGuard.isCurrent(requestToken)) return;
-        displayTitle = translated.title;
-        finalText = translated.text;
-      } catch {
-        if (storyLocaleGuard.isCurrent(requestToken)) showToast(t("story_server_retry"), "info", 7000);
-        return;
-      }
-    }
-    const ctx = { childName: fallbackChild?.name, mode: fallbackMode, language: requestToken.language, ...(sourceEntry ? { sourceEntry } : {}) };
-    displayStory(displayTitle || fallbackTitle, finalText, ctx);
-
-    // Count it toward the current access limit only if the child was really generated for
-    recordStoryUsed();
-    // Mark first story as done so loading messages personalise correctly going forward
-    try { localStorage.setItem("dt-first-story", "1"); } catch {}
-    trackEvent("story_generated", { mode, childName: getSelectedChild()?.name });
-    enterReadingMode();
-    // Silently pre-generate the NEXT surprise story so the next tap is instant
-    if (mode === "medium-surprise" || mode === "long-surprise") {
-      const preloadChild = getSelectedChild();
-      const preloadLen = mode === "long-surprise" ? "long" : "medium";
-      setTimeout(() => preloadHotStory(preloadChild, preloadLen), 4000);
-    }
+    console.warn("AI generation failed; no local story fallback is available.", error);
+    showToast(t("story_server_retry"), "info", 7000);
+    return;
   } finally {
     if (button) {
       button.disabled = false;
@@ -4010,7 +3751,6 @@ configureChildren({
 // Story card click handlers — cards are rendered dynamically by JS, no data-action available
 document.querySelector(".card-purple")?.addEventListener("click", () => handleGenerate("medium-surprise"));
 document.querySelector(".card-pink")?.addEventListener("click", () => handleGenerate("long-surprise"));
-document.querySelector(".card-blue")?.addEventListener("click", () => navigateTo("today"));
 document.querySelector(".card-teal")?.addEventListener("click", () => openCreatePage("medium"));
 window.signup = signup;
 window.login = login;

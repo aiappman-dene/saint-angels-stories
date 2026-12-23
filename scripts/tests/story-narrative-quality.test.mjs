@@ -44,7 +44,7 @@ test("rejects short or repeated standard-story drafts", () => {
     requireStandardLength: true,
   });
   assert.equal(report.passed, false);
-  assert.ok(report.defects.some((defect) => defect.includes("at least 600 words")));
+  assert.ok(report.defects.some((defect) => defect.includes("at least 950 words")));
   assert.ok(report.defects.some((defect) => defect.includes("repeated") || defect.includes("problem")));
 });
 

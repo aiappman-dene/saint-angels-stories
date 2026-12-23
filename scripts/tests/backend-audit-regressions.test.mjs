@@ -7,9 +7,9 @@ const server = fs.readFileSync(new URL("../../server.js", import.meta.url), "utf
 
 const localizedStory = Array.from({ length: 5 }, (_, i) => `Sofia notó una luz suave en la noche y eligió ayudar con calma. El sueño llegó tranquilo mientras todo quedaba seguro. ${"palabra ".repeat(45)}Sección ${i + 1}.`).join("\n\n");
 
-test("localized standard stories use the current 600-800 word contract", () => {
+test("localized standard stories use the current 950-1250 word contract", () => {
   const result = scoreLocalizedStoryQuality(localizedStory, { language: "es", length: "medium", name: "Sofia" });
-  assert.equal(result.reasons.includes("produce a complete age-appropriate story, not a fragment"), true);
+  assert.equal(result.reasons.includes("produce a complete 950-1250 word story, targeting 1000-1200 words, not a fragment"), true);
 });
 
 test("generation idempotency is queue-independent and request-bound", () => {
@@ -38,9 +38,9 @@ test("quality and safety hardening is fail-closed across fallback and nested pro
   assert.match(server, /fallback rejected closed/);
   assert.doesNotMatch(server, /return res\.json\(\{ story: req\.body\?\.story/);
   const aiService = fs.readFileSync(new URL("../../services/ai-service.js", import.meta.url), "utf8");
-  assert.match(aiService, /family stories may use 600[–-]1,000 words/);
-  assert.match(server, /storyInputs\.storyType === "family-magic".*min: 600, max: 1000/s);
-  assert.match(server, /: \{ min: 600, max: 800 \}/);
+  assert.doesNotMatch(aiService, /local\s+story\s+fallback|safe local fallback|family stories may use 600[–-]1,000 words/);
+  assert.match(aiService, /1,000[–-]1,200 space-delimited words/);
+  assert.match(server, /const bounds = \{ min: 950, max: 1250 \}/);
 });
 
 test("generation timeout uses abortable operation rather than uncancelled Promise.race", () => {

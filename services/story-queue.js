@@ -26,6 +26,8 @@ export async function enqueueStoryTask({ projectId, workerUrl, serviceAccountEma
       headers: { "Content-Type": "application/json" },
       body: Buffer.from(JSON.stringify(payload)).toString("base64"),
       oidcToken: { serviceAccountEmail },
+      // Vertex generation plus one retry must not be cut off mid-request.
+      dispatchDeadline: { seconds: 180 },
     },
   };
   client ||= new CloudTasksClient();

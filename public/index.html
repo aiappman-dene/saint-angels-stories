@@ -402,38 +402,6 @@
       </div>
     </div>
 
-    <!-- ================================================================== -->
-    <!-- STORY FROM TODAY PAGE                                               -->
-    <!-- ================================================================== -->
-    <div id="pageToday" class="page hidden">
-      <div class="page-scroll">
-
-        <div class="page-header">
-          <button type="button" class="back-btn" data-action="navigate" data-arg="home" data-i18n="back_btn">&#8592; Back</button>
-          <h2 class="page-title" data-i18n="today_page_title">Story From Today</h2>
-          <span class="page-header-spacer"></span>
-        </div>
-
-        <div class="card">
-          <p id="todayChildLabel" class="child-label"></p>
-          <p class="hint" data-i18n="today_hint">Share 2–3 moments from today. We'll weave them into a calming bedtime story so your child feels heard and ready for sleep.</p>
-          <textarea id="todayBeats" placeholder="e.g. Sophia fell off her bike but was very brave, we had ice cream in the park, she helped her little brother with his puzzle" data-i18n-ph="today_placeholder" maxlength="400" rows="3"></textarea>
-          <select id="todayMood" aria-label="Overall tone of today" data-i18n-aria="today_mood_default">
-            <option value="" selected data-i18n="today_mood_default">How did today feel? (optional)</option>
-            <option value="joyful" data-i18n="mood_joyful">Joyful &amp; happy</option>
-            <option value="brave" data-i18n="mood_brave">Brave &amp; proud</option>
-            <option value="nervous" data-i18n="mood_nervous">Nervous or worried</option>
-            <option value="tired" data-i18n="mood_tired">Tired or grumpy</option>
-            <option value="exciting" data-i18n="mood_exciting">Busy &amp; exciting</option>
-            <option value="quiet" data-i18n="mood_quiet">Quiet &amp; gentle</option>
-            <option value="mixed" data-i18n="mood_mixed">A mix of feelings</option>
-          </select>
-          <button type="button" id="generateTodayBtn" class="btn primary btn-lg" data-action="handleGenerate" data-arg="today" data-i18n="today_btn">Turn Today into a Story</button>
-        </div>
-
-      </div>
-    </div>
-
     <!-- Hero series/sibling stubs — kept for JS compatibility, never shown -->
     <div id="pageHero" class="hidden" aria-hidden="true">
       <input id="heroName" /><input id="heroAge" /><input id="heroIdea" />
@@ -610,9 +578,6 @@
           <h2 data-i18n="legal_heading">Legal</h2>
           <button type="button" class="btn ghost legal-link" data-action="navigate" data-arg="privacy" data-i18n="privacy_policy">Privacy Policy</button>
           <button type="button" class="btn ghost legal-link" data-action="navigate" data-arg="terms" data-i18n="terms_of_service">Terms of Service</button>
-          <a class="btn ghost legal-link" href="/privacy.html" target="_blank" rel="noopener" data-i18n="privacy_policy">Privacy Policy (web)</a>
-          <a class="btn ghost legal-link" href="/terms.html" target="_blank" rel="noopener" data-i18n="terms_of_service">Terms of Service (web)</a>
-          <a class="btn ghost legal-link" href="/delete-account.html" target="_blank" rel="noopener" data-i18n="delete_account">Account deletion</a>
         </div>
 
         <div class="card account-card">
@@ -647,7 +612,6 @@
           <h3 data-i18n="static_index_2_what_we_collect">2. What We Collect</h3>
           <p><strong data-i18n="static_index_account">Account:</strong> <span data-i18n="static_index_your_email_address_your_password_is_managed_by_firebase_authentica">Your email address. Your password is managed by Firebase Authentication and is never visible to us.</span></p>
           <p><strong data-i18n="static_index_child_profiles">Child profiles:</strong> <span data-i18n="static_index_first_name_age_gender_interests_and_optionally_a_brief_appearance">First name, age, gender, interests, and optionally a brief appearance description &mdash; used only to personalise stories, stored only in your private account.</span></p>
-          <p><strong data-i18n="static_index_story_from_today">Story from Today:</strong> <span data-i18n="static_index_the_day_summary_you_enter_is_sent_to_our_ai_to_generate_a_story">The day-summary you enter is sent to our AI to generate a story.</span> <strong data-i18n="static_index_we_do_not_store_this_text_after_the_story_is_generated">We do not store this text after the story is generated.</strong></p>
           <p><strong data-i18n="static_index_saved_stories">Saved stories:</strong> <span data-i18n="static_index_stories_you_save_to_your_library_are_stored_in_your_account_and_ar">Stories you save to your Library are stored in your account and are never visible to other users.</span></p>
           <p><strong data-i18n="static_index_usage_counters">Usage counters:</strong> <span data-i18n="static_index_story_generation_count_and_reading_streak_used_to_manage_your_subs">Story generation count and reading streak, used to manage your subscription. No behavioural tracking, no location, no device identifiers.</span></p>
           <p><strong data-i18n="static_index_payment">Payment:</strong> <span data-i18n="static_index_stripe_processes_payments_we_store_only_a_stripe_customer_id_never">Stripe processes payments. We store only a Stripe Customer ID &mdash; never your card number or CVV.</span></p>
@@ -803,7 +767,7 @@
         <span class="nav-icon">&#128218;</span>
         <span class="nav-label" data-i18n="library_nav">Library</span>
       </button>
-      <button type="button" class="nav-create" aria-label="Create story" data-i18n-aria="nav_create_aria" data-action="navigate" data-arg="today">+</button>
+      <button type="button" class="nav-create" aria-label="Create story" data-i18n-aria="nav_create_aria" data-action="navigate" data-arg="create">+</button>
       <button type="button" class="nav-item" data-page="children" data-action="navigate" data-arg="children">
         <span class="nav-icon">&#128100;</span>
         <span class="nav-label" data-i18n="child_nav">Children</span>
@@ -896,28 +860,6 @@
       </div>
     </div>
 
-    <!-- ================================================================== -->
-    <!-- STORY OUTPUT (overlays after generation)                            -->
-    <!-- ================================================================== -->
-    <div id="storyCard" class="page hidden">
-      <div class="page-scroll">
-        <div class="page-header">
-          <button type="button" class="back-btn" data-action="closeStoryCard" data-i18n="back_btn">&#8592; Back</button>
-          <h2 class="page-title" data-i18n="your_story">Your Story</h2>
-          <span class="page-header-spacer"></span>
-        </div>
-        <div class="card">
-          <h2 id="storyTitle" data-i18n-initial="static_index_storytitle">Your Story</h2>
-          <p class="hint" data-i18n="static_index_ai_generated_story_please_review_it_before_saving_or_sharing">AI-generated story · Please review it before saving or sharing.</p>
-          <div id="storyOutput" class="story-output"></div>
-          <div class="story-actions">
-            <button type="button" class="btn primary" data-action="enterReadingMode" data-i18n="read_story">Read Story</button>
-            <button type="button" id="saveToLibraryBtn" class="btn secondary hidden" data-action="saveCurrentStoryToLibrary" data-i18n="save_to_library">&#9733; Save to Library</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
   </div>
 
   <!-- ================================================================== -->
@@ -937,6 +879,7 @@
       <h1 id="readingTitle" class="reading-title"></h1>
       <p class="reading-subtitle" data-i18n="reading_subtitle">A story made just for you</p>
       <div id="readingText" class="reading-text"></div>
+      <button id="saveToLibraryBtn" type="button" class="btn secondary save-btn hidden" data-action="saveCurrentStoryToLibrary" data-i18n="save_to_library">&#9733; Save to Library</button>
       <button id="saveProgressBtn" class="btn secondary save-btn hidden" data-i18n="continue_tomorrow">Continue Tomorrow</button>
       <button data-i18n="reader_share_story" data-i18n-aria="reader_share_story_aria" id="shareStoryBtn" class="btn ghost share-btn hidden" aria-label="Share this story">&#128139; Share this story</button>
     </div>
@@ -972,25 +915,25 @@
       <div class="fm-section">
         <h3 class="fm-section-title" data-i18n="static_index_what_cozy_thing_comes_on_adventures_too">What cozy thing comes on adventures too?</h3>
         <div class="fm-comfort-grid">
-          <button class="fm-comfort-item" data-item="favourite blanket" data-action="toggleFmComfortItem" data-i18n="static_index_favourite_blanket">🛏️ Favourite blanket</button>
-          <button class="fm-comfort-item" data-item="teddy bear" data-action="toggleFmComfortItem" data-i18n="static_index_teddy_bear">🧸 Teddy bear</button>
-          <button class="fm-comfort-item" data-item="night light" data-action="toggleFmComfortItem" data-i18n="static_index_night_light">🌟 Night light</button>
-          <button class="fm-comfort-item" data-item="favourite toy" data-action="toggleFmComfortItem" data-i18n="static_index_favourite_toy">🧩 Favourite toy</button>
-          <button class="fm-comfort-item" data-item="moon mobile" data-action="toggleFmComfortItem" data-i18n="static_index_moon_mobile">🌙 Moon mobile</button>
-          <button class="fm-comfort-item" data-item="favourite book" data-action="toggleFmComfortItem" data-i18n="static_index_favourite_book">📖 Favourite book</button>
+          <button class="fm-comfort-item" data-item="favourite blanket" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_favourite_blanket">🛏️ Favourite blanket</button>
+          <button class="fm-comfort-item" data-item="teddy bear" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_teddy_bear">🧸 Teddy bear</button>
+          <button class="fm-comfort-item" data-item="night light" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_night_light">🌟 Night light</button>
+          <button class="fm-comfort-item" data-item="favourite toy" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_favourite_toy">🧩 Favourite toy</button>
+          <button class="fm-comfort-item" data-item="moon mobile" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_moon_mobile">🌙 Moon mobile</button>
+          <button class="fm-comfort-item" data-item="favourite book" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_favourite_book">📖 Favourite book</button>
         </div>
       </div>
 
       <!-- Section 3: Cozy feeling -->
       <div class="fm-section">
         <h3 class="fm-section-title" data-i18n="static_index_what_makes_bedtime_feel_warm_and_safe">What makes bedtime feel warm and safe?</h3>
-        <input id="fmCozyFeeling" class="fm-input fm-input-full" type="text" placeholder="e.g. Snuggled up with a hot chocolate" maxlength="100" data-i18n-ph="static_index_fmcozyfeeling_placeholder" />
+        <input id="fmCozyFeeling" class="fm-input fm-input-full" type="text" placeholder="e.g., Snuggled up with hot cocoa" maxlength="100" data-i18n-ph="static_index_fmcozyfeeling_placeholder" />
       </div>
 
       <!-- Section 4: Magical place -->
       <div class="fm-section">
         <h3 class="fm-section-title" data-i18n="static_index_what_magical_place_feels_most_exciting">What magical place feels most exciting?</h3>
-        <input id="fmMagicalPlace" class="fm-input fm-input-full" type="text" placeholder="e.g. The Whispering Forest, the stars" maxlength="100" data-i18n-ph="static_index_fmmagicalplace_placeholder" />
+        <input id="fmMagicalPlace" class="fm-input fm-input-full" type="text" placeholder="e.g., The Whispering Forest" maxlength="100" data-i18n-ph="static_index_fmmagicalplace_placeholder" />
       </div>
 
       <button class="btn primary fm-save-btn" data-action="saveFamilyMagicSetup" data-i18n="static_index_start_the_adventure">&#10024; Start the adventure</button>

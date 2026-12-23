@@ -1,6 +1,6 @@
 /**
  * Saint Angels Stories story generation through Google's unified GenAI SDK.
- * Returns a validated structured story contract and a safe local fallback.
+ * Returns a validated structured story contract; failures are always fail-closed.
  */
 import { normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "../public/modules/story-locale.js";
 import { addSpend } from "../middleware/budget-guard.js";
@@ -174,33 +174,10 @@ export const STORY_CATALYSTS = Array.from({ length: 100 }, (_, index) => {
 });
 export function chooseCatalyst(recentSeeds = []) { return createStorySeed(recentSeeds); }
 
-export function createLocalFallback(inputs = {}) {
-  if (!isEnglishContent(normalizeContentLanguage(inputs.language || inputs.dialect))) {
-    throw Object.assign(new Error("STORY_LANGUAGE_UNAVAILABLE"), { code: "STORY_LANGUAGE_UNAVAILABLE" });
-  }
-  const name = cleanSeed(inputs.name, "Little Star");
-  const seed = inputs.seed || createStorySeed(inputs.recentSeeds || []);
-  const comfort = cleanSeed(inputs.comfortItems?.[0], "a favourite soft blanket");
-  const requestedCompanion = String(inputs.recurring_character || "").trim();
-  const companionOpening = requestedCompanion
-    ? `${requestedCompanion} had asked for help with a problem that needed a careful kind of attention.`
-    : "A problem waited for careful attention, and no one else could make the first choice for them.";
-  const companionClosing = requestedCompanion
-    ? `${requestedCompanion} smiled, and the ${seed.mechanic} made the whole place feel a little more welcoming.`
-    : `The ${seed.mechanic} made the whole place feel a little more welcoming.`;
-  const sections = [
-    `${name} noticed ${seed.sensoryDetail} before the ${seed.setting} appeared. ${companionOpening}`,
-    `The problem was simple to describe: ${seed.problem}. ${name} listened, looked closely, and used an idea that belonged especially to them.`,
-    "Together they tried one small step. It did not hurry or make a fuss. It simply showed them where the next clue had been resting.",
-    `${name} solved the puzzle ${seed.resolution}. ${companionClosing}`,
-    `With ${comfort} close by, ${name} followed the familiar way home. The night grew still, the last clue became a comforting memory, and sleep arrived softly.`,
-  ];
-  return { language: normalizeContentLanguage(inputs.language || inputs.dialect), title: `${name}'s Gentle Adventure`, sections, continuitySummary: `${name} helped with ${seed.problem} in ${seed.setting}, using careful attention and kindness.`, usedSeed: seed };
-}
 
 export function normalizeStoryResult(value, inputs = {}) {
   const language = normalizeContentLanguage(inputs.language || inputs.dialect);
-  const fail = () => createLocalFallback(inputs);
+  const fail = () => { throw Object.assign(new Error("STORY_OUTPUT_INVALID"), { code: "STORY_OUTPUT_INVALID" }); };
   let result = value;
   if (typeof result === "string") { try { result = JSON.parse(result); } catch { return fail(); } }
   if (!result || typeof result !== "object") return fail();
@@ -208,12 +185,11 @@ export function normalizeStoryResult(value, inputs = {}) {
   if (sections.length !== 5 || sections.some((section) => hasEnglishLeak(section, language))
       || !hasExpectedScript(sections.join(" "), language)
       || !validateNarrativeBlueprint(sections, { childName: inputs.name, requireStandardLength: true }).passed) return fail();
-  const fallback = isEnglishContent(language) ? createLocalFallback(inputs) : { title: "", continuitySummary: "" };
-  if (!isEnglishContent(language) && !String(result.title || "").trim()) return fail();
+  if (!String(result.title || "").trim()) return fail();
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
-  return { language, title: cleanSeed(result.title, fallback.title), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary || fallback.continuitySummary, doorwayDiscovery: cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night."), usedSeed: {
+  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery: cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night."), usedSeed: {
     setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
@@ -284,7 +260,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       ? `FINAL QUALITY GATE FEEDBACK FROM A REJECTED DRAFT: ${String(inputs.qualityGateFeedback).slice(0, 900)}. Correct every listed issue in this new story. Do not mention the feedback.`
       : "",
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
-    "STANDARD STORY LENGTH: Write 600–800 words for an ordinary story; family stories may use 600–1,000 words for a 7–10 minute bedtime read. Never return a short template, summary, outline, or compressed 300-word story. Every one of the five sections must be substantial and advance the plot.",
+    "STANDARD STORY LENGTH: Write 1,000–1,200 space-delimited words (target 1,100). Never return fewer than 950 or more than 1,250 words. For Japanese, Mandarin, Arabic, Hindi, and Urdu, produce the calibrated equivalent length expected by the requested script. Never return a short template, summary, outline, or compressed story. Every one of the five sections must be substantial and advance the plot.",
     ageGuidance(inputs.age),
     "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter, not a sequence of atmospheric sentences and not a summary. Use exactly five substantial sections, each with a distinct scene, a concrete setting, an active exchange, and a consequence that changes the next scene. Section 1: begin in the middle of a specific child action and establish a concrete problem; use a listed interest as plot machinery only if it fits naturally. Section 2: the child investigates and makes a first choice that produces a partial result or new complication. Section 3: introduce a meaningful turn; the first idea is insufficient, so the child notices a new clue, asks a precise question, or changes strategy. Section 4: the child makes the decisive choice, takes a real but gentle risk, and solves the central problem through skill, kindness, courage, or careful observation. Section 5: show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the chapter is complete. The child must perform at least three specific actions across the story, and any requested companion must contribute something useful without taking over. Do not force listed interests into the plot or repeat the same interest-led premise every time. Every important object must have a clear purpose. Avoid generic openings, repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and phrases that merely announce that something is calm or gentle. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
     "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",

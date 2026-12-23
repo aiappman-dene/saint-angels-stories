@@ -144,14 +144,16 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
   overflow-x: hidden;
   overscroll-behavior: contain;
   background: var(--sa-bg);
-  padding: calc(18px + env(safe-area-inset-top, 0px)) 18px calc(40px + env(safe-area-inset-bottom, 0px));
+  padding: calc(18px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-left, 0px)) calc(72px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-right, 0px));
 }
-.reading-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 650px; margin: 0 auto 12px; }
+.reading-header { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; max-width: 650px; margin: 0 auto 12px; min-height: 48px; }
 .reading-tools { display: flex; gap: 6px; }
+.reading-header .back-btn { flex: 0 0 auto; white-space: nowrap; }
 .reading-header .back-btn, .reading-tools .mode-toggle { min-height: 44px; }
 .reading-tools .mode-toggle { min-width: 44px; padding: 8px; border: 1px solid var(--sa-line); border-radius: 12px; color: var(--sa-text); background: transparent; cursor: pointer; }
 .reading-tools .mode-toggle:focus-visible { outline: 3px solid var(--sa-gold); outline-offset: 3px; }
-.reading-content { max-width: 650px; margin: 0 auto; }
+.reading-content { max-width: 650px; margin: 0 auto; padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+.reading-content .save-btn, .reading-content .share-btn { display: block; width: 100%; margin-top: 14px; }
 .tap-next-btn { min-height: 44px; padding: 10px 16px; border: 1px solid var(--sa-line-gold); border-radius: 12px; color: var(--sa-gold-light); background: transparent; cursor: pointer; }
 .legal-page { min-height: 100dvh; overflow: auto; padding: 24px 18px; background: var(--sa-bg); }
 .legal-shell { max-width: 720px; margin: 0 auto; }
@@ -172,6 +174,8 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 
 /* Navigation: quiet, compact, and readable */
 .bottom-nav { position: fixed; left: 18px; right: 18px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); height: var(--sa-nav); display: flex; align-items: center; gap: 2px; padding: 6px 8px; z-index: 100; border: 1px solid rgba(246,198,91,.20); border-radius: 22px; background: rgba(8,11,32,.82); box-shadow: 0 14px 34px rgba(0,0,0,.34); backdrop-filter: blur(20px) saturate(1.2); }
+.bottom-nav.hidden { display: none !important; }
+#toastContainer { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); padding-top: env(safe-area-inset-top, 0px); max-width: calc(100vw - 24px); }
 .nav-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; color: #7f84a4; border: 0; background: transparent; cursor: pointer; }
 .nav-item.active { color: var(--sa-gold-light); }
 .nav-icon { font-size: 1.18rem; line-height: 1; filter: grayscale(.35); }
@@ -472,3 +476,14 @@ body.neuro .hint, body.neuro p, .reading-mode.neuro .reading-text,
   .btn:active, .nav-create:active, .story-mode-card:active,
   .story-mode-card:hover, .story-mode-card:focus-visible { transform: none; }
 }
+
+/* Family Magic controls: compact, high-contrast, touch-friendly selections. */
+.fm-comfort-grid { display: flex; flex-wrap: wrap; gap: 9px; }
+.fm-comfort-item { flex: 1 1 145px; min-height: 42px; padding: 10px 12px; border: 1px solid rgba(255,213,123,.26); border-radius: 999px; background: rgba(10,15,43,.82); color: rgba(255,255,255,.9); font: inherit; text-align: left; cursor: pointer; }
+.fm-comfort-item.selected, .fm-comfort-item[aria-pressed="true"] { border-color: var(--sa-gold); background: rgba(246,196,83,.18); color: #fff7dc; box-shadow: 0 0 0 2px rgba(246,196,83,.12); }
+.fm-child-option { min-height: 42px; align-items: center; white-space: normal; }
+.fm-child-option input { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--sa-gold); }
+.fm-member-chip { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fm-member-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.fm-input { min-width: 0; }
+@media (max-width: 520px) { .fm-member-row { grid-template-columns: 1fr; } .fm-add-btn { width: 100%; } .fm-comfort-item { flex-basis: calc(50% - 9px); font-size: .88rem; } }

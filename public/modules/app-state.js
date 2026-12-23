@@ -35,6 +35,7 @@ export const state = {
   // Navigation
   currentPage: "home",
   previousPage: "home",
+  readerReturnPage: null,
 
   // Current story
   currentStoryTitle: "",

@@ -1,0 +1,86 @@
+{
+  "benchmark": "100-scenario independent story-quality benchmark",
+  "generationModel": "gpt-6-luna",
+  "judgeModel": "gpt-6-luna",
+  "note": "This evaluates a controlled benchmark writer, not live Vertex/Cloud Run output. Live Vertex verification requires Google ADC or an authenticated staging user.",
+  "total": 100,
+  "generated": 99,
+  "judged": 0,
+  "passed": 0,
+  "failed": 0,
+  "generationErrors": 1,
+  "judgeErrors": 99,
+  "averageMinimumScore": null,
+  "averageOverallScore": null,
+  "lengthPassRate": null,
+  "passRate": null,
+  "byLanguage": {
+    "en-GB": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "en-US": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "es": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "fr": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "pt": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "de": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "it": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "ja": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "zh-CN": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "ar": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "hi": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    },
+    "ur": {
+      "total": 0,
+      "passed": 0,
+      "average": null
+    }
+  },
+  "byMode": {
+    "everlasting": 0,
+    "family": 0,
+    "dyslexia": 0,
+    "neurodivergent": 0,
+    "combinedAccessibility": 0
+  }
+}

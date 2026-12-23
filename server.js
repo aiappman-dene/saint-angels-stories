@@ -137,14 +137,8 @@ import {
   assertStoryQuality,
   isStoryValid,
 } from "./story-quality.js";
-import { 
-  trackGenerationCost, 
-  retryWithBackoff, 
-  generateSafeFallbackStory, 
-  logAutonomousAction 
-} from "./middleware/autonomous-recovery.js";
 import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, refundGuestOneoffClaim, cancelSubscription } from "./stripe.js";
-import { generateStory as generateGeminiStory, createLocalFallback } from "./services/ai-service.js";
+import { generateStory as generateGeminiStory } from "./services/ai-service.js";
 import { isVertexConfigured } from "./services/genai-client.js";
 import { enqueueStoryTask, isStoryQueueEnabled } from "./services/story-queue.js";
 import { normalizeIdempotencyKey } from "./services/story-task-contract.js";
@@ -527,7 +521,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
     requireAiAuth,
     generateLimiter,
     queueGuard,                         // global concurrent cap
-    requestTimeout(RUNTIME_LIMITS.maxGenerationSeconds * 1000), // 30 s hard timeout
+    requestTimeout(RUNTIME_LIMITS.maxGenerationSeconds * 1000), // bounded 180 s provider/worker deadline
     [
       body("name").isString().isLength({ min: 1, max: 50 }).trim(),
       body("age").isString().isLength({ min: 1, max: 10 }).trim(),
@@ -1474,11 +1468,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     .map((interest) => interest.trim().toLowerCase())
     .filter((interest) => interest.length >= 3)
     .slice(0, 8);
-  const bounds = storyInputs.storyType === "oneoff-sample"
-    ? { min: 300, max: 500 }
-    : storyInputs.storyType === "family-magic" || storyInputs.familyMagic?.enabled === true
-      ? { min: 600, max: 1000 }
-      : { min: 600, max: 800 };
+  const bounds = { min: 950, max: 1250 };
   const words = countWords(text);
   const qualityReport = calculateStoryQuality(text, {
     comfortItems: storyInputs.familyMagic?.comfortItems || [],
@@ -1496,7 +1486,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
       ...(storyInputs.familyMagic?.enabled === true ? (storyInputs.familyMagic.childParticipants || []) : []),
       ...(storyInputs.recurring_character ? [storyInputs.recurring_character] : []),
     ],
-    requireStandardLength: bounds.min >= 600,
+    requireStandardLength: true,
   });
   if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
 
@@ -2451,7 +2441,7 @@ app.post(
         return res.status(400).json({ error: "Please provide a safe bedtime story." });
       }
 
-      logEvent(`Polish endpoint: ${polishMode} pass on procedural story`);
+      logEvent(`Polish endpoint: ${polishMode} pass through the Vertex story pipeline`);
 
       // Rewrite mode = aggressive Disney-grade rewrite of a rough procedural
       // draft. Edit mode = conservative grammar/flow pass on an AI story.
@@ -2797,7 +2787,7 @@ app.post(
         storyType: "oneoff-sample",
         language: cleanDialect,
         dialect: cleanDialect,
-        customIdea: "A short, magical bedtime sample story — warm, cozy, and complete. 350-420 words only. No continuation hooks.",
+        customIdea: "A complete magical bedtime story — warm, cozy, and fully resolved. 1,000-1,200 words. No continuation hooks.",
         therapeuticSituation: "",
         seriesContext: "",
         childWish: "",
@@ -2909,7 +2899,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   let feedback = "";
   let criticRewriteUsed = false;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt <= RUNTIME_LIMITS.retryLimit; attempt += 1) {
     const runtimeContext = {
       storyInputs: {
         ...storyInputs,

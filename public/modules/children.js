@@ -229,7 +229,7 @@ export function renderHeroSiblings() {
     cb.dataset.gender = s.gender || "neutral";
     cb.checked = selectedNames.has(s.name);
     const nameSpan = document.createElement("span");
-    nameSpan.textContent = t("child_include_sibling", { name: s.name });
+    nameSpan.textContent = t("child_include_sibling", { name: formatName(s.name) });
     const metaSpan = document.createElement("span");
     metaSpan.className = "sibling-meta";
     metaSpan.textContent = s.age ? `(${rel}, ${s.age})` : `(${rel})`;
@@ -267,12 +267,12 @@ export function updateHeroSeriesLabel() {
   const series = state.cachedSeries[child.name];
   const nightCount = series?.nightCount || 0;
   if (nightCount === 0) {
-    label.textContent = t("series_new", { name: child.name });
+    label.textContent = t("series_new", { name: formatName(child.name) });
     resetBtn.classList.add("hidden");
   } else {
     const nextNight = nightCount + 1;
     const title = series?.lastTitle ? t("series_last", { title: series.lastTitle }) : "";
-    label.textContent = t("series_night", { night: nextNight, name: child.name, last: title });
+    label.textContent = t("series_night", { night: nextNight, name: formatName(child.name), last: title });
     resetBtn.classList.remove("hidden");
   }
 }
@@ -281,7 +281,7 @@ export function updateHeroSeriesLabel() {
 export async function resetHeroSeries() {
   const child = getSelectedChild();
   if (!child.name || child.name === t("child_fallback_name")) return;
-  if (!confirm(t("series_reset_confirm", { name: child.name }))) return;
+  if (!confirm(t("series_reset_confirm", { name: formatName(child.name) }))) return;
 
   delete state.cachedSeries[child.name];
   updateHeroSeriesLabel();

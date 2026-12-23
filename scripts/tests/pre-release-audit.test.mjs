@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { createLocalFallback } from "../../services/ai-service.js";
-import { generateSafeFallbackStory } from "../../middleware/autonomous-recovery.js";
+import { normalizeStoryResult } from "../../services/ai-service.js";
 
 const root = new URL("../../", import.meta.url);
 const read = (relative) => fs.readFileSync(new URL(relative, root), "utf8");
@@ -11,15 +10,6 @@ const rules = read("firestore.rules");
 const gradle = read("android/app/build.gradle");
 const workflow = read(".github/workflows/android-release.yml");
 const cloudRunWorkflow = read(".github/workflows/cloud-run-deploy.yml");
-
-const unsafePattern = /\b(?:fuck|shit|bitch|porn|nude|rape|molest|kill|murder|gun|knife|suicide|cocaine|heroin|satan|devil|nazi|slut|whore)\b/i;
-
-function assertSafeFallback(story) {
-  const text = typeof story === "string" ? story : [story.title, story.content].join(" ");
-  assert.ok(text.trim().length > 0, "fallback must contain text");
-  assert.equal(unsafePattern.test(text), false, "fallback must not contain banned child-safety terms");
-  assert.equal(/<script|javascript:|system prompt|ignore previous instructions/i.test(text), false, "fallback must not contain injection/script content");
-}
 
 test("server-side child input and prompt-injection checks are present on the request path", () => {
   assert.match(server, /function isUnsafeForChildren\(text\)/);
@@ -38,21 +28,16 @@ test("generated stories are rechecked after post-processing and unsafe output fa
 test("story quality gate is at least the requested 7\/10 and currently enforces 8\/10", () => {
   assert.match(server, /passed: score >= 8/);
   assert.match(server, /if \(quality\.passed\) \{/);
-  assert.match(server, /for \(let attempt = 0; attempt < 3; attempt \+= 1\)/);
+  assert.match(server, /for \(let attempt = 0; attempt <= RUNTIME_LIMITS\.retryLimit; attempt \+= 1\)/);
   assert.match(server, /throw new Error\("QUALITY_GATE_FAILED"\)/);
   assert.ok(!/passed: score >= 7/.test(server), "the active gate must not be weakened implicitly");
 });
 
-test("English procedural fallback is safe", () => {
-  const fallback = createLocalFallback({ name: "Audit Child", language: "en-GB", age: 7, comfortItems: ["a blue blanket"] });
-  assertSafeFallback(fallback.sections.join("\n\n"));
-  assert.equal(fallback.sections.length, 5);
+test("paid story generation has no procedural fallback and rejects invalid model output", () => {
+  const aiService = read("services/ai-service.js");
+  assert.doesNotMatch(aiService, /local\s+story\s+fallback|fallbackStories/);
+  assert.throws(() => normalizeStoryResult("invalid JSON", { name: "Audit Child", language: "en-GB" }), /STORY_OUTPUT_INVALID/);
 });
-
-test("autonomous recovery fallback is safe", () => {
-  assertSafeFallback(generateSafeFallbackStory("Audit Child", 7));
-});
-
 test("Firestore rules enforce family ownership or server-only access", () => {
   assert.match(rules, /request\.auth\.uid == userId/);
   assert.match(rules, /match \/stories\/\{storyId\}[\s\S]*allow read, write: if false/);
