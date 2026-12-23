@@ -22,6 +22,7 @@ export const state = {
   cachedIsPremium: false,
   cachedStoriesRemaining: 0,
   shareAnonymousThemes: false,
+  includeClassicTales: true,
   storySensitivity: {
     avoidTopics: [],
     gentleOnly: false,

@@ -525,6 +525,7 @@ export async function loadChildren(snap) {
     state.cachedIsPremium       = !!(data.isPremium || data.isSubscribed);
     state.cachedStoriesRemaining = typeof data.storiesRemaining === "number" ? data.storiesRemaining : 0;
     state.shareAnonymousThemes  = data.shareAnonymousThemes === true;
+    state.includeClassicTales  = data.includeClassicTales !== false;
     state.storySensitivity = data.storySensitivity && typeof data.storySensitivity === "object"
       ? {
           avoidTopics: Array.isArray(data.storySensitivity.avoidTopics)

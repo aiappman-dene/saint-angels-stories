@@ -2257,6 +2257,8 @@ function navigateTo(page) {
     if (sStatus) sStatus.textContent = `${t("lang_saved_status")} ${getLanguageLabel(getCurrentLanguage())}`;
     const themeToggle = $("shareAnonymousThemesToggle");
     if (themeToggle) themeToggle.checked = state.shareAnonymousThemes === true;
+    const classicTalesToggle = $("classicTalesToggle");
+    if (classicTalesToggle) classicTalesToggle.checked = state.includeClassicTales !== false;
     const gentleOnlyToggle = $("gentleOnlyToggle");
     if (gentleOnlyToggle) gentleOnlyToggle.checked = state.storySensitivity?.gentleOnly === true;
     const avoidTopicsInput = $("avoidTopicsInput");
@@ -3298,7 +3300,8 @@ async function handleGenerate(input) {
     neurodivergentMode: payload.neurodivergentFriendly,
   };
   const activeChildForRequest = getSelectedChild();
-  payload.includeClassicTales = activeChildForRequest?.includeClassicTales !== false;
+  payload.includeClassicTales = state.includeClassicTales !== false
+    && activeChildForRequest?.includeClassicTales !== false;
   if (activeChildForRequest?.id) payload.childId = activeChildForRequest.id;
   payload.everlastingStory = Boolean(payload.everlastingStory || payload.seriesContext || _seriesContextOverride || mode === "hero");
   if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
@@ -4028,6 +4031,25 @@ if (shareAnonymousThemesToggle) {
       state.shareAnonymousThemes = !enabled;
       shareAnonymousThemesToggle.checked = !enabled;
       showToast(t("privacy_setting_save_failed"), "error");
+    }
+  });
+}
+
+const classicTalesToggle = document.getElementById("classicTalesToggle");
+if (classicTalesToggle) {
+  classicTalesToggle.addEventListener("change", async () => {
+    const enabled = classicTalesToggle.checked;
+    const previous = state.includeClassicTales !== false;
+    state.includeClassicTales = enabled;
+    try {
+      if (state.currentUser) {
+        await updateDoc(doc(db, "users", state.currentUser.uid), { includeClassicTales: enabled });
+      }
+      showToast(t(enabled ? "classic_tales_enabled" : "classic_tales_disabled"), "success");
+    } catch (error) {
+      state.includeClassicTales = previous;
+      classicTalesToggle.checked = previous;
+      showToast(t("classic_tales_save_failed"), "error");
     }
   });
 }

@@ -2368,16 +2368,20 @@ app.post("/api/admin/staging-test-credits", requireAdmin, express.json({ limit: 
   const email = String(req.body?.email || "").trim().toLowerCase();
   const uid = String(req.body?.uid || "").trim();
   if (!email && !uid) return res.status(400).json({ error: "A Firebase email or UID is required." });
+  const requestedCredits = Number(req.body?.credits ?? 2);
+  const credits = Number.isInteger(requestedCredits) && requestedCredits > 0
+    ? Math.min(requestedCredits, 100)
+    : 2;
   try {
     const target = uid ? await getAdminAuth().getUser(uid) : await getAdminAuth().getUserByEmail(email);
     const db = getFirestoreDb();
     await db.collection("users").doc(target.uid).set({
-      stagingTestCredits: 2,
+      stagingTestCredits: credits,
       stagingTestCreditsGrantedAt: Date.now(),
       stagingTestCreditsGrantedBy: String(req.authUser.uid),
     }, { merge: true });
     logEvent(`[ADMIN] staging test credits granted target=${target.uid} by=${req.authUser.uid}`);
-    return res.json({ ok: true, credits: 2, targetUid: target.uid });
+    return res.json({ ok: true, credits, targetUid: target.uid });
   } catch (error) {
     logEvent(`[ADMIN] staging test credit grant failed: ${error.message}`);
     return res.status(404).json({ error: "The selected Firebase user could not be found." });
