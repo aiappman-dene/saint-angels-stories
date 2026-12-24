@@ -31,9 +31,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .app-shell::before { content: ''; position: fixed; inset: 0; pointer-events: none; opacity: .24; background-image: radial-gradient(circle at 15% 18%, #fff 0 1px, transparent 1.5px), radial-gradient(circle at 82% 22%, #fff 0 1px, transparent 1.5px), radial-gradient(circle at 68% 65%, #f6c65b 0 1px, transparent 1.5px), radial-gradient(circle at 24% 72%, #fff 0 1px, transparent 1.5px); background-size: 170px 190px, 230px 260px, 310px 330px, 270px 300px; }
 .page { position: absolute; inset: 0; display: flex; flex-direction: column; z-index: 1; animation: sa-enter .28s ease-out; }
 .page.hidden { display: none !important; }
-.page-scroll { flex: 1; width: 100%; max-width: 600px; margin: 0 auto; overflow-y: auto; overflow-x: hidden; padding: env(safe-area-inset-top, 0px) 18px calc(var(--sa-nav) + 28px + env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
+.page-scroll { flex: 1; width: 100%; max-width: 600px; margin: 0 auto; overflow-y: auto; overflow-x: hidden; padding: calc(env(safe-area-inset-top, 28px) + 12px) 18px calc(var(--sa-nav) + 28px + env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
 .page-scroll::-webkit-scrollbar { display: none; }
-.home-scroll { max-width: none; padding: 0 0 calc(var(--sa-nav) + 28px + env(safe-area-inset-bottom, 0px)); }
+.home-scroll { max-width: none; padding: calc(env(safe-area-inset-top, 28px) + 12px) 0 calc(env(safe-area-inset-bottom, 16px) + 96px); }
 
 /* Auth and first-run screens */
 .auth-page, .intro-page, .welcome-page { background: transparent; }

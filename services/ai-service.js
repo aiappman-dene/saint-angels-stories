@@ -229,7 +229,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const planningResponse = await ai.models.generateContent({
     model: GEMINI_MODEL,
     contents: planningPrompt,
-    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 1200 },
+    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 2200 },
   });
   const lockedPlan = parseBoundedJson(planningResponse.text, 12000);
   const lockedStoryBible = normalizeStoryBible(lockedPlan.storyBible);
@@ -270,8 +270,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].join("\n");
   try {
     if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(3000, RUNTIME_LIMITS.maxTokensPerStory) } });
-    const result = normalizeStoryResult(parseBoundedJson(response.text, 30000), fallbackInputs);
+    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(6000, RUNTIME_LIMITS.maxTokensPerStory) } });
+    const result = normalizeStoryResult(parseBoundedJson(response.text, 50000), fallbackInputs);
     addSpend((((response.usageMetadata?.candidatesTokenCount || 0) + (planningResponse.usageMetadata?.candidatesTokenCount || 0)) / 1_000_000) * 0.0003);
     return result;
   } catch (error) {

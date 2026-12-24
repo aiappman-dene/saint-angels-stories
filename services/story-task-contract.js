@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 
-const requestedEnvironment = String(process.env.APP_ENV || process.env.NODE_ENV || "staging").trim().toLowerCase();
+// Cloud Run sets NODE_ENV=production for both production and staging images.
+// An explicit staging service role must therefore take precedence so staging
+// can never accidentally enqueue into production queues or fail the staging
+// worker URL guard.
+const serviceRole = String(process.env.SERVICE_ROLE || "").trim().toLowerCase();
+const requestedEnvironment = String(
+  serviceRole === "staging" ? "staging" : process.env.APP_ENV || process.env.NODE_ENV || "staging",
+).trim().toLowerCase();
 const environment = requestedEnvironment === "production" ? "production" : "staging";
 if (environment !== "staging" && environment !== "production") throw new Error("APP_ENV must be staging or production for story queue configuration.");
 const queuePrefix = environment === "production" ? "story-generation-production" : "story-generation-staging";

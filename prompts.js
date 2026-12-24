@@ -1380,7 +1380,7 @@ ${storyText}`;
 function getWordRange(length) {
   switch (length) {
     case "short": return "350-500 words — a single gem of a scene, complete and satisfying";
-    case "long": return "1800-2400 words, paced like an unhurried premium 10-12 minute bedtime read-aloud with a full emotional arc";
+    case "long": return "1000-1200 words, paced like an unhurried premium bedtime read-aloud with a full emotional arc";
     default: return "900-1200 words — a full story with clear beats and emotional depth";
   }
 }

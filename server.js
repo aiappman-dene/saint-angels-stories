@@ -156,7 +156,10 @@ import { isContentLanguage, normalizeContentLanguage, isEnglishContent, hasEngli
 const AI_ENABLED = isVertexConfigured();
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "";
 const REQUIRE_AUTH_FOR_AI_ROUTES = process.env.REQUIRE_AUTH_FOR_AI_ROUTES !== "false";
-const REQUIRE_APP_CHECK = true;
+// Production always requires App Check. Staging may explicitly soft-enforce
+// it so sideloaded QA APKs can exercise authenticated story generation.
+const REQUIRE_APP_CHECK = String(process.env.SERVICE_ROLE || "").trim().toLowerCase() !== "staging"
+  || process.env.REQUIRE_APP_CHECK !== "false";
 const USE_FULL_AI_PIPELINE = false;
 const ADMIN_EMAILS = new Set((process.env.ADMIN_EMAILS || "")
   .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
@@ -749,6 +752,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
 
         // Per-user rate limit — max 3 requests per 10s window (skipped for devs)
         let inMemoryRateReserved = false;
+        let persistentRateReserved = false;
         if (!isAnonDev && isRateLimited(uid)) {
           return res.status(429).json({ error: "🌙 Let the story settle before creating another" });
         }
@@ -1111,6 +1115,7 @@ function adminDate(value) {
 }
 
 async function requireAppCheck(req, res, next) {
+  if (!REQUIRE_APP_CHECK) return next();
   const token = req.headers["x-firebase-appcheck"];
   if (!token) return res.status(401).json({ error: "App integrity check failed. Please refresh and try again." });
   try {
@@ -2936,6 +2941,15 @@ async function runStoryPipeline(storyInputs, options = {}) {
       continue;
     }
 
+    // Long staging and production story requests promise a complete read,
+    // not a short fragment. Enforce the contractual range after every model
+    // and post-processing pass so an under-length draft can never be saved.
+    const finalWordCount = countWords(story);
+    if (options.length === "long" && (finalWordCount < 1000 || finalWordCount > 1200)) {
+      feedback = `The final story is ${finalWordCount} words. Rewrite it as a complete 1000-1200 word story with a full emotional arc; do not summarize or pad.`;
+      continue;
+    }
+
     const quality = isEnglishContent(storyInputs.language)
       ? scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode })
       : scoreLocalizedStoryQuality(story, { ...storyInputs, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story) });
@@ -3033,8 +3047,9 @@ function preflightCheck() {
     fatal.push("Auth: REQUIRE_AUTH_FOR_AI_ROUTES is false in production — every request would be treated as anonymous dev");
   }
 
-  // App Check is mandatory on every story-generation route.
-  if (isProd && !REQUIRE_APP_CHECK) fatal.push("App Check must remain enabled");
+  // App Check is mandatory in production. Staging may explicitly soft-enforce
+  // it for sideloaded QA APKs, while remaining isolated from production.
+  if (isProd && SERVICE_ROLE !== "staging" && !REQUIRE_APP_CHECK) fatal.push("App Check must remain enabled");
 
   if (warn.length) {
     for (const w of warn) console.warn(`⚠️  ${w}`);

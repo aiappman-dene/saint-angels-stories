@@ -16,7 +16,8 @@ export async function enqueueStoryTask({ projectId, workerUrl, serviceAccountEma
   if (!projectId || !workerUrl || !serviceAccountEmail) throw new Error("STORY_QUEUE_UNCONFIGURED");
   if (STORY_TASK_QUEUE_CONFIG.environment === "production" && /staging/i.test(`${STORY_TASK_QUEUE_CONFIG.queueId}${STORY_TASK_QUEUE_CONFIG.deadLetterQueueId}${workerUrl}`)) throw new Error("PRODUCTION_STAGING_QUEUE_GUARD");
   const payload = createStoryTaskPayload({ jobId, uid, idempotencyKey });
-  const queuePath = CloudTasksClient.queuePath(projectId, STORY_TASK_QUEUE_CONFIG.location, STORY_TASK_QUEUE_CONFIG.queueId);
+  client ||= new CloudTasksClient();
+  const queuePath = client.queuePath(projectId, STORY_TASK_QUEUE_CONFIG.location, STORY_TASK_QUEUE_CONFIG.queueId);
   const taskName = taskNameFor({ projectId, idempotencyKey });
   const task = {
     name: taskName,
@@ -30,7 +31,6 @@ export async function enqueueStoryTask({ projectId, workerUrl, serviceAccountEma
       dispatchDeadline: { seconds: 180 },
     },
   };
-  client ||= new CloudTasksClient();
   try {
     const [created] = await client.createTask({ parent: queuePath, task });
     return { name: created.name || taskName, payload };

@@ -8,6 +8,7 @@ import {
 } from "../../services/story-task-contract.js";
 
 test("staging queue contract is bounded and has a DLQ", () => {
+  assert.equal(STORY_TASK_QUEUE_CONFIG.environment, "staging");
   assert.equal(STORY_TASK_QUEUE_CONFIG.queueId, "story-generation-staging");
   assert.equal(STORY_TASK_QUEUE_CONFIG.deadLetterQueueId, "story-generation-staging-dlq");
   assert.equal(STORY_TASK_QUEUE_CONFIG.maxAttempts, 5);
