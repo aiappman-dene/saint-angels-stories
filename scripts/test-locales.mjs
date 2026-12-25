@@ -202,6 +202,23 @@ check('12 supported locales and independent UK/US materialized catalogs', () => 
     assert.deepEqual(Object.keys(catalog).sort(), [...LOCALES].sort(), `${name}: locale set`);
 });
 const allKeys = [...new Set(Object.values(UI_STRINGS).flatMap(Object.keys))].sort();
+// These are intentionally shared across locales: brand/provider names,
+// international standards, language names, short technical markers, and
+// words that are identical in the target language. Keep this review list
+// explicit so ordinary English sentences cannot silently pass.
+const intentionalSharedEnglishKeys = new Set([
+  'interest_robots', 'interest_dragons', 'interest_pirates', 'interest_princesses', 'interest_sport', 'world_dragon',
+  'language_hi', 'language_ur', 'static_brand_name', 'static_index_saint_angels_stories',
+  'static_index_firebase_google', 'static_privacy_firebase_google', 'static_index_google_gemini',
+  'static_privacy_google_gemini', 'static_index_stripe', 'static_privacy_stripe',
+  'static_trust_coppa', 'static_trust_gdpr', 'static_index_hindi', 'static_index_urdu',
+  'static_index_mandarin', 'static_index_robots', 'static_index_dragons', 'static_index_pirates',
+  'static_index_princesses', 'static_index_sport', 'static_index_toggledyslexiafont',
+  'static_privacy_email', 'static_index_email', 'static_admin_ai', 'static_admin_service_ok',
+  'static_admin_status', 'static_admin_mode', 'static_admin_service', 'static_admin_diagnostics',
+  'static_index_13_contact', 'static_privacy_14_contact', 'static_terms_contact', 'streak_display',
+  'password_placeholder',
+]);
 for (const locale of LOCALES) {
   check(`${locale}: actual merged catalog parity (base + settings + runtime)`, () => {
     const missing = allKeys.filter(key => !own(UI_STRINGS[locale] || {}, key));
@@ -237,7 +254,42 @@ for (const locale of LOCALES) {
     }
     assert.deepEqual(problems, [], `${locale} message inconsistencies:\n${problems.join('\n')}`);
   });
+  if (!locale.startsWith('en-')) check(`${locale}: no unreviewed English-identical UI values`, () => {
+    const english = UI_STRINGS['en-GB'];
+    const problems = [];
+    for (const [key, value] of Object.entries(UI_STRINGS[locale])) {
+      if (typeof value !== 'string' || !value.trim() || value !== english[key]) continue;
+      if (!intentionalSharedEnglishKeys.has(key)) problems.push(`${key}=${JSON.stringify(value)}`);
+    }
+    assert.deepEqual(problems, [], `${locale} contains unreviewed English-identical values:\n${problems.join('\n')}`);
+  });
 }
+
+check('Everlasting thread controls use native locale labels and no English bleed', () => {
+  const threadKeys = [
+    'everlasting_pause', 'everlasting_resume', 'everlasting_reset',
+    'everlasting_delete', 'everlasting_status_paused', 'everlasting_status_active',
+    'everlasting_reset_confirm', 'everlasting_delete_confirm',
+  ];
+  const english = UI_STRINGS['en-GB'];
+  assert.equal(english.everlasting_status_active, 'Active');
+  assert.notEqual(english.everlasting_status_active, 'En activité');
+  for (const locale of LOCALES) {
+    for (const key of threadKeys) {
+      const value = UI_STRINGS[locale][key];
+      assert.equal(typeof value, 'string', `${locale}.${key} must be a string`);
+      assert.ok(value.trim(), `${locale}.${key} must not be empty`);
+      if (!locale.startsWith('en-')) assert.notEqual(value, english[key], `${locale}.${key} must be translated`);
+    }
+  }
+  const appSource = read('app.js');
+  for (const literal of ['En activité', 'Pause story', 'Resume story', 'Reset story', 'Delete thread'])
+    assert.equal(appSource.includes(literal), false, `app.js must not hardcode ${literal}`);
+  assert.match(appSource, /t\("everlasting_status_active"\)/);
+  assert.match(appSource, /t\("everlasting_pause"\)/);
+  assert.match(appSource, /t\("everlasting_reset"\)/);
+  assert.match(appSource, /t\("everlasting_delete"\)/);
+});
 
 // Pin interpolation to the meaning of the source message, rather than allowing
 // equal key counts (or a different placeholder-bearing alias) to pass.

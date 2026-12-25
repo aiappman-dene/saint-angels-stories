@@ -89,9 +89,9 @@ self.addEventListener('message', event => {
   if (!event.data) return;
 
   if (event.data.type === 'LOCALE_COPY') {
-    const { lang, body } = event.data;
+    const { lang, title, body } = event.data;
     if (typeof lang === 'string' && typeof body === 'string' && body.length < 500) {
-      event.waitUntil(caches.open(NOTICE_PREFS).then(cache => cache.put('/__locale', new Response(JSON.stringify({lang, body})))));
+      event.waitUntil(caches.open(NOTICE_PREFS).then(cache => cache.put('/__locale', new Response(JSON.stringify({lang, title, body})))));
     }
     return;
   }
@@ -106,7 +106,7 @@ self.addEventListener('message', event => {
     if (!delayMs || delayMs <= 0) return;
     setTimeout(async () => {
       const current = await noticeLocale();
-      self.registration.showNotification(title || 'Saint Angels Stories ✨', {
+      self.registration.showNotification((event.data.language && event.data.language === current.lang ? title : null) || current.title || 'Saint Angels Stories ✨', {
         body: (event.data.language && event.data.language === current.lang ? body : current.body) || '',
         lang: current.lang,
         icon: '/icons/icon-192.png',
@@ -138,7 +138,7 @@ self.addEventListener('push', event => {
   try { data = event.data?.json() || {}; } catch {}
   event.waitUntil(noticeLocale().then(current => {
     const same = data.language && data.language === current.lang;
-    return self.registration.showNotification(same && data.title || 'Saint Angels Stories ✨', {
+    return self.registration.showNotification(same && data.title || current.title || 'Saint Angels Stories ✨', {
       body: (same ? data.body : current.body) || '',
       lang: current.lang,
       icon:     '/icons/icon-192.png',

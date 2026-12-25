@@ -3,7 +3,7 @@ import { normalizeContentLanguage } from "../../public/modules/story-locale.js";
 /**
  * Runtime Context Builder
  *
- * Assembles the lean runtime context object passed to Sonnet for story
+ * Assembles the lean runtime context object passed to Gemini 2.5 Flash for story
  * generation. This is separate from the full framework system prompt —
  * the context carries per-request personalisation (child profile, family
  * magic, adaptive state). The frameworks carry the locked quality system.

@@ -1,0 +1,22 @@
+{
+  "environment": "staging-only",
+  "projectId": "saint-angels-stories",
+  "services": ["story-api-staging", "story-worker-staging"],
+  "alerts": {
+    "cloudRun5xx": { "threshold": 0.05, "window": "5m", "severity": "critical" },
+    "cloudRunLatencyP95Ms": { "threshold": 5000, "window": "10m", "severity": "warning" },
+    "queueOldestTaskAgeSeconds": { "threshold": 900, "window": "10m", "severity": "warning" },
+    "jobFailureRate": { "threshold": 0.05, "window": "10m", "severity": "critical" },
+    "refundRate": { "threshold": 0.05, "window": "10m", "severity": "warning" }
+  },
+  "budget": {
+    "monthlyAlertPercentages": [50, 75, 90, 100],
+    "notifyOwners": true,
+    "automaticHardShutdown": false
+  },
+  "applyNotes": [
+    "Use the existing infra/monitoring Terraform module with staging service filters.",
+    "Keep notification channels in an external tfvars file.",
+    "Never attach an alert action that disables Cloud Run, Vertex AI, billing, or paying-user access."
+  ]
+}

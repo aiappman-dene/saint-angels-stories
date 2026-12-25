@@ -1,0 +1,23 @@
+{
+  "environment": "staging-only",
+  "projectId": "saint-angels-stories",
+  "location": "europe-west2",
+  "queueId": "story-generation-staging",
+  "deadLetterQueueId": "story-generation-staging-dlq",
+  "rateLimits": {
+    "maxDispatchesPerSecond": 25,
+    "maxConcurrentDispatches": 100
+  },
+  "retryConfig": {
+    "maxAttempts": 5,
+    "maxRetrySeconds": 1800,
+    "maxBackoffSeconds": 300
+  },
+  "dispatchContract": {
+    "route": "/internal/story-worker",
+    "oidcServiceAccount": "story-worker-staging@saint-angels-stories.iam.gserviceaccount.com",
+    "requiredPayloadFields": ["type", "version", "jobId", "uid", "idempotencyKey", "queue"],
+    "idempotency": "Cloud Tasks task name is derived from SHA-256(idempotencyKey); duplicate enqueue attempts must return the existing durable Firestore job."
+  },
+  "apply": "Do not apply to production. Create the queue only after a staging worker URL exists and its IAM contract has been reviewed."
+}

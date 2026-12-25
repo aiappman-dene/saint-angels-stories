@@ -228,7 +228,7 @@ export async function handleWebhook(req, res) {
           await userRef.set({
             ...baseUpdate,
             isSubscribed: true,
-            storiesRemaining: 40,
+            storiesRemaining: 30,
             subscriptionId: session.subscription || null,
             subscriptionStartDate: now,
             subscriptionEndDate: addOneMonth(now),
@@ -344,29 +344,32 @@ export async function validateAndConsumeGuestOneoff(checkoutSessionId) {
   try {
     const txResult = await db.runTransaction(async (tx) => {
       const snap = await tx.get(claimRef);
-      if (snap.exists && snap.data()?.used) {
-        return { alreadyUsed: true };
+      const existing = snap.exists ? snap.data() || {} : {};
+      const remaining = Number(existing.remaining ?? (existing.used ? 0 : 3));
+      if (remaining <= 0) {
+        return { alreadyUsed: true, remaining: 0 };
       }
 
       tx.set(claimRef, {
-        used: true,
-        usedAt: Date.now(),
+        used: remaining <= 1,
+        remaining: remaining - 1,
+        usedAt: remaining <= 1 ? Date.now() : null,
         paymentStatus: session.payment_status,
         amountTotal: session.amount_total || null,
         currency: session.currency || null,
       }, { merge: true });
 
-      return { alreadyUsed: false };
+      return { alreadyUsed: false, remaining: remaining - 1 };
     });
 
     if (txResult.alreadyUsed) {
-      return { ok: false, status: 409, error: "This one-off story has already been used." };
+      return { ok: false, status: 409, error: "Your three-story starter journey has been used." };
     }
   } catch (error) {
-    return { ok: false, status: 500, error: `Could not validate purchase: ${error.message}` };
+      return { ok: false, status: 500, error: `Could not validate purchase: ${error.message}` };
   }
 
-  return { ok: true };
+  return { ok: true, remaining: txResult.remaining };
 }
 
 export async function refundGuestOneoffClaim(checkoutSessionId) {
@@ -381,6 +384,7 @@ export async function refundGuestOneoffClaim(checkoutSessionId) {
       if (!snap.exists || snap.data()?.used !== true) return;
       tx.set(claimRef, {
         used: false,
+        remaining: 3,
         refundedAt: Date.now(),
       }, { merge: true });
     });

@@ -295,6 +295,9 @@
 .mt-10 {
   margin-top: 10px;
 }
+.everlasting-thread-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.everlasting-thread-actions button { min-height: 32px; padding: 5px 10px; font-size: .78rem; }
+.everlasting-thread-status { color: var(--sa-gold); font-size: .78rem; font-weight: 700; margin-right: 2px; }
 .chip-row.scroll {
   overflow-x: auto;
 }
@@ -420,7 +423,7 @@
 /* STORY REVEAL ANIMATION */
 /* ============================= */
 .story-paragraph {
-  margin-bottom: var(--space-lg);
+  margin-bottom: 1.1em;
   opacity: 0;
   transform: translateY(10px);
   line-height: 1.6;
@@ -853,6 +856,9 @@ select {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .btn:hover { transform: scale(1.03); }
 .btn:active { transform: scale(0.97); }
@@ -897,7 +903,7 @@ select {
 }
 /* Auth actions */
 .auth-actions {
-  margin-top: 14px;
+  margin-top: 18px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -905,10 +911,13 @@ select {
 .auth-actions .btn {
   margin-top: 0;
 }
+#authSubscribeBtn {
+  margin-top: 22px;
+}
 .forgot-link {
   display: block;
   width: 100%;
-  margin-top: 10px;
+  margin-top: 18px;
   padding: 6px;
   background: none;
   border: none;
@@ -1210,6 +1219,7 @@ select {
   pointer-events: none;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+  overflow-wrap: anywhere;
 }
 .toast.toast-visible {
   opacity: 1;

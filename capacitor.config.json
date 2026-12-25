@@ -23,6 +23,13 @@
       "style": "DARK",
       "backgroundColor": "#0b1f3a",
       "overlaysWebView": false
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": "off",
+      "statsUrl": "",
+      "httpsOnly": true,
+      "resetWhenUpdate": true,
+      "autoDeletePrevious": true
     }
   }
 }

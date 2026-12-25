@@ -6,6 +6,7 @@
 export const state = {
   // Firebase user
   currentUser: null,
+  startupState: "loading", // loading | online-ready | offline-cache-ready | profile-unavailable | signed-out
 
   // Cached Firestore data
   cachedChildren: [],
@@ -14,12 +15,14 @@ export const state = {
   cachedSeries: {},         // { [childName]: { nightCount, lastTitle, lastSummary, lastSavedAt } }
   cachedTrial: null,        // { startedAt, storiesUsed, status: "active"|"expired"|"paid" }
   cachedContinuation: null, // { title, summary, childName, mode, savedAt, emotionalTone, recurringCharacters, ageBand }
+  cachedEverlastingThreads: {}, // { [childId]: { paused, chapterCount, continuitySummary, chapters[] } }
 
   // Preferences
   cachedDialect: "en-GB",
   cachedIsPremium: false,
   cachedStoriesRemaining: 0,
   shareAnonymousThemes: false,
+  includeClassicTales: true,
   storySensitivity: {
     avoidTopics: [],
     gentleOnly: false,
@@ -33,6 +36,7 @@ export const state = {
   // Navigation
   currentPage: "home",
   previousPage: "home",
+  readerReturnPage: null,
 
   // Current story
   currentStoryTitle: "",

@@ -3,12 +3,11 @@
 1) Pre-deploy (copy these env vars into Cloud Run secrets)
 
 - `NODE_ENV=production`
-- `PORT=3001`
+- Cloud Run supplies the runtime `PORT`; do not hard-code `PORT=3001`.
 - `BASE_URL=https://<cloud-run-service-url>`
 - `BASE_URL=https://<cloud-run-service-url>`
 - `ALLOWED_ORIGINS=https://<cloud-run-service-url>,https://localhost`
-- `Google Gemini_API_KEY` or `Gemini_API_KEY` (your AI provider key)
-- `FIREBASE_PROJECT_ID`
+- Vertex AI uses Cloud Run Application Default Credentials; do not configure `GEMINI_API_KEY` in the client or deployment checklist.
 - `FIREBASE_PROJECT_ID`
 - `Application Default Credentials` (with newlines escaped; see `deploy.env.example`)
 - `STRIPE_SECRET` (live)

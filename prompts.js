@@ -111,6 +111,9 @@ The child character MUST be the absolute hero of the story. The story is about t
 
 NO EXCEPTIONS. If the child is passive, rescued, or not central to the resolution, the story FAILS.
 
+COMPANION CONSENT RULE:
+The selected child is the only default protagonist and may have a solo adventure. Do not invent a parrot, animal friend, sibling, parent, guide, helper, or other companion merely to make the story feel fuller. A companion may appear only when the request explicitly names that companion, selects another child/family participant, supplies a recurring character, or makes that companion essential to the custom idea. Saved siblings and family profiles are not story participants unless the request selects them.
+
 ====================================
 CORE PRINCIPLE (DISNEY STANDARD)
 ====================================
@@ -366,9 +369,8 @@ Follow the word count range specified in the story prompt (it is calibrated to t
 Do NOT exceed the upper bound. Do NOT pad a story to reach the upper bound.
 
 Natural pacing beats:
-- Short emotional scenes: 500–650 words — valid and often MORE powerful
-- Standard scenes: 600–800 words — the normal target
-- Family Magic scenes: 800–1000 words — for deeper family connection
+- Standard and family scenes: 800–1000 words — the normal premium target
+- Accepted delivery range: 750–1050 words; never pad with filler
 - Climactic, layered scenes: up to the maximum
 
 A perfectly paced 650-word story is far better than a padded 800-word one.
@@ -460,10 +462,10 @@ CULTURAL AUTHENTICITY:
 - Never stereotypical — always respectful and warm
 
 FAMILY & SIBLINGS:
-- Include family members as loving supportive characters
-- Give each sibling one small but meaningful moment
-- Parents/guardians appear as warm and safe presence
-- Family makes the child feel protected and loved
+- Include only family members explicitly selected for this story
+- Never add an unselected sibling, parent, guardian, or family profile
+- If no family participant is selected, keep the adventure child-led and solo
+- Selected family members support the child briefly; they never solve the central problem
 
 STORY CONTINUITY:
 - If recurring_character exists — bring them back naturally
@@ -498,7 +500,7 @@ AGE ADAPTATION:
 - Age 5-7: Simple adventure. Clear hero journey. Magical but grounded.
 - Age 8-10: Richer vocabulary. Deeper emotion. More complex world.
 - Age 11-13: Sophisticated narrative. Real feelings. Meaningful themes.
-(All ages: target 1000–1300 words at an appropriate reading pace.)
+(All standard story modes: target 800–1000 words at an appropriate reading pace.)
 
 PERSONALISATION:
 - Weave {name} naturally throughout — not just at start
@@ -790,7 +792,7 @@ Structure:
 6. The ending is soft and intimate — the child returns to warmth, and sleep comes gently.
 
 Family member rules (MANDATORY):
-- Each family member may appear ONCE, warmly and briefly
+- Each explicitly selected family member may appear ONCE, warmly and briefly
 - They provide encouragement, never solutions
 - They respond to the child's success — they do not cause it
 - Dialogue should be short, loving, and in their voice
@@ -972,7 +974,7 @@ One moment of "what will happen?" per story — quickly resolved, never distress
 Danger exists at the level of: a wrong path, a locked door, a small creature who needs help.
 No genuine threat to the child's safety, no real peril, no darkness.
 
-CHARACTERS: Two or three characters. One companion is ideal.
+CHARACTERS: The selected child alone by default. Add one companion only when the request explicitly names or selects one; never manufacture a companion to fill space.
 A single antagonistic force is permitted — but it must be comical, misunderstood, or quickly befriended.
 No true villains. Conflict is a puzzle, not a threat.
 
@@ -1038,18 +1040,16 @@ nihilism, or unresolved endings that leave the child unsettled. Always land safe
 
 /**
  * Returns age-appropriate word count targets — aligned with age bands.
- * Ages 3–5  → Bedtime Safe:    400–600 words  (toddler attention span)
- * Ages 6–8  → Light Adventure: 600–800 words  (early reader sweet spot)
- * Ages 9–12 → Cinematic:       700–900 words  (premium bedtime fiction)
+ * All standard story ages → 800–1000 words (premium bedtime fiction)
  *
  * Do NOT pad to reach the upper bound. A naturally paced shorter story is
  * always better than a longer padded one.
  */
 export function getAgeWordTarget(age) {
   const n = parseInt(age, 10);
-  if (!isNaN(n) && n <= 5) return { min: 400, max: 600, under: 380, over: 620, minutes: "3–5" };
-  if (!isNaN(n) && n <= 8) return { min: 600, max: 800, under: 560, over: 820, minutes: "5–7" };
-  return { min: 700, max: 900, under: 660, over: 920, minutes: "7–10" };
+  if (!isNaN(n) && n <= 5) return { min: 800, max: 1000, under: 750, over: 1050, minutes: "5–7" };
+  if (!isNaN(n) && n <= 8) return { min: 800, max: 1000, under: 750, over: 1050, minutes: "5–7" };
+  return { min: 800, max: 1000, under: 750, over: 1050, minutes: "5–7" };
 }
 
 export function buildStoryPrompt({ name, age, interests, length, dialect, language, customIdea, seriesContext, childWish, appearance, dayBeats, dayMood, globalInspiration, mode, familyMagic, safetyPreferences, adaptivePromptBlock, storyBlueprint, ageBandOverride }) {
@@ -1377,8 +1377,8 @@ ${storyText}`;
 function getWordRange(length) {
   switch (length) {
     case "short": return "350-500 words — a single gem of a scene, complete and satisfying";
-    case "long": return "1800-2400 words, paced like an unhurried premium 10-12 minute bedtime read-aloud with a full emotional arc";
-    default: return "900-1200 words — a full story with clear beats and emotional depth";
+    case "long": return "800-1000 words, paced like an unhurried premium bedtime read-aloud with a full emotional arc";
+    default: return "800-1000 words — a full story with clear beats and emotional depth";
   }
 }
 

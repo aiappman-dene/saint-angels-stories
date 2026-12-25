@@ -58,7 +58,7 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleCustomerDebug --no-daemon --stacktrace
 
       # Upload before ANY optional test setup/build/emulator step. The downloadable
       # app artifact remains available even when an opted-in test step fails.
@@ -66,7 +66,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: saint-angels-stories-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/customer/debug/app-customer-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -78,8 +78,8 @@ jobs:
         working-directory: android
         run: |
           mkdir -p ../ui-test-apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../ui-test-apk/app-debug.apk
-          ./gradlew :app:assembleDebugAndroidTest --no-daemon --stacktrace
+          cp app/build/outputs/apk/customer/debug/app-customer-debug.apk ../ui-test-apk/app-customer-debug.apk
+          ./gradlew :app:assembleCustomerDebugAndroidTest --no-daemon --stacktrace
 
       - name: Enable Linux KVM for opt-in test
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
@@ -110,10 +110,10 @@ jobs:
             adb shell dumpsys webviewupdate > ui-test-results/webview.txt
             cat ui-test-results/webview.txt
             adb logcat -c
-            sha256sum ui-test-apk/app-debug.apk > ui-test-results/tested-apk.sha256
-            adb install -r ui-test-apk/app-debug.apk
+            sha256sum ui-test-apk/app-customer-debug.apk > ui-test-results/tested-apk.sha256
+            adb install -r ui-test-apk/app-customer-debug.apk
             adb shell pm clear com.saintangelsstories.app
-            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb install -r android/app/build/outputs/apk/androidTest/customerDebug/app-customer-debug-androidTest.apk
             timeout 480s adb shell am instrument -w -r -e class com.saintangelsstories.app.SettingsWebViewTest -e runSettingsUiTest true com.saintangelsstories.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test-results/instrumentation.txt 2>&1; result=$?; timeout 15s adb logcat -d -v threadtime > ui-test-results/logcat.txt 2>&1 || true; cat ui-test-results/instrumentation.txt; test "$result" -eq 0 && grep -Eq '^OK \(1 test\)' ui-test-results/instrumentation.txt && ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=' ui-test-results/instrumentation.txt
 
       - name: Upload opt-in emulator test diagnostics even on failure
@@ -123,6 +123,6 @@ jobs:
           name: saint-angels-stories-settings-ui-test-results
           path: |
             ui-test-results/**
-            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            android/app/build/outputs/apk/androidTest/customer/debug/app-customer-debug-androidTest.apk
           if-no-files-found: warn
           retention-days: 14

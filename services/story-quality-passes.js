@@ -1,0 +1,117 @@
+import { createVertexClient, isVertexConfigured } from "./genai-client.js";
+
+export const STORY_BIBLE_SCHEMA = {
+  type: "object",
+  properties: {
+    protagonistWant: { type: "string" },
+    protagonistNeed: { type: "string" },
+    actTwoFlaw: { type: "string" },
+    worldRule: { type: "string" },
+    immutableTraits: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 6 },
+  },
+  required: ["protagonistWant", "protagonistNeed", "actTwoFlaw", "worldRule", "immutableTraits"],
+};
+
+export const BEAT_SHEET_SCHEMA = {
+  type: "array",
+  minItems: 6,
+  maxItems: 10,
+  items: {
+    type: "object",
+    properties: {
+      scene: { type: "integer" },
+      emotionalChange: { type: "string" },
+      obstacleOrReversal: { type: "string" },
+      sensoryDetail: { type: "string" },
+    },
+    required: ["scene", "emotionalChange", "obstacleOrReversal", "sensoryDetail"],
+  },
+};
+
+export const CRITIC_SCHEMA = {
+  type: "object",
+  properties: {
+    stakes: { type: "number", minimum: 1, maximum: 10 },
+    pacing: { type: "number", minimum: 1, maximum: 10 },
+    emotionalPayoff: { type: "number", minimum: 1, maximum: 10 },
+    dialogue: { type: "number", minimum: 1, maximum: 10 },
+    originality: { type: "number", minimum: 1, maximum: 10 },
+    weakestScenes: { type: "array", items: { type: "integer" }, minItems: 0, maxItems: 3 },
+    specificCritique: { type: "string" },
+  },
+  required: ["stakes", "pacing", "emotionalPayoff", "dialogue", "originality", "weakestScenes", "specificCritique"],
+};
+
+function number(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 1;
+}
+
+export function normalizeStoryBible(value = {}) {
+  return {
+    protagonistWant: String(value.protagonistWant || "").trim().slice(0, 300),
+    protagonistNeed: String(value.protagonistNeed || "").trim().slice(0, 300),
+    actTwoFlaw: String(value.actTwoFlaw || "").trim().slice(0, 300),
+    worldRule: String(value.worldRule || "").trim().slice(0, 300),
+    immutableTraits: (Array.isArray(value.immutableTraits) ? value.immutableTraits : []).map((item) => String(item).trim().slice(0, 120)).filter(Boolean).slice(0, 6),
+  };
+}
+
+export function normalizeBeatSheet(value = []) {
+  return (Array.isArray(value) ? value : []).map((beat, index) => ({
+    scene: Number.isInteger(beat?.scene) ? beat.scene : index + 1,
+    emotionalChange: String(beat?.emotionalChange || "").trim().slice(0, 240),
+    obstacleOrReversal: String(beat?.obstacleOrReversal || "").trim().slice(0, 240),
+    sensoryDetail: String(beat?.sensoryDetail || "").trim().slice(0, 240),
+  })).slice(0, 10);
+}
+
+export function normalizeCritic(value = {}) {
+  const scores = {
+    stakes: number(value.stakes),
+    pacing: number(value.pacing),
+    emotionalPayoff: number(value.emotionalPayoff),
+    dialogue: number(value.dialogue),
+    originality: number(value.originality),
+  };
+  const weakestScore = Math.min(...Object.values(scores));
+  return {
+    ...scores,
+    passed: weakestScore >= 7,
+    weakestScore,
+    weakestScenes: (Array.isArray(value.weakestScenes) ? value.weakestScenes : []).filter(Number.isInteger).slice(0, 3),
+    specificCritique: String(value.specificCritique || "").trim().slice(0, 1200),
+  };
+}
+
+function parseBoundedJson(value, maxChars = 8000) {
+  const text = String(value || "").trim().slice(0, maxChars).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/u, "");
+  try { return JSON.parse(text); } catch {}
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start || end - start > maxChars) throw new Error("CRITIC_JSON_INVALID");
+  try { return JSON.parse(text.slice(start, end + 1)); } catch { throw new Error("CRITIC_JSON_INVALID"); }
+}
+
+export async function criticStory({ story, storyBible, beatSheet, language = "en-GB" } = {}) {
+  if (!isVertexConfigured()) throw new Error("VERTEX_AI_UNAVAILABLE");
+  const ai = createVertexClient();
+  const response = await ai.models.generateContent({
+    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+    contents: [
+      "You are the independent Saint Angels Stories quality critic. Do not rewrite the story. Score the draft honestly and conservatively.",
+      `Language: ${language}. Story Bible: ${JSON.stringify(storyBible)}. Beat Sheet: ${JSON.stringify(beatSheet)}.`,
+      `DRAFT:\n${String(story || "").slice(0, 18000)}`,
+      "Score Stakes, Pacing, Emotional Payoff, Dialogue, and Originality from 1 to 10. Any score below 7 fails. Identify only the weakest scene numbers and give precise rewrite instructions. Check for cliché summary morals, labelled emotion instead of physical action/subtext, flat or interchangeable dialogue, smooth sailing without reversals, and repetition. Return JSON only.",
+    ].join("\n\n"),
+    config: { responseMimeType: "application/json", responseSchema: CRITIC_SCHEMA, temperature: 0.1, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 900 },
+  });
+  const result = normalizeCritic(parseBoundedJson(response.text));
+  if (!result.specificCritique || !Number.isFinite(result.weakestScore)) throw new Error("CRITIC_JSON_INVALID");
+  return result;
+}
+
+export function buildTargetedRewriteFeedback(critic) {
+  const scenes = critic.weakestScenes.length ? `Rewrite only these weakest scenes: ${critic.weakestScenes.join(", ")}.` : "Rewrite only the weakest scenes identified by the critique.";
+  return `INDEPENDENT CRITIC FAILED THE DRAFT. ${scenes} Keep all strong scenes unchanged where possible. Scores — stakes ${critic.stakes}/10, pacing ${critic.pacing}/10, emotional payoff ${critic.emotionalPayoff}/10, dialogue ${critic.dialogue}/10, originality ${critic.originality}/10. Specific critique: ${critic.specificCritique}. Do not add a cliché moral; show emotion through physical action and subtext; keep dialogue punchy and character-specific.`;
+}

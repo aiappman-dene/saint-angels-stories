@@ -98,7 +98,6 @@ const MODE_LABELS = {
   adventure:      "library_mode_adventure",
   hero:           "library_mode_hero",
   feelings:       "library_mode_feelings",
-  today:          "library_mode_today",
   "family-magic": "library_mode_family_magic",
   keepsake:       "library_mode_keepsake",
   random:         "library_mode_random",
@@ -154,7 +153,7 @@ export function renderLibrary() {
   const name = child.name;
   const childInterests = Array.isArray(child.interests) ? child.interests : [];
 
-  const items = (name && name !== "a little one")
+  const items = (name && name !== t("child_fallback_name"))
     ? state.cachedLibrary
         .filter((s) => s && s.childName === name)
         .sort((a, b) => {
@@ -251,7 +250,6 @@ export function renderLibrary() {
         } catch { /* Offline: keep the saved original, never discard the story. */ }
       }
     };
-    void refreshTitles();
     void refreshTitles();
   }
 }

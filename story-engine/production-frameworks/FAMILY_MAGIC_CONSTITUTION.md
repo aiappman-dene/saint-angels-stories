@@ -1,6 +1,6 @@
 # FAMILY MAGIC CONSTITUTION
 ## Saint Angels Stories Family Warmth System
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 
@@ -22,8 +22,10 @@ The goal: when the child hears their real family member's name in the story, the
 
 ## FAMILY MEMBER RULES
 
+Family Magic does not mean every saved family profile appears in every story. Only participants explicitly selected for this story may appear. If no additional participant is selected, the child has a solo adventure supported by the feeling of family warmth.
+
 ### Appearance
-- Each family member appears at most **once** per story
+- Each explicitly selected family member appears at most **once** per story
 - Appearances are brief, warm, and purposeful
 - They appear at emotionally appropriate moments — never randomly
 

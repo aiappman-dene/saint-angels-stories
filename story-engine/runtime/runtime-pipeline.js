@@ -6,7 +6,7 @@
  *     ↓
  *   Runtime context (built per request)
  *     ↓
- *   Sonnet generation (prose execution)
+ *   Gemini 2.5 Flash generation (prose execution)
  *     ↓
  *   Story output
  *
@@ -31,13 +31,13 @@ export function isFrameworkSystemReady() {
 }
 
 /**
- * Get the locked Sonnet system prompt assembled from production frameworks.
+ * Get the locked Gemini system prompt assembled from production frameworks.
  * Returns null if frameworks are not ready (caller handles fallback).
  *
  * @returns {string|null}
  */
 export function getLockedSystemPrompt() {
-  return frameworkLoader.buildSonnetSystemPrompt();
+  return frameworkLoader.buildGeminiSystemPrompt();
 }
 
 /**

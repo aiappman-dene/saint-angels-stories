@@ -5,7 +5,7 @@ Scope: concise, sequential operational checklist to launch Saint Angels Stories 
 1) Preflight — required before any build
 - Confirm `.env` local secrets are NOT committed and `deploy.env.example` is copied to your host secrets store.
 - Confirm `android/.gitignore` excludes keystore and `google-services.json`.
-- Confirm `android/app/packageId` is `com.saintangelsstories.app` (see `capacitor.config.json`).
+- Confirm the customer package ID is `com.saintangelsstories.app`; the admin flavor is `com.saintangelsstories.app.admin`.
 
 2) Android signing (create & secure keystore)
 - Generate release keystore (example):
@@ -42,16 +42,17 @@ keytool -genkeypair -v \
 
 ```
 NODE_ENV=production
-PORT=3001
-BASE_URL=https://<cloud-run-service-url>
+APP_ENV=production
+PORT=8080
 BASE_URL=https://<cloud-run-service-url>
 ALLOWED_ORIGINS=https://<cloud-run-service-url>,https://localhost
-Google Gemini_API_KEY (or Gemini_API_KEY)
 FIREBASE_PROJECT_ID
-FIREBASE_PROJECT_ID
-Application Default Credentials  # newlines escaped per deploy.env.example
-STRIPE_SECRET
+GCP_PROJECT_ID
+Application Default Credentials
+STRIPE_SECRET_KEY
 STRIPE_WEBHOOK_SECRET
+GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app
+OTA_ENABLED=true|false
 ANDROID_SHA256_FINGERPRINT
 ```
 
@@ -59,7 +60,7 @@ ANDROID_SHA256_FINGERPRINT
 - Set the Cloud Run health check to `/health`.
 
 6) Stripe webhook setup
-- Add webhook in Stripe: `https://<BASE_URL>/stripe/webhook` and copy the signing secret to `STRIPE_WEBHOOK_SECRET`.
+- Add webhook in Stripe: `https://<cloud-run-service-url>/api/webhook` and copy the signing secret to `STRIPE_WEBHOOK_SECRET`.
 
 7) Deploy flow
 - Push `main` to GitHub, trigger Cloud Run deploy.
@@ -74,11 +75,11 @@ curl -sS https://<cloud-run-service-url>/health | jq .
 
 - Expected: `{"status":"ok", ...}` and `aiEnabled` `true` if AI key present.
 - Run a smoke test: generate one story end-to-end from an internal test account.
-- Confirm Stripe webhook events are received (check logs for `/stripe/webhook` handling).
+- Confirm Stripe webhook events are received (check logs for `/api/webhook` handling).
 
 9) Crashlytics validation (privacy-safe)
 - Ensure `android/app/google-services.json` is present during release build.
-- Build a signed release AAB: `./gradlew bundleRelease`.
+- Build the customer-only signed release artifacts: `./gradlew :app:bundleCustomerRelease :app:assembleCustomerRelease`.
 - Install to internal test device / internal test track.
 - Trigger synthetic native crash (see `docs/CRASHLYTICS_VALIDATION.md`) on a test device.
 - Verify crash appears in Firebase Console → Crashlytics within a few minutes.
@@ -100,7 +101,7 @@ curl -sS https://<cloud-run-service-url>/health | jq .
 - Keep rollback plan ready (Cloud Run rollback or Play Console deactivation).
 
 Appendix — quick command references
-- Build release (Android): `./gradlew bundleRelease`
+- Build release (Android): `./gradlew :app:bundleCustomerRelease :app:assembleCustomerRelease`
 - Compute SHA256: `./scripts/compute_sha256.sh path/to/jks alias`
 - Health check: `curl -sS https://<cloud-run-service-url>/health`
 

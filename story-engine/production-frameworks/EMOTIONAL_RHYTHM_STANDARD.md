@@ -1,6 +1,6 @@
 # EMOTIONAL RHYTHM STANDARD
 ## Saint Angels Stories Arc Architecture & Energy Management
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

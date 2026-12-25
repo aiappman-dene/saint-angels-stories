@@ -1,10 +1,16 @@
 apply plugin: 'com.android.application'
 
-// Apply Firebase plugins before the android {} block so the firebaseCrashlytics {}
-// DSL extension is registered and available when android {} is evaluated.
+// Apply Firebase plugins only to the customer variant. The admin APK uses
+// Firebase Web Auth from admin.html and has no native Firebase client.
+def requestedTasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
+def isAdminBuild = requestedTasks.any { it.contains('admin') }
+def isCustomerBuild = requestedTasks.any { it.contains('customer') }
+if (isAdminBuild && isCustomerBuild) {
+    throw new GradleException('Admin and customer variants must not be built together.')
+}
 try {
     def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
+    if (isCustomerBuild && servicesJSON.exists() && servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
         apply plugin: 'com.google.firebase.crashlytics'
     }
@@ -19,6 +25,9 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+if (isReleaseTask && !isCustomerBuild) {
+    throw new GradleException('Release builds must explicitly target the customer variant (for example :app:bundleCustomerRelease).')
+}
 if (isReleaseTask && !keystorePropertiesFile.exists()) {
     throw new GradleException('Release signing requires android/keystore.properties; refusing to build an unsigned production artifact.')
 }
@@ -29,6 +38,22 @@ if (isReleaseTask && !(System.getenv('ANDROID_VERSION_CODE') ?: '').isInteger())
 android {
     namespace = "com.saintangelsstories.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig true
+    }
+    flavorDimensions "edition"
+    productFlavors {
+        admin {
+            dimension "edition"
+            applicationIdSuffix ".admin"
+            versionNameSuffix "-admin"
+            buildConfigField "boolean", "ADMIN_APP", "true"
+        }
+        customer {
+            dimension "edition"
+            buildConfigField "boolean", "ADMIN_APP", "false"
+        }
+    }
     defaultConfig {
         applicationId "com.saintangelsstories.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -40,6 +65,7 @@ android {
         def configuredVersionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0"
         versionCode configuredVersionCode.toInteger()
         versionName configuredVersionName
+        buildConfigField "boolean", "ADMIN_APP", "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -68,7 +94,7 @@ android {
 
     // Upload ProGuard mapping files only when the operator supplies the
     // optional Google services configuration for a release build.
-    if (file('google-services.json').exists()) {
+    if (isCustomerBuild && file('google-services.json').exists()) {
         firebaseCrashlytics {
             mappingFileUploadEnabled true
             nativeSymbolUploadEnabled false
@@ -90,6 +116,7 @@ dependencies {
     implementation project(':capacitor-android')
     // Official Firebase SDK; only Play Integrity is packaged, never a debug provider.
     implementation "com.google.firebase:firebase-appcheck-playintegrity:19.0.1"
+    implementation "com.android.billingclient:billing:7.1.1"
     // Bundled identification; translation sends no family text to a server.
     implementation "com.google.mlkit:language-id:17.0.6"
     implementation "com.google.mlkit:translate:17.0.3"

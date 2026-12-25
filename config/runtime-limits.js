@@ -7,7 +7,7 @@
 
 export const RUNTIME_LIMITS = {
   // Story generation budget
-  storiesPerMonth:         40,
+  storiesPerMonth:         30,
   defaultStoryMaxWords:    900,
   familyMagicMaxWords:     900,
 
@@ -19,9 +19,6 @@ export const RUNTIME_LIMITS = {
 
   // Server concurrency
   maxConcurrentRequests:   3,
-
-  // Emergency budget shutoff (USD/month)
-  emergencyShutdownSpend:  100,
 
   // Per-IP rate limit (requests per hour)
   rateLimitPerHour:        20,

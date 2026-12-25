@@ -1,6 +1,6 @@
 # CINEMATIC PROSE STANDARD
 ## Saint Angels Stories Scene Construction & Transition System
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

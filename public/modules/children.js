@@ -12,6 +12,7 @@ import {
   getDoc,
   updateDoc,
   setDoc,
+  deleteDoc,
   deleteField,
 } from "../vendor/firebase/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
@@ -76,7 +77,7 @@ export function getSelectedChild() {
 
   return {
     ...child,
-    name: child.name || "a little one",
+    name: child.name || t("child_fallback_name"),
     age: Number(child.age) || 5,
     gender: (child.gender || "neutral").toLowerCase(),
     interests: interestsArray,
@@ -211,7 +212,7 @@ export function renderHeroSiblings() {
 
   const selectedNames = new Set(Array.from(list.querySelectorAll('input:checked'), (box) => box.value));
   list.innerHTML = "";
-  if (!child.name || child.name === "a little one" || siblings.length === 0) {
+  if (!child.name || child.name === t("child_fallback_name") || siblings.length === 0) {
     wrap.classList.add("hidden");
     return;
   }
@@ -228,7 +229,7 @@ export function renderHeroSiblings() {
     cb.dataset.gender = s.gender || "neutral";
     cb.checked = selectedNames.has(s.name);
     const nameSpan = document.createElement("span");
-    nameSpan.textContent = t("child_include_sibling", { name: s.name });
+    nameSpan.textContent = t("child_include_sibling", { name: formatName(s.name) });
     const metaSpan = document.createElement("span");
     metaSpan.className = "sibling-meta";
     metaSpan.textContent = s.age ? `(${rel}, ${s.age})` : `(${rel})`;
@@ -258,7 +259,7 @@ export function updateHeroSeriesLabel() {
   if (!label || !resetBtn) return;
 
   const child = getSelectedChild();
-  if (!child.name || child.name === "a little one") {
+  if (!child.name || child.name === t("child_fallback_name")) {
     label.textContent = t("series_start");
     resetBtn.classList.add("hidden");
     return;
@@ -266,12 +267,12 @@ export function updateHeroSeriesLabel() {
   const series = state.cachedSeries[child.name];
   const nightCount = series?.nightCount || 0;
   if (nightCount === 0) {
-    label.textContent = t("series_new", { name: child.name });
+    label.textContent = t("series_new", { name: formatName(child.name) });
     resetBtn.classList.add("hidden");
   } else {
     const nextNight = nightCount + 1;
     const title = series?.lastTitle ? t("series_last", { title: series.lastTitle }) : "";
-    label.textContent = t("series_night", { night: nextNight, name: child.name, last: title });
+    label.textContent = t("series_night", { night: nextNight, name: formatName(child.name), last: title });
     resetBtn.classList.remove("hidden");
   }
 }
@@ -279,8 +280,8 @@ export function updateHeroSeriesLabel() {
 /** Reset the series counter for the selected child (local + Firestore). */
 export async function resetHeroSeries() {
   const child = getSelectedChild();
-  if (!child.name || child.name === "a little one") return;
-  if (!confirm(t("series_reset_confirm", { name: child.name }))) return;
+  if (!child.name || child.name === t("child_fallback_name")) return;
+  if (!confirm(t("series_reset_confirm", { name: formatName(child.name) }))) return;
 
   delete state.cachedSeries[child.name];
   updateHeroSeriesLabel();
@@ -421,6 +422,7 @@ export async function saveChild() {
     pet: pet || "",
     bestFriend: bestFriend || "",
     favToy: favToy || "",
+    includeClassicTales: previousRecord?.includeClassicTales !== false,
   };
 
   const wasEditing = editingChildIndex !== null;
@@ -502,6 +504,16 @@ export async function loadChildren(snap) {
           id: child?.id || createChildId(),
         }))
       : [];
+    state.cachedEverlastingThreads = {};
+    await Promise.all(state.cachedChildren.map(async (child) => {
+      if (!child?.id) return;
+      try {
+        const threadSnap = await getDoc(doc(db, "users", state.currentUser.uid, "children", child.id, "everlastingThread", "current"));
+        if (threadSnap.exists()) state.cachedEverlastingThreads[child.id] = threadSnap.data();
+      } catch (error) {
+        console.warn("Everlasting thread load skipped:", error?.code || error?.message || error);
+      }
+    }));
     state.guestChildMode       = false;
     state.cachedStreaks          = data.streaks && typeof data.streaks === "object" ? data.streaks : {};
     state.cachedLibrary         = Array.isArray(data.library) ? data.library : [];
@@ -513,6 +525,7 @@ export async function loadChildren(snap) {
     state.cachedIsPremium       = !!(data.isPremium || data.isSubscribed);
     state.cachedStoriesRemaining = typeof data.storiesRemaining === "number" ? data.storiesRemaining : 0;
     state.shareAnonymousThemes  = data.shareAnonymousThemes === true;
+    state.includeClassicTales  = data.includeClassicTales !== false;
     state.storySensitivity = data.storySensitivity && typeof data.storySensitivity === "object"
       ? {
           avoidTopics: Array.isArray(data.storySensitivity.avoidTopics)
@@ -569,6 +582,15 @@ export async function saveContinuationToFirestore(continuationData) {
   try {
     const userRef = doc(db, "users", state.currentUser.uid);
     await updateDoc(userRef, { continuation: continuationData });
+    if (continuationData?.childId) {
+      await saveEverlastingThread(continuationData.childId, {
+        ...state.cachedEverlastingThreads[continuationData.childId],
+        paused: false,
+        updatedAt: new Date().toISOString(),
+        continuitySummary: continuationData.summary || "",
+        pendingChapter: continuationData,
+      });
+    }
   } catch (e) {
     console.error("Continuation save failed:", e.code || e.message);
   }
@@ -588,4 +610,39 @@ export async function clearContinuationFromFirestore() {
   } catch (e) {
     console.error("Continuation clear failed:", e.code || e.message);
   }
+}
+
+function everlastingThreadRef(childId) {
+  if (!state.currentUser || !childId) return null;
+  return doc(db, "users", state.currentUser.uid, "children", String(childId), "everlastingThread", "current");
+}
+
+export async function saveEverlastingThread(childId, threadData) {
+  if (!childId) return;
+  state.cachedEverlastingThreads[childId] = { ...state.cachedEverlastingThreads[childId], ...threadData };
+  try { localStorage.setItem(`everlastingThread:${childId}`, JSON.stringify(state.cachedEverlastingThreads[childId])); } catch {}
+  const ref = everlastingThreadRef(childId);
+  if (ref) await setDoc(ref, state.cachedEverlastingThreads[childId], { merge: true });
+}
+
+export async function setEverlastingThreadPaused(childId, paused) {
+  await saveEverlastingThread(childId, { paused: Boolean(paused), updatedAt: new Date().toISOString() });
+}
+
+export async function resetEverlastingThread(childId) {
+  const next = { childId, paused: false, chapterCount: 0, continuitySummary: "", chapters: [], updatedAt: new Date().toISOString() };
+  state.cachedEverlastingThreads[childId] = next;
+  state.cachedContinuation = null;
+  try { localStorage.removeItem(`everlastingThread:${childId}`); } catch {}
+  const ref = everlastingThreadRef(childId);
+  if (ref) await setDoc(ref, next);
+  if (state.currentUser) await updateDoc(doc(db, "users", state.currentUser.uid), { continuation: deleteField() });
+}
+
+export async function deleteEverlastingThread(childId) {
+  delete state.cachedEverlastingThreads[childId];
+  if (state.cachedContinuation?.childId === childId) state.cachedContinuation = null;
+  try { localStorage.removeItem(`everlastingThread:${childId}`); } catch {}
+  const ref = everlastingThreadRef(childId);
+  if (ref) await deleteDoc(ref);
 }

@@ -1,6 +1,6 @@
 # SENSORY ORCHESTRATION STANDARD
 ## Saint Angels Stories Atmosphere & Immersion System
-### Authored by Gemini Opus | Locked for Sonnet Runtime
+### Runtime: Gemini 2.5 Flash
 
 ---
 

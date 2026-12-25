@@ -29,13 +29,15 @@
     .loading-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.4);
+      z-index: 10000;
+      isolation: isolate;
+      background: #050714 !important;
     }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Lexend:wght@400;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles/app-rebuild.css?v=20261209f" />
+  <link rel="stylesheet" href="/styles/app-rebuild.css?v=20261221a" />
   <link rel="modulepreload" href="/app.js?v=20261209f" crossorigin="anonymous" />
   <script type="module" src="/consent.js"></script>
 </head>
@@ -56,9 +58,32 @@
         <p class="welcome-body" data-i18n="welcome_body">Bedtime stories create memories that last a lifetime. We've built something magical — original, personal stories starring your child, ready in seconds.</p>
         <div class="welcome-closing" data-i18n="welcome_closing">Your story starts tonight. 🌙</div>
         <button id="welcomeBeginBtn" class="welcome-begin-btn" data-i18n="welcome_begin_btn">Begin ✨</button>
+        </div>
       </div>
     </div>
-  <div class="app-shell">
+
+    <div id="everlastingSetupModal" class="everlasting-setup-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="everlastingSetupTitle" aria-hidden="true">
+      <div class="everlasting-setup-card">
+        <button type="button" class="fm-modal-close" data-action="closeEverlastingSetup" aria-label="Close" data-i18n-aria="static_index_close">&#10005;</button>
+        <div class="everlasting-setup-icon" aria-hidden="true">🌙</div>
+        <h2 id="everlastingSetupTitle" data-i18n="worlds_title">Everlasting Story</h2>
+        <p id="everlastingSetupChild" class="everlasting-setup-child"></p>
+        <p class="everlasting-setup-question" data-i18n="create_hint">What should the story be about tonight?</p>
+        <label class="sr-only" for="everlastingInterestInput" data-i18n="interests_placeholder">Interests</label>
+        <input id="everlastingInterestInput" class="text-input" type="text" maxlength="160" data-i18n-ph="interests_placeholder" placeholder="Interests (e.g. dinosaurs, fairies, space)" autocomplete="off" />
+        <p class="everlasting-setup-hint" data-i18n="add_child_hint">Stories are personalised to their age, interests, and appearance.</p>
+        <div class="everlasting-setup-worlds">
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="toyland" data-i18n="world_toyland">Toyland</button>
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="dragon" data-i18n="world_dragon">Dragon</button>
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="ocean" data-i18n="world_ocean">Ocean</button>
+          <button type="button" class="sg-chip everlasting-world-choice" data-world="candy-planet" data-i18n="world_candy_planet">Candy Planet</button>
+        </div>
+        <div class="everlasting-setup-actions">
+          <button type="button" class="btn ghost" data-action="closeEverlastingSetup" data-i18n="back_btn">← Back</button>
+          <button type="button" class="btn primary" data-action="confirmEverlastingSetup" data-i18n="continue_btn">Continue</button>
+        </div>
+      </div>
+    </div>
 
     <!-- ================================================================== -->
     <!-- AUTH PAGE                                                           -->
@@ -80,7 +105,7 @@
               <button type="button" class="btn secondary" data-action="signup" data-i18n="sign_up">Sign Up</button>
               <button type="button" class="btn primary" data-action="login" data-i18n="log_in">Log In</button>
             </div>
-            <button type="button" id="authSubscribeBtn" class="btn primary btn-lg" data-action="buyPremium" data-i18n="auth_subscription_btn">&#127769; Subscribe for immediate access — £5.99/month</button>
+            <button type="button" id="authSubscribeBtn" class="btn primary btn-lg" data-action="buyOneStory" data-i18n="auth_subscription_btn">&#10024; Try 3 amazing stories — 99p</button>
             <button type="button" class="forgot-link" data-action="resetPassword" data-i18n="forgot_password">Forgot password?</button>
           </form>
 
@@ -209,20 +234,22 @@
         <div id="paywallCard" class="card paywall-card hidden">
           <h2>&#10024; <span data-i18n="paywall_h2">Magical stories, night after night</span></h2>
           <p class="paywall-sub" data-i18n="paywall_sub">Create ongoing adventures that continue where they left off.</p>
-          <p class="hint" data-i18n="paywall_hint_home">40 premium story adventures a month &mdash; starring your child by name &mdash; with memory, continuity, and a world that grows with every night.</p>
+          <p class="hint" data-i18n="paywall_hint_home">30 premium story adventures a month &mdash; starring your child by name &mdash; with memory, continuity, and a world that grows with every night.</p>
           <button id="subscribeBtn" class="btn primary btn-lg" data-action="buyPremium" data-i18n="subscribe_home_btn">&#127769; Start the adventure &mdash; &pound;5.99/month</button>
-          <p class="paywall-perks-note" data-i18n="paywall_perks_note1">40 adventures/month &middot; Story continuity &middot; Premium memory &middot; No ads</p>
+          <p class="paywall-perks-note" data-i18n="paywall_perks_note1">30 adventures/month &middot; Story continuity &middot; Premium memory &middot; No ads</p>
           <p class="paywall-conversion" data-i18n="paywall_conversion">The full Saint Angels Stories experience &#10024;</p>
           <p class="paywall-divider" data-i18n="paywall_divider">or taste the magic first</p>
           <button id="oneOffBtn" class="btn secondary btn-lg" data-action="buyOneStory" data-i18n="oneoff_home_btn">&#9733; Magical sample story &mdash; 99p</button>
           <p class="paywall-perks-note" data-i18n="paywall_perks_note2">One bedtime taster &middot; Starring your child &middot; Preview the full magic</p>
           <button id="packBtn" class="btn ghost btn-lg paywall-pack hidden" data-action="buyPack" data-i18n="pack_home_btn">&#10024; 10 more bedtime stories &mdash; &pound;1.99</button>
+          <button class="btn ghost btn-sm" data-action="restorePurchases" data-i18n="restore_purchases">Restore Purchases</button>
           <p class="hint paywall-note" data-i18n="paywall_note">Your saved stories stay yours &mdash; readable anytime.</p>
         </div>
 
         <!-- Welcome banner (first-time / no children) -->
         <div id="welcomeBanner" class="card welcome-banner hidden">
-          <h2 data-i18n="welcome_title">Welcome to Saint Angels Stories &#9733;</h2>
+        <h2 data-i18n="welcome_title">Welcome to Saint Angels Stories &#9733;</h2>
+        <p class="welcome-banner-subtitle" data-i18n="static_brand_name">Saint Angels Stories</p>
           <p class="hint" data-i18n="welcome_hint">Add your first child to start creating magical stories.</p>
           <button type="button" class="btn primary" data-action="navigate" data-arg="children" data-i18n="add_first_child">Add Your First Child</button>
           <button type="button" class="btn ghost skip-profile-btn" data-action="skipChildProfile" data-i18n="skip_profile">Skip for now — surprise me with a random hero</button>
@@ -294,31 +321,20 @@
             </div>
           </div>
 
-          <!-- Magical Worlds -->
-          <div class="sg-worlds">
-            <h3>&#127757; <span data-i18n="worlds_title">Magical Worlds</span> <span style="font-size:0.72em;color:rgba(255,255,255,0.4);font-weight:600;" data-i18n="worlds_example">(for example)</span></h3>
-            <div class="sg-chip-row">
-              <button class="sg-chip" data-action="startWorld" data-arg="toyland" data-i18n="world_toyland">Toyland</button>
-              <button class="sg-chip" data-action="startWorld" data-arg="dragon" data-i18n="world_dragon">Dragon</button>
-              <button class="sg-chip" data-action="startWorld" data-arg="ocean" data-i18n="world_ocean">Ocean</button>
-              <button class="sg-chip" data-action="startWorld" data-arg="candy-planet" data-i18n="world_candy_planet">Candy Planet</button>
-            </div>
-          </div>
+		  <!-- Everlasting Story feature -->
+		  <div class="sg-worlds everlasting-feature-card">
+		    <h3>&#127757; <span data-i18n="worlds_title">Everlasting Story</span></h3>
+		    <p class="everlasting-feature-subtitle" data-i18n="worlds_instruction">One ongoing adventure that grows every night. Choose a starting world below or add your child’s favourite interests to begin.</p>
+		    <div class="sg-chip-row everlasting-world-pills">
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="toyland" data-i18n="world_toyland">Toyland</button>
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="dragon" data-i18n="world_dragon">Dragon</button>
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="ocean" data-i18n="world_ocean">Ocean</button>
+		      <button class="sg-chip everlasting-world-pill" data-action="startWorld" data-arg="candy-planet" data-i18n="world_candy_planet">Candy Planet</button>
+		      <button class="sg-chip everlasting-world-pill everlasting-interests-pill" data-action="startWorld" data-arg="toyland" data-i18n="worlds_add_interests">+ Add interests</button>
+		    </div>
+		    <button id="continueStoryBtn" class="btn secondary btn-sm continue-sequel hidden" data-action="continueLastStory" data-i18n="continue_sequel_btn">&#10024; Continue the Everlasting Story tonight</button>
+		  </div>
 
-        </div>
-
-        <!-- ── CONTINUE YOUR LAST STORY ── -->
-        <div id="continueSection" class="continue-section hidden">
-          <h2 class="section-title" data-i18n="continue_section_title">Continue Your Last Story</h2>
-          <div class="continue-card" id="continueCard">
-            <div class="continue-thumbs" id="continueThumbs"></div>
-            <div class="continue-info">
-              <strong id="continueTitle" data-i18n-initial="static_index_continuetitle">Loading&hellip;</strong>
-              <p id="continueMeta" data-i18n-initial="static_index_continuemeta">Your last story</p>
-            </div>
-            <button class="continue-play" id="continuePlayBtn" aria-label="Re-read story" data-i18n-aria="reread_story">&#9654;</button>
-          </div>
-          <button id="continueStoryBtn" class="btn secondary btn-sm continue-sequel hidden" data-action="continueLastStory" data-i18n="continue_sequel_btn">&#10024; Continue the adventure tonight</button>
         </div>
 
       </div>
@@ -381,38 +397,6 @@
           <input id="createIdea" type="text" placeholder="e.g. a brave princess who saves her baby dragon" data-i18n-ph="create_placeholder" maxlength="200" />
           <input id="createLength" type="hidden" value="medium" />
           <button type="button" id="generateCreateBtn" class="btn primary btn-lg" data-action="handleGenerate" data-arg="create" data-i18n="create_btn">Create My Story</button>
-        </div>
-
-      </div>
-    </div>
-
-    <!-- ================================================================== -->
-    <!-- STORY FROM TODAY PAGE                                               -->
-    <!-- ================================================================== -->
-    <div id="pageToday" class="page hidden">
-      <div class="page-scroll">
-
-        <div class="page-header">
-          <button type="button" class="back-btn" data-action="navigate" data-arg="home" data-i18n="back_btn">&#8592; Back</button>
-          <h2 class="page-title" data-i18n="today_page_title">Story From Today</h2>
-          <span class="page-header-spacer"></span>
-        </div>
-
-        <div class="card">
-          <p id="todayChildLabel" class="child-label"></p>
-          <p class="hint" data-i18n="today_hint">Share 2–3 moments from today. We'll weave them into a calming bedtime story so your child feels heard and ready for sleep.</p>
-          <textarea id="todayBeats" placeholder="e.g. Sophia fell off her bike but was very brave, we had ice cream in the park, she helped her little brother with his puzzle" data-i18n-ph="today_placeholder" maxlength="400" rows="3"></textarea>
-          <select id="todayMood" aria-label="Overall tone of today" data-i18n-aria="today_mood_default">
-            <option value="" selected data-i18n="today_mood_default">How did today feel? (optional)</option>
-            <option value="joyful" data-i18n="mood_joyful">Joyful &amp; happy</option>
-            <option value="brave" data-i18n="mood_brave">Brave &amp; proud</option>
-            <option value="nervous" data-i18n="mood_nervous">Nervous or worried</option>
-            <option value="tired" data-i18n="mood_tired">Tired or grumpy</option>
-            <option value="exciting" data-i18n="mood_exciting">Busy &amp; exciting</option>
-            <option value="quiet" data-i18n="mood_quiet">Quiet &amp; gentle</option>
-            <option value="mixed" data-i18n="mood_mixed">A mix of feelings</option>
-          </select>
-          <button type="button" id="generateTodayBtn" class="btn primary btn-lg" data-action="handleGenerate" data-arg="today" data-i18n="today_btn">Turn Today into a Story</button>
         </div>
 
       </div>
@@ -556,6 +540,16 @@
           <p class="hint" data-i18n="topics_to_avoid_note">Separate topics with commas. Names and private family details are not stored here.</p>
         </div>
 
+        <div class="card">
+          <h2 data-i18n="classic_tales_heading">Classic tale inspiration</h2>
+          <p class="hint" data-i18n="classic_tales_hint">About 1 in 5 stories may gently reimagine a public-domain moral or faith-inspired tale, with your child as the hero. The rest are wholly original adventures.</p>
+          <label class="toggle-label">
+            <input type="checkbox" id="classicTalesToggle" />
+            <span class="toggle-slider"></span>
+            <span data-i18n="include_classic_tales">Include classic tale inspiration</span>
+          </label>
+        </div>
+
         <div class="card safety-card">
           <h2>&#128274; <span data-i18n="safety_heading">How Saint Angels Stories keeps your child safe</span></h2>
           <p class="hint" data-i18n="safety_subtitle">Four layers of protection, always on.</p>
@@ -628,7 +622,6 @@
           <h3 data-i18n="static_index_2_what_we_collect">2. What We Collect</h3>
           <p><strong data-i18n="static_index_account">Account:</strong> <span data-i18n="static_index_your_email_address_your_password_is_managed_by_firebase_authentica">Your email address. Your password is managed by Firebase Authentication and is never visible to us.</span></p>
           <p><strong data-i18n="static_index_child_profiles">Child profiles:</strong> <span data-i18n="static_index_first_name_age_gender_interests_and_optionally_a_brief_appearance">First name, age, gender, interests, and optionally a brief appearance description &mdash; used only to personalise stories, stored only in your private account.</span></p>
-          <p><strong data-i18n="static_index_story_from_today">Story from Today:</strong> <span data-i18n="static_index_the_day_summary_you_enter_is_sent_to_our_ai_to_generate_a_story">The day-summary you enter is sent to our AI to generate a story.</span> <strong data-i18n="static_index_we_do_not_store_this_text_after_the_story_is_generated">We do not store this text after the story is generated.</strong></p>
           <p><strong data-i18n="static_index_saved_stories">Saved stories:</strong> <span data-i18n="static_index_stories_you_save_to_your_library_are_stored_in_your_account_and_ar">Stories you save to your Library are stored in your account and are never visible to other users.</span></p>
           <p><strong data-i18n="static_index_usage_counters">Usage counters:</strong> <span data-i18n="static_index_story_generation_count_and_reading_streak_used_to_manage_your_subs">Story generation count and reading streak, used to manage your subscription. No behavioural tracking, no location, no device identifiers.</span></p>
           <p><strong data-i18n="static_index_payment">Payment:</strong> <span data-i18n="static_index_stripe_processes_payments_we_store_only_a_stripe_customer_id_never">Stripe processes payments. We store only a Stripe Customer ID &mdash; never your card number or CVV.</span></p>
@@ -784,7 +777,7 @@
         <span class="nav-icon">&#128218;</span>
         <span class="nav-label" data-i18n="library_nav">Library</span>
       </button>
-      <button type="button" class="nav-create" aria-label="Create story" data-i18n-aria="nav_create_aria" data-action="navigate" data-arg="today">+</button>
+      <button type="button" class="nav-create" aria-label="Create story" data-i18n-aria="nav_create_aria" data-action="navigate" data-arg="create">+</button>
       <button type="button" class="nav-item" data-page="children" data-action="navigate" data-arg="children">
         <span class="nav-icon">&#128100;</span>
         <span class="nav-label" data-i18n="child_nav">Children</span>
@@ -865,35 +858,15 @@
         <button class="btn primary btn-lg" data-action="handleSubscribe" data-arg="subscription" data-i18n="static_index_start_the_adventure_5_99_month">
           &#127769; Start the adventure &mdash; &pound;5.99&thinsp;/&thinsp;month
         </button>
-        <p class="paywall-perks-note" data-i18n="static_index_40_adventures_month_story_continuity_keepsake_rewards_no_ads">40 adventures/month &middot; Story continuity &middot; Keepsake rewards &middot; No ads</p>
+        <p class="paywall-perks-note" data-i18n="static_index_40_adventures_month_story_continuity_keepsake_rewards_no_ads">30 adventures/month &middot; Story continuity &middot; Keepsake rewards &middot; No ads</p>
 
         <button class="btn secondary btn-lg" data-action="handleSubscribe" data-arg="pack" data-i18n="static_index_10_more_bedtime_stories_1_99">
           &#10024; 10 more bedtime stories &mdash; &pound;1.99
         </button>
 
-        <button class="btn ghost" data-action="closePaywall" data-i18n="static_index_maybe_later">Maybe later</button>
-      </div>
-    </div>
+        <button class="btn ghost btn-sm" data-action="restorePurchases" data-i18n="restore_purchases">Restore Purchases</button>
 
-    <!-- ================================================================== -->
-    <!-- STORY OUTPUT (overlays after generation)                            -->
-    <!-- ================================================================== -->
-    <div id="storyCard" class="page hidden">
-      <div class="page-scroll">
-        <div class="page-header">
-          <button type="button" class="back-btn" data-action="closeStoryCard" data-i18n="back_btn">&#8592; Back</button>
-          <h2 class="page-title" data-i18n="your_story">Your Story</h2>
-          <span class="page-header-spacer"></span>
-        </div>
-        <div class="card">
-          <h2 id="storyTitle" data-i18n-initial="static_index_storytitle">Your Story</h2>
-          <p class="hint" data-i18n="static_index_ai_generated_story_please_review_it_before_saving_or_sharing">AI-generated story · Please review it before saving or sharing.</p>
-          <div id="storyOutput" class="story-output"></div>
-          <div class="story-actions">
-            <button type="button" class="btn primary" data-action="enterReadingMode" data-i18n="read_story">Read Story</button>
-            <button type="button" id="saveToLibraryBtn" class="btn secondary hidden" data-action="saveCurrentStoryToLibrary" data-i18n="save_to_library">&#9733; Save to Library</button>
-          </div>
-        </div>
+        <button class="btn ghost" data-action="closePaywall" data-i18n="static_index_maybe_later">Maybe later</button>
       </div>
     </div>
 
@@ -916,6 +889,7 @@
       <h1 id="readingTitle" class="reading-title"></h1>
       <p class="reading-subtitle" data-i18n="reading_subtitle">A story made just for you</p>
       <div id="readingText" class="reading-text"></div>
+      <button id="saveToLibraryBtn" type="button" class="btn secondary save-btn hidden" data-action="saveCurrentStoryToLibrary" data-i18n="save_to_library">&#9733; Save to Library</button>
       <button id="saveProgressBtn" class="btn secondary save-btn hidden" data-i18n="continue_tomorrow">Continue Tomorrow</button>
       <button data-i18n="reader_share_story" data-i18n-aria="reader_share_story_aria" id="shareStoryBtn" class="btn ghost share-btn hidden" aria-label="Share this story">&#128139; Share this story</button>
     </div>
@@ -951,25 +925,25 @@
       <div class="fm-section">
         <h3 class="fm-section-title" data-i18n="static_index_what_cozy_thing_comes_on_adventures_too">What cozy thing comes on adventures too?</h3>
         <div class="fm-comfort-grid">
-          <button class="fm-comfort-item" data-item="favourite blanket" data-action="toggleFmComfortItem" data-i18n="static_index_favourite_blanket">🛏️ Favourite blanket</button>
-          <button class="fm-comfort-item" data-item="teddy bear" data-action="toggleFmComfortItem" data-i18n="static_index_teddy_bear">🧸 Teddy bear</button>
-          <button class="fm-comfort-item" data-item="night light" data-action="toggleFmComfortItem" data-i18n="static_index_night_light">🌟 Night light</button>
-          <button class="fm-comfort-item" data-item="favourite toy" data-action="toggleFmComfortItem" data-i18n="static_index_favourite_toy">🧩 Favourite toy</button>
-          <button class="fm-comfort-item" data-item="moon mobile" data-action="toggleFmComfortItem" data-i18n="static_index_moon_mobile">🌙 Moon mobile</button>
-          <button class="fm-comfort-item" data-item="favourite book" data-action="toggleFmComfortItem" data-i18n="static_index_favourite_book">📖 Favourite book</button>
+          <button class="fm-comfort-item" data-item="favourite blanket" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_favourite_blanket">🛏️ Favourite blanket</button>
+          <button class="fm-comfort-item" data-item="teddy bear" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_teddy_bear">🧸 Teddy bear</button>
+          <button class="fm-comfort-item" data-item="night light" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_night_light">🌟 Night light</button>
+          <button class="fm-comfort-item" data-item="favourite toy" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_favourite_toy">🧩 Favourite toy</button>
+          <button class="fm-comfort-item" data-item="moon mobile" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_moon_mobile">🌙 Moon mobile</button>
+          <button class="fm-comfort-item" data-item="favourite book" data-action="toggleFmComfortItem" aria-pressed="false" data-i18n="static_index_favourite_book">📖 Favourite book</button>
         </div>
       </div>
 
       <!-- Section 3: Cozy feeling -->
       <div class="fm-section">
         <h3 class="fm-section-title" data-i18n="static_index_what_makes_bedtime_feel_warm_and_safe">What makes bedtime feel warm and safe?</h3>
-        <input id="fmCozyFeeling" class="fm-input fm-input-full" type="text" placeholder="e.g. Snuggled up with a hot chocolate" maxlength="100" data-i18n-ph="static_index_fmcozyfeeling_placeholder" />
+        <input id="fmCozyFeeling" class="fm-input fm-input-full" type="text" placeholder="e.g., Snuggled up with hot cocoa" maxlength="100" data-i18n-ph="static_index_fmcozyfeeling_placeholder" />
       </div>
 
       <!-- Section 4: Magical place -->
       <div class="fm-section">
         <h3 class="fm-section-title" data-i18n="static_index_what_magical_place_feels_most_exciting">What magical place feels most exciting?</h3>
-        <input id="fmMagicalPlace" class="fm-input fm-input-full" type="text" placeholder="e.g. The Whispering Forest, the stars" maxlength="100" data-i18n-ph="static_index_fmmagicalplace_placeholder" />
+        <input id="fmMagicalPlace" class="fm-input fm-input-full" type="text" placeholder="e.g., The Whispering Forest" maxlength="100" data-i18n-ph="static_index_fmmagicalplace_placeholder" />
       </div>
 
       <button class="btn primary fm-save-btn" data-action="saveFamilyMagicSetup" data-i18n="static_index_start_the_adventure">&#10024; Start the adventure</button>
@@ -979,6 +953,7 @@
   <script src="/runtime-config.js"></script>
   <script src="/native-billing.js"></script>
   <script src="/native-android.js"></script>
+  <script src="/ota-updater.js"></script>
   <script src="/offline-library.js"></script>
   <script src="/parental-gate.js"></script>
   <script src="/crashlytics.js" defer></script>

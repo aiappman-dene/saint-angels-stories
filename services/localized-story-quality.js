@@ -21,12 +21,12 @@ export function scoreLocalizedStoryQuality(story, inputs = {}, { safe = true } =
   const paragraphs = text.split(/\n\s*\n/u).filter(Boolean);
   const ending = lower.slice(Math.floor(lower.length * 0.7));
   const count = countContentWords(text, language);
-  const bounds = inputs.length === "short" || inputs.storyType === "oneoff-sample"
-    ? { min: 180, max: 900 } : { min: 300, max: 1600 };
+  const bounds = { min: 750, targetMin: 800, targetMax: 1000, max: 1050 };
   const checks = [
-    [count >= bounds.min && count <= bounds.max, "produce a complete age-appropriate story, not a fragment"],
+    [count >= bounds.min && count <= bounds.max, "produce a complete 750-1050 word story, targeting 800-1000 words, not a fragment"],
     [Boolean(inputs.name) && lower.includes(String(inputs.name).toLowerCase()), "preserve the selected child's name"],
-    [signals?.agency.some((signal) => lower.includes(signal)), "give the child an active choice or observation"],
+    [signals?.agency?.some((signal) => lower.includes(signal)), "give the child an active choice or observation"],
+    [/(["“”«»]).{2,}?["“”«»]|^[^\n]{0,80}:/mu.test(text), "include natural spoken character dialogue"],
     [signals?.calm.filter((signal) => lower.includes(signal)).length >= 2, "add natural localized warmth and calm"],
     [paragraphs.length >= 5 && paragraphs.every((paragraph) => paragraph.length >= 25), "preserve five substantial sections"],
     [signals?.calm.some((signal) => ending.includes(signal)), "complete the localized sleepy ending"],
@@ -37,5 +37,12 @@ export function scoreLocalizedStoryQuality(story, inputs = {}, { safe = true } =
   ];
   for (const [passed, reason] of checks) if (!passed) reasons.push(reason);
   const score = checks.filter(([passed]) => passed).length;
-  return { score, passed: score >= 8 && checks[6][0] && checks[8][0], reasons, language };
+  return {
+    score,
+    // Length, dialogue, requested script, and safety are non-negotiable even
+    // when the remaining rubric signals are strong.
+    passed: score >= 8 && checks[0][0] && checks[3][0] && checks[7][0] && checks[9][0],
+    reasons,
+    language,
+  };
 }
