@@ -1,5 +1,9 @@
-// Generated for the native Android build.
-window.API_BASE_URL = "https://story-api-staging-flnrvl2tnq-nw.a.run.app";
+// Generated for the production native Android build.
+window.SAINT_ANGELS_ENVIRONMENT = "production";
+window.API_BASE_URL = "https://saint-angels-stories-api-flnrvl2tnq-nw.a.run.app";
+window.SAINT_ANGELS_OTA_ENABLED = false;
+window.SAINT_ANGELS_OTA_MANIFEST_URL = "";
+window.SAINT_ANGELS_OTA_CHANNEL = "production";
 window.__FIREBASE_CONFIG__ = {
   "apiKey": "AIzaSyA0CNcCG_11yVaEBLTok7TjjzafrSHYG_o",
   "authDomain": "saint-angels-stories.firebaseapp.com",

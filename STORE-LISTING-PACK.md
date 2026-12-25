@@ -5,6 +5,10 @@
 **Package:** `com.saintangelsstories.app`
 **Staging status:** This pack is for pre-launch preparation. It does not enable production billing or deploy production services.
 
+**Registered business:** [INSERT_UK_LTD_NAME]
+**Companies House number:** [INSERT_COMPANY_NUMBER]
+**Support email:** [INSERT_SUPPORT_EMAIL]
+
 ## Before submitting
 
 Replace the legal business name, registered address, support URL, and final production URLs after the UK company is registered. Confirm every Data Safety answer against the exact production build, enabled SDKs, retention settings, and Google Play Billing configuration before submitting. The answers below describe the current application design and are a submission draft, not legal advice.
@@ -55,7 +59,7 @@ Declare purchase history and purchase/subscription information when the live Bil
 - **Purchases:** Purchases are controlled by Google Play and should be protected by the account-holder's device and Play settings.
 - **AI-generated content:** Stories are generated for family reading, filtered by server-side safety rules, and should be reviewed by the parent or guardian.
 - **Privacy links:** Publish `https://YOUR_PRODUCTION_HOST/privacy.html` and `https://YOUR_PRODUCTION_HOST/delete-account.html` before submission.
-- **Support contact:** Replace `support@saintangelsstories.com` with the monitored support address if the final business address changes.
+- **Support contact:** [INSERT_SUPPORT_EMAIL]
 
 ## Store listing limits
 

@@ -65,8 +65,8 @@
       "size": 3921
     },
     "delete-account.html": {
-      "sha256": "6e2255c5d05f63245e8121500244fa2b27caf89ac85e8ec8e65120233e114327",
-      "size": 2509
+      "sha256": "0677f59c427b45669cebf153b697347245c4fe3a4fe43bd96e25cf4094cc0721",
+      "size": 2685
     },
     "error-boundary.js": {
       "sha256": "fa444a8555db5a752840695469fdca9dc4111258dc4544b1c9ccd28a736ea0b3",
@@ -101,8 +101,8 @@
       "size": 64115
     },
     "index.html": {
-      "sha256": "fc9ce7207bca490ccc6d1dad4ef32f41f9549eb95c73a6d16b941391ee1f7b0d",
-      "size": 74114
+      "sha256": "bf6dfdec432802055e42cd20000a1167d90841ebebb317b7a983129cebb606ea",
+      "size": 74472
     },
     "manifest.json": {
       "sha256": "55b02d20a64bea8b7963900f5b89bde4972ef0ba54ae4bf9f89fbd527535f8c7",
@@ -201,12 +201,12 @@
       "size": 2626
     },
     "privacy.html": {
-      "sha256": "a719ef17a0d300f565d597bd2aeb116a9f8bc7b5abd5145fdf76f02e2b7ee6a1",
-      "size": 18115
+      "sha256": "252cd31583288e8bb004edcaa6d9e75376927c745945ac664309a7f6dd7819c1",
+      "size": 18275
     },
     "runtime-config.js": {
-      "sha256": "a11432ced5f473a5ebf8c7e648fa85c84f232ca8c2f0c94d72aceb8385dd82b1",
-      "size": 463
+      "sha256": "f046e4e6050b17c325da858a73255ad3817c368c9d910fb4b12a044254047c81",
+      "size": 661
     },
     "static-localization.js": {
       "sha256": "068388fd00b0b7e07d78a3ab0d4aa1e52824e049be812dd0c72d5b708050e7ed",
@@ -241,12 +241,12 @@
       "size": 7624
     },
     "terms.html": {
-      "sha256": "253fc939d25476bca8c3ea2c3dc19997a0188604b65bcbf0048ddf69153a3974",
-      "size": 2859
+      "sha256": "40115df042388f2e967a0964fb338627a5d9257c907911adf44ea8c7fb822fe9",
+      "size": 3033
     },
     "trust.html": {
-      "sha256": "0b0392fd200608f93d760c1adc2f0b02e7e53d2114abce5a8103806f6c619bf3",
-      "size": 3761
+      "sha256": "c49f603e634d7b6f2005b44a5112b307654e6b80eefeb9ae26f8a08fdf87e4ba",
+      "size": 3745
     },
     "vendor/firebase/10.12.5/LICENSE": {
       "sha256": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687",
