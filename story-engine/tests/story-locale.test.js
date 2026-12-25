@@ -54,7 +54,7 @@ await assert.rejects(generateStory({ runtimeContext: { language: "ja", name: "Mi
 if (noKey !== undefined) process.env.GEMINI_API_KEY = noKey;
 const prose = "Mia remarque une étoile.\n\nLa nuit est calme et douce.";
 assert.equal((await applyPostProcessing({ story: prose, language: "fr", childName: "Mia" })).story, prose, "Localized postprocessing must never append an English ending");
-const french = Array.from({ length: 5 }, (_, i) => Array(10).fill(`Mia remarque une étoile et choisit de l’aider. « Regarde », dit Mia. La nuit est douce et calme, et le sommeil arrive doucement ${i}.`).join(" ")).join("\n\n");
+  const french = Array.from({ length: 5 }, (_, i) => Array(8).fill(`Mia remarque une étoile et choisit de l’aider. « Regarde », dit Mia. La nuit est douce et calme, et le sommeil arrive doucement ${i}.`).join(" ")).join("\n\n");
 const score = scoreLocalizedStoryQuality(french, { language: "fr", name: "Mia", interests: "stars" });
 assert.equal(score.passed, true, `French story must not fail English agency/interest matching: ${score.reasons}`);
 assert.equal(scoreLocalizedStoryQuality(french + " The child was safe and they had found their way with a friend.", { language: "fr", name: "Mia" }).passed, false);

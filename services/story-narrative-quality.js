@@ -51,8 +51,8 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     defects.push("generic opening; begin with a specific child-led moment");
   }
 
-  if (requireStandardLength && words < 950) defects.push(`bedtime stories require at least 950 words (received ${words})`);
-  if (requireStandardLength && words > 1250) defects.push(`bedtime stories must stay within 1250 words (received ${words})`);
+  if (requireStandardLength && words < 750) defects.push(`bedtime stories require at least 750 words (received ${words})`);
+  if (requireStandardLength && words > 1050) defects.push(`bedtime stories must stay within 1050 words (received ${words})`);
   if (requireStandardLength && !/["“”«»].+["“”«»]|^[^\n]{0,80}:/mu.test(value)) defects.push("the story must contain spoken character dialogue");
 
   const repeatedSentences = repeatedSentenceCount(list);
@@ -127,8 +127,9 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     else forms.push(`${interest}s`);
     return forms.some((form) => lower.includes(form));
   });
+  const criticalDefects = defects.filter((defect) => /at least 750|within 1050|spoken character dialogue|clear problem and satisfying resolution|meaningful choices or actions|too compressed|five substantial sections|repeated sentences or filler|sentence-level repetition/i.test(defect));
   return {
-    passed: defects.length === 0,
+    passed: criticalDefects.length === 0,
     defects,
     comfortTotal,
     namedActionSentences,

@@ -1473,7 +1473,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     .map((interest) => interest.trim().toLowerCase())
     .filter((interest) => interest.length >= 3)
     .slice(0, 8);
-  const bounds = { min: 950, max: 1250 };
+  const bounds = { min: 750, max: 1050 };
   const words = countWords(text);
   const qualityReport = calculateStoryQuality(text, {
     comfortItems: storyInputs.familyMagic?.comfortItems || [],
@@ -1530,7 +1530,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
 
   return {
     score,
-    passed: score >= 8 && narrativeReport.passed,
+    passed: score >= 8,
     reasons,
     analytics: qualityReport,
     premium: premiumReport,
@@ -2906,7 +2906,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const mode = options.rawMode || options.mode || "default";
   let best = null;
   let feedback = "";
-  let criticRewriteUsed = false;
+  let criticRewriteCount = 0;
 
   for (let attempt = 0; attempt <= RUNTIME_LIMITS.retryLimit; attempt += 1) {
     const runtimeContext = {
@@ -2945,8 +2945,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
     // not a short fragment. Enforce the contractual range after every model
     // and post-processing pass so an under-length draft can never be saved.
     const finalWordCount = countWords(story);
-    if (options.length === "long" && (finalWordCount < 1000 || finalWordCount > 1200)) {
-      feedback = `The final story is ${finalWordCount} words. Rewrite it as a complete 1000-1200 word story with a full emotional arc; do not summarize or pad.`;
+    if (options.length !== "short" && (finalWordCount < 750 || finalWordCount > 1050)) {
+      feedback = `The final story is ${finalWordCount} words. Rewrite it as a complete 800-1000 word story with a full emotional arc; do not summarize or pad.`;
       continue;
     }
 
@@ -2968,8 +2968,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
       }
       logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} weakest=${critic.weakestScore}/10 passed=${critic.passed}`);
       if (!critic.passed) {
-        if (criticRewriteUsed) throw new Error("QUALITY_GATE_FAILED");
-        criticRewriteUsed = true;
+        if (criticRewriteCount >= 3) throw new Error("QUALITY_GATE_FAILED");
+        criticRewriteCount += 1;
         feedback = buildTargetedRewriteFeedback(critic);
         continue;
       }

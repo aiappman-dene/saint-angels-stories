@@ -21,9 +21,9 @@ export function scoreLocalizedStoryQuality(story, inputs = {}, { safe = true } =
   const paragraphs = text.split(/\n\s*\n/u).filter(Boolean);
   const ending = lower.slice(Math.floor(lower.length * 0.7));
   const count = countContentWords(text, language);
-  const bounds = { min: 950, targetMin: 1000, targetMax: 1200, max: 1250 };
+  const bounds = { min: 750, targetMin: 800, targetMax: 1000, max: 1050 };
   const checks = [
-    [count >= bounds.min && count <= bounds.max, "produce a complete 950-1250 word story, targeting 1000-1200 words, not a fragment"],
+    [count >= bounds.min && count <= bounds.max, "produce a complete 750-1050 word story, targeting 800-1000 words, not a fragment"],
     [Boolean(inputs.name) && lower.includes(String(inputs.name).toLowerCase()), "preserve the selected child's name"],
     [signals?.agency?.some((signal) => lower.includes(signal)), "give the child an active choice or observation"],
     [/(["“”«»]).{2,}?["“”«»]|^[^\n]{0,80}:/mu.test(text), "include natural spoken character dialogue"],
