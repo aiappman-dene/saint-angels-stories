@@ -3,7 +3,7 @@
 // app treats a purchase as active. The web client never trusts purchase state.
 const SAINT_ANGELS_PLAY_PRODUCTS = Object.freeze({
   subscription: "monthly_subscription_599",
-  topup: "topup_10_stories_099",
+  topup: "starter_3_stories_099",
 });
 
 const nativePlugin = globalThis.Capacitor?.Plugins?.SaintAngelsBilling || null;

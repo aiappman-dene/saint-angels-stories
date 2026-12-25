@@ -29,7 +29,7 @@ public final class SaintAngelsBillingPlugin extends Plugin implements PurchasesU
     private static final String PREFS = "saint_angels_billing";
     private static final String PENDING = "pending_tokens";
     private static final String SUBSCRIPTION = "monthly_subscription_599";
-    private static final String TOPUP = "topup_10_stories_099";
+    private static final String TOPUP = "starter_3_stories_099";
 
     private BillingClient billingClient;
     private SharedPreferences preferences;

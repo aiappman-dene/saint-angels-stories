@@ -25,7 +25,7 @@
   - **Manage orders and subscriptions**
 - Android package: `com.saintangelsstories.app`
 - Subscription SKU: `monthly_subscription_599` — £5.99/$5.99 monthly subscription, grants exactly 30 monthly text stories.
-- 99p 3-story starter SKU: `topup_10_stories_099` — £0.99/$0.99 legacy Play Console product ID; staging entitlement grants exactly 3 starter stories (`3 → 2 → 1 → 0`). Review/rename the Play Console product ID before live billing so the ID matches the customer-facing 3-story offer.
+- 99p 3-story starter SKU: `starter_3_stories_099` — £0.99/$0.99 legacy Play Console product ID; staging entitlement grants exactly 3 starter stories (`3 → 2 → 1 → 0`). Review/rename the Play Console product ID before live billing so the ID matches the customer-facing 3-story offer.
 
 ## Everlasting Story and OTA gates
 

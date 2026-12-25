@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 export const GOOGLE_PLAY_SKUS = Object.freeze({
   subscription: "monthly_subscription_599",
-  topup: "topup_10_stories_099",
+  topup: "starter_3_stories_099",
 });
 
 export function eventIdFor(messageId, payload) {

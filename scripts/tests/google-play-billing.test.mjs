@@ -28,10 +28,10 @@ test("RTDN top-up purchase is classified as a top-up event", () => {
   const parsed = parseRtdnEnvelope(envelope({
     version: "1.0",
     packageName: "com.saintangelsstories.app",
-    oneTimeProductNotification: { version: "1", notificationType: 1, purchaseToken: "token-456", sku: "topup_10_stories_099" },
+    oneTimeProductNotification: { version: "1", notificationType: 1, purchaseToken: "token-456", sku: "starter_3_stories_099" },
   }), "com.saintangelsstories.app");
   assert.deepEqual(classifyRtdnEvent(parsed.notification), {
-    kind: "topup", code: 1, action: "purchased", purchaseToken: "token-456", productId: "topup_10_stories_099",
+    kind: "topup", code: 1, action: "purchased", purchaseToken: "token-456", productId: "starter_3_stories_099",
   });
 });
 
@@ -106,8 +106,8 @@ test("direct verification and RTDN top-up race grants exactly 3 starter credits"
   const db = new FakeDb();
   db.data.set(`googlePlayPurchaseTokens/${purchaseTokenHash("token-top")}`, { uid: "uid-top" });
   const playApi = { getProduct: async () => purchasedTopup, consumeProduct: async () => ({}) };
-  const direct = verifyAndGrantPurchase({ db, uid: "uid-top", productId: "topup_10_stories_099", purchaseToken: "token-top", packageName: "com.saintangelsstories.app", purchaseType: "topup", playApi, fieldValue: increments });
-  const rtdn = processRtdnPurchase({ db, packageName: "com.saintangelsstories.app", classified: { kind: "topup", productId: "topup_10_stories_099", purchaseToken: "token-top" }, playApi, fieldValue: increments });
+  const direct = verifyAndGrantPurchase({ db, uid: "uid-top", productId: "starter_3_stories_099", purchaseToken: "token-top", packageName: "com.saintangelsstories.app", purchaseType: "topup", playApi, fieldValue: increments });
+  const rtdn = processRtdnPurchase({ db, packageName: "com.saintangelsstories.app", classified: { kind: "topup", productId: "starter_3_stories_099", purchaseToken: "token-top" }, playApi, fieldValue: increments });
   await Promise.all([direct, rtdn]);
   assert.equal(db.data.get("users/uid-top").starterCredits, 3);
   assert.equal(db.data.get("users/uid-top/billing/ledger").starterCredits, 3);
