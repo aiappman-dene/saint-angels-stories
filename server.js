@@ -1277,6 +1277,30 @@ function enforceLength(text, age) {
   return text;
 }
 
+function formatStoryParagraphs(text) {
+  const blocks = String(text || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .split(/\n\s*\n+/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  const paragraphs = [];
+  for (const block of blocks) {
+    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    let prose = [];
+    const flush = () => {
+      if (prose.length) paragraphs.push(prose.join(" ").replace(/\s+([,.;!?])/g, "$1").trim());
+      prose = [];
+    };
+    for (const line of lines) {
+      const dialogue = /^(?:[\"“‘'—-]|[^:]{1,40}:\s*[\"“‘'])/.test(line);
+      if (dialogue) { flush(); paragraphs.push(line); } else prose.push(line);
+    }
+    flush();
+  }
+  return paragraphs.filter(Boolean).join("\n\n");
+}
+
 function cleanStory(text) {
   return text.replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -1297,25 +1321,6 @@ function enhanceStoryFlow(text) {
     .replace(/\. {2,}/g, ". ")
     .replace(/, {2,}/g, ", ")
     .trim();
-}
-
-const ENDING_CLOSERS = [
-  "And as the stars kept gentle watch, sleep came softly.",
-  "And the night held them close, warm and still.",
-  "The world grew quiet around them, soft as a whispered goodnight.",
-  "And somewhere in the stillness, a dream was already beginning.",
-  "The lantern glowed softly. Everything was safe. Everything was good.",
-];
-
-function strengthenEnding(text) {
-  const story = String(text || "").trim();
-  if (!story) return story;
-  if (!/sleep|dream|goodnight|good night|drift|still|quiet|peaceful/i.test(story.slice(-250))) {
-    // Pick a closer deterministically based on story length so reruns are stable
-    const closer = ENDING_CLOSERS[story.length % ENDING_CLOSERS.length];
-    return `${story}\n\n${closer}`;
-  }
-  return story;
 }
 
 function validateStoryQuality(text, age) {
@@ -2927,7 +2932,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
       signal,
     }), 85000);
     let story = structured.sections.join("\n\n");
-    story = polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`));
+    story = formatStoryParagraphs(polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`)));
     if (isEnglishContent(storyInputs.language) && storyInputs.familyMagic?.enabled) {
       story = applyBedtimeSoftness(story);
     }

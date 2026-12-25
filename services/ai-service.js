@@ -270,7 +270,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].join("\n");
   try {
     if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(6000, RUNTIME_LIMITS.maxTokensPerStory) } });
+    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(2500, RUNTIME_LIMITS.maxTokensPerStory) } });
     const result = normalizeStoryResult(parseBoundedJson(response.text, 50000), fallbackInputs);
     addSpend((((response.usageMetadata?.candidatesTokenCount || 0) + (planningResponse.usageMetadata?.candidatesTokenCount || 0)) / 1_000_000) * 0.0003);
     return result;

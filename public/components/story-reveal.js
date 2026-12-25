@@ -129,7 +129,7 @@ export function getActiveReveal() {
 
 function splitParagraphs(text) {
   return String(text || "")
-    .split(/\n+/)
+    .split(/\n\s*\n+/)
     .map((p) => p.trim())
     .filter(Boolean);
 }

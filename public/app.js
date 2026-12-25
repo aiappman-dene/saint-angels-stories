@@ -1551,13 +1551,26 @@ function showUpsell(childName) {
 
 function formatStory(text) {
   if (!text) return "";
-  return String(text)
+  const blocks = String(text)
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .split("\n")
+    .split(/\n\s*\n+/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  const paragraphs = [];
+  for (const block of blocks) {
+    const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    let prose = [];
+    const flush = () => { if (prose.length) paragraphs.push(prose.join(" ")); prose = []; };
+    for (const line of lines) {
+      const dialogue = /^(?:[\"“‘'—-]|[^:]{1,40}:\s*[\"“‘'])/.test(line);
+      if (dialogue) { flush(); paragraphs.push(line); } else prose.push(line);
+    }
+    flush();
+  }
+  return paragraphs
     .map((p) => p.replace(/\s+([,.;!?])/g, "$1").replace(/\s{2,}/g, " ").trim())
-    .filter((p) => p.length > 0)
+    .filter(Boolean)
     .join("\n\n");
 }
 

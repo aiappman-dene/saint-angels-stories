@@ -423,7 +423,7 @@
 /* STORY REVEAL ANIMATION */
 /* ============================= */
 .story-paragraph {
-  margin-bottom: var(--space-lg);
+  margin-bottom: 1.1em;
   opacity: 0;
   transform: translateY(10px);
   line-height: 1.6;

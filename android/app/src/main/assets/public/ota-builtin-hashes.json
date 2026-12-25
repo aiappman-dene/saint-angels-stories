@@ -17,8 +17,8 @@
       "size": 675
     },
     "app.js": {
-      "sha256": "df128f73b02316aad15c2bafe8abff4b52bbd6a36d95fdf080813d29fa503bd2",
-      "size": 168295
+      "sha256": "144ad9c54be233509901a958c17c467f61a2f604bdbf4131ef7348bef422bb8f",
+      "size": 168809
     },
     "assets/bedroom-hero.svg": {
       "sha256": "c6a9a1b289b4658c85e64e53d1687b05bf561d10cab30e049fd738eccb7653b1",
@@ -45,8 +45,8 @@
       "size": 3600
     },
     "components/story-reveal.js": {
-      "sha256": "59c993e71d0264fa708b7afc91fa2f64b2a8bde0c70f3e63a6896014ed65a386",
-      "size": 7974
+      "sha256": "df28fb06129d03053dce3966df51c774e616426a2b2d6921b0a4914f57df595f",
+      "size": 7979
     },
     "consent.js": {
       "sha256": "26f0765eb11d491b1725f0467f219f1ecb84a3de5a46f49e43e049443c3b9459",
@@ -229,8 +229,8 @@
       "size": 529
     },
     "styles/components.css": {
-      "sha256": "981a255d9a43288583716c712033441ef461f826a9a9065865bedb34b4d6d2e1",
-      "size": 52901
+      "sha256": "e97c865de7f99e6a69f463ca60ac6139289218aacd9af0c31fda79a6c3ed3985",
+      "size": 52891
     },
     "styles/tokens.css": {
       "sha256": "dc8f851c38a69de2e1705835cafbfffcf1ae34ab50fb031a5c20ab2e43e0ed6c",
