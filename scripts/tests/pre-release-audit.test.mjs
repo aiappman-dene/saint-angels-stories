@@ -27,7 +27,11 @@ test("generated stories are rechecked after post-processing and unsafe output fa
 
 test("story quality gate is at least the requested 7\/10 and currently enforces 8\/10", () => {
   assert.match(server, /passed: score >= 8/);
-  assert.match(server, /if \(quality\.passed\) \{/);
+  assert.match(server, /const hardEligible = isStoryOutputSafe\(story\)/);
+  assert.match(server, /quality\.score >= 8/);
+  assert.match(server, /let bestDraft = null/);
+  assert.match(server, /QUALITY_GATE_FALLBACK/);
+  assert.doesNotMatch(server, /criticRewriteCount/);
   assert.match(server, /for \(let attempt = 0; attempt <= RUNTIME_LIMITS\.retryLimit; attempt \+= 1\)/);
   assert.match(server, /throw new Error\("QUALITY_GATE_FAILED"\)/);
   assert.ok(!/passed: score >= 7/.test(server), "the active gate must not be weakened implicitly");
