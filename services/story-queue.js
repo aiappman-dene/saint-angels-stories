@@ -26,7 +26,7 @@ export async function enqueueStoryTask({ projectId, workerUrl, serviceAccountEma
       url: `${String(workerUrl).replace(/\/$/u, "")}/internal/story-worker`,
       headers: { "Content-Type": "application/json" },
       body: Buffer.from(JSON.stringify(payload)).toString("base64"),
-      oidcToken: { serviceAccountEmail },
+      oidcToken: { serviceAccountEmail, audience: String(workerUrl).replace(/\/$/u, "") },
       // Vertex generation plus one retry must not be cut off mid-request.
       dispatchDeadline: { seconds: 180 },
     },
