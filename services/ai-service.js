@@ -8,6 +8,7 @@ import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint } from "./narrative-engine.js";
 import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet } from "./story-quality-passes.js";
+import { buildStoryMemoryContext, normalizeHeroState } from "./story-memory.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 // A lower temperature keeps the structured bedtime contract more consistent,
@@ -117,6 +118,18 @@ const STORY_SCHEMA = {
     sections: { type: "array", items: { type: "string" }, minItems: 5, maxItems: 5 },
     continuitySummary: { type: "string" },
     doorwayDiscovery: { type: "string" },
+    heroState: {
+      type: "object",
+      properties: {
+        childName: { type: "string" },
+        age: { type: "string" },
+        powers: { type: "array", items: { type: "string" } },
+        inventory: { type: "array", items: { type: "string" } },
+        visitedRealms: { type: "array", items: { type: "string" } },
+        activeCliffhanger: { type: "string" },
+        chapterNumber: { type: "integer" },
+      },
+    },
     usedSeed: {
       type: "object",
       properties: {
@@ -189,7 +202,8 @@ export function normalizeStoryResult(value, inputs = {}) {
   const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
-  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery: cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night."), usedSeed: {
+  const doorwayDiscovery = cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night.");
+  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery, heroState: normalizeHeroState(result.heroState, { childName: inputs.name, age: inputs.age, previous: inputs.storyMemory?.heroState, doorwayDiscovery, chapterNumber: Number(inputs.storyMemory?.heroState?.chapterNumber || 0) + 1 }), usedSeed: {
     setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
@@ -199,6 +213,11 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const seed = createStorySeed(recentSeeds);
+  const storyMemory = buildStoryMemoryContext({
+    recentThemes: inputs.storyMemory?.recentThemes || recentSeeds,
+    heroState: inputs.storyMemory?.heroState,
+    everlastingStory: inputs.everlastingStory === true,
+  });
   const narrativeBlueprint = createNarrativeBlueprint({
     childName: inputs.name,
     interests: inputs.interests,
@@ -221,7 +240,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     "Create the locked planning JSON for a Saint Angels Stories bedtime chapter. Do not write prose or dialogue.",
     `Child: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
     `Seed: ${JSON.stringify(seed)}`,
-    `Request context: ${JSON.stringify({ mode: inputs.mode, storyType: inputs.storyType, customIdea: inputs.customIdea, childWish: inputs.childWish, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, familyMagic: inputs.familyMagic, accessibilityPreferences: inputs.accessibilityPreferences, everlastingStory: inputs.everlastingStory === true })}`,
+    `Request context: ${JSON.stringify({ mode: inputs.mode, storyType: inputs.storyType, customIdea: inputs.customIdea, childWish: inputs.childWish, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, familyMagic: inputs.familyMagic, accessibilityPreferences: inputs.accessibilityPreferences, everlastingStory: inputs.everlastingStory === true, storyMemory })}`,
     inputs.everlastingStory ? "This is an Everlasting Story chapter; include one gentle doorway curiosity in the plan." : "This is a complete standalone bedtime story.",
     "The Story Bible must distinguish protagonist want from protagonist need, define a flaw that genuinely causes trouble in Act 2, define one world rule or limitation that preserves stakes, and list immutable visual/voice traits. The Beat Sheet must contain 6–10 beats; every beat needs emotional change, an obstacle or reversal, and one concrete sensory detail or visual gag. Return JSON only.",
   ].join("\n");
@@ -242,9 +261,10 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,
     inputs.language === "en-US" ? "Use American English spelling." : inputs.language === "en-GB" ? "Use British English spelling." : "Do not add an English introduction, heading, ending or translation.",
     `Child profile: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}. Treat listed interests as optional inspiration: use one when it fits naturally, but never force an interest into the plot and never make every story about the same subjects.`,
+    `ANTI-STAGNATION MEMORY: ${JSON.stringify(storyMemory)}. Build clear forward momentum across multiple distinct scenes and locations. Never repeat a recent setting, plot fingerprint, or opening pattern.`,
     inputs.dyslexiaMode || inputs.dyslexiaFriendly ? "DYSLEXIA MODE: write shorter, clear sentences averaging 10–15 words; use crisp paragraph breaks every 2–3 sentences; use familiar everyday vocabulary; and keep a clear chronological flow without dense walls of text." : "",
     inputs.neurodivergentMode || inputs.neurodivergentFriendly ? "NEURODIVERGENT MODE: avoid sudden loud noises, startling surprises, chaotic plot twists, and overwhelming sensory descriptions; use gentle, predictable scene transitions, clear emotional reassurance, and a steady, soothing bedtime cadence tailored for autistic, ADHD, and sensory-sensitive children." : "",
-    inputs.everlastingStory ? "EVERLASTING STORY: the child remains the clear hero. End with a warm, reassuring doorway discovery that invites the next night without fear, threat, or a scary cliffhanger. The doorway may lead toward an age-appropriate wonder such as a pirate ship, flying ship, dinosaur valley, cloud kingdom, or underwater library, but do not force a specific world. Make the current chapter complete and sleepy while leaving one gentle curiosity. Put that curiosity in doorwayDiscovery and include the key setting, companions, discoveries, emotional tone, and child choices in continuitySummary." : "",
+    inputs.everlastingStory ? `EVERLASTING STORY CUMULATIVE LEDGER: The child remains the clear hero. This is Night ${Number(storyMemory.heroState?.chapterNumber || 0) + 1}. On Night 1 begin in the familiar world with a thrilling discovery and end with a kid-safe cliffhanger. On Night 2+, the first 2–3 sentences must name the child, acknowledge existing powers and inventory, and fulfil activeCliffhanger. Move into a fresh realm not in visitedRealms, then land in a peaceful bedtime wind-down with a brand-new map, portal, riddle, or signal. Preserve all prior powers, inventory, and visited realms. Return updated heroState with cumulative powers, inventory, visitedRealms, the exact new activeCliffhanger, and the incremented chapterNumber. Put the same cliffhanger in doorwayDiscovery and keep continuitySummary accurate. Memory: ${JSON.stringify(storyMemory.heroState || {})}` : "",
     useClassicTale ? "INCLUSIVE CLASSIC TALE MODE: Retell only a genuinely public-domain moral, folk, or faith-inspired pattern through this child's eyes. Keep it warm, non-preachy, culturally respectful, and centered on kindness, courage, gratitude, caring for animals, or helping a traveller. Make the child the active hero and create original wording. Do not use modern copyrighted or trademarked characters, brands, or franchise names." : "ORIGINAL ADVENTURE MODE: Create a wholly new imaginative adventure rather than retelling a known story.",
     "Never use modern copyrighted or trademarked characters or brands, including Disney, Peppa Pig, PAW Patrol, Marvel, or similar properties.",
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",

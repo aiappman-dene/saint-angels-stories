@@ -148,6 +148,7 @@ import { registerProfileLocalizationRoutes } from "./services/profile-localizati
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
 import { criticStory, buildTargetedRewriteFeedback } from "./services/story-quality-passes.js";
+import { normalizeRecentThemes, buildRecentTheme, mergeHeroState } from "./services/story-memory.js";
 import { isContentLanguage, normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "./public/modules/story-locale.js";
 
 // =============================================================================
@@ -878,6 +879,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           childId: cleanChildId,
           everlastingStory: everlastingStory === true,
         };
+        storyInputs.storyMemory = await getChildStoryMemory(uid, db, cleanChildId);
 
         // Create the job record BEFORE responding. The record stores the
         // credit bucket we just consumed, so a server restart mid-pipeline
@@ -1005,9 +1007,9 @@ async function refundStory(uid, consumed, db, jobId = null) {
             });
         } else {
           runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
-            .then(async ({ story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores }) => {
-              await persistEverlastingChapter(db, uid, storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores });
-              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, storyBible, beatSheet, criticScores, language: cleanLanguage });
+            .then(async ({ story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores }) => {
+              await persistStoryMemory(db, uid, storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, mode: normalizedMode });
+              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, language: cleanLanguage });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
             .catch(async (err) => {
@@ -1844,58 +1846,93 @@ async function heartbeatFirestoreJob(jobId, db) {
   }
 }
 
-async function persistEverlastingChapter(db, uid, storyInputs = {}, result = {}) {
-  if (!db || !uid || storyInputs.everlastingStory !== true || !storyInputs.childId) return;
+async function getChildStoryMemory(uid, db, childId) {
+  if (!db || !uid || !childId) return { recentThemes: [], heroState: null };
+  const childRef = db.collection("users").doc(uid).collection("children").doc(childId);
+  const threadRef = childRef.collection("everlastingThread").doc("current");
+  try {
+    const [childSnap, threadSnap] = await Promise.all([childRef.get(), threadRef.get()]);
+    const child = childSnap.exists ? childSnap.data() || {} : {};
+    const thread = threadSnap.exists ? threadSnap.data() || {} : {};
+    return {
+      recentThemes: normalizeRecentThemes(child.recentThemes),
+      heroState: thread.heroState || null,
+    };
+  } catch (error) {
+    logEvent(`[MEMORY] child memory lookup failed uid=${uid} child=${childId}: ${error.message}`);
+    return { recentThemes: [], heroState: null };
+  }
+}
+
+async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
+  if (!db || !uid || !storyInputs.childId) return;
   const childId = String(storyInputs.childId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
   if (!childId) return;
-  const ref = db.collection("users").doc(uid).collection("children").doc(childId)
-    .collection("everlastingThread").doc("current");
+  const childRef = db.collection("users").doc(uid).collection("children").doc(childId);
+  const threadRef = childRef.collection("everlastingThread").doc("current");
   const usedSeed = result.usedSeed || {};
   return db.runTransaction(async (tx) => {
-  const existing = await tx.get(ref);
-  const current = existing.exists ? (existing.data() || {}) : {};
-  if (current.paused === true) return;
-  const previousChapters = Array.isArray(current.chapters) ? current.chapters : [];
-  if (result.jobId && previousChapters.some((chapter) => chapter.jobId === result.jobId)) return;
-  const nextChapterNumber = Math.max(Number(current.chapterCount || 0), ...previousChapters.map((chapter) => Number(chapter.chapterNumber || 0)), 0) + 1;
-  const chapter = {
-    jobId: result.jobId || null,
-    chapterNumber: nextChapterNumber,
-    title: String(result.title || "").slice(0, 160),
-    setting: String(usedSeed.setting || "").slice(0, 180),
-    recurringCharacters: [
-      ...(Array.isArray(storyInputs.familyMagic?.familyMembers)
-        ? storyInputs.familyMagic.familyMembers.slice(0, 8).map((member) => String(member.name || ""))
-        : []),
-      ...(storyInputs.recurring_character ? [String(storyInputs.recurring_character)] : []),
-    ].filter(Boolean).slice(0, 8),
-    discoveries: String(result.continuitySummary || "").slice(0, 500),
-    gentleUnresolvedCuriosity: String(result.doorwayDiscovery || usedSeed.hook || "A warm doorway discovery is waiting for the next night.").slice(0, 240),
-    emotionalTone: storyInputs.neurodivergentFriendly ? "calm, predictable, reassuring" : "warm, curious, reassuring",
-    childPreferences: {
-      interests: String(storyInputs.interests || "").slice(0, 200),
-      favouriteWorld: String(usedSeed.setting || "").slice(0, 180),
-    },
-    qualityScore: Number(result.qualityScore || 0),
-    storyBible: result.storyBible || null,
-    beatSheet: result.beatSheet || null,
-    criticScores: result.criticScores || null,
-    savedAt: Date.now(),
-  };
-  const chapters = [...previousChapters, chapter].slice(-12);
-  tx.set(ref, {
-    childId,
-    paused: false,
-    chapterCount: Math.max(Number(current.chapterCount || 0), nextChapterNumber),
-    pendingChapter: null,
-    continuitySummary: String(result.continuitySummary || "").slice(0, 700),
-    recurringCharacters: chapter.recurringCharacters,
-    chapters,
-    updatedAt: Date.now(),
-  }, { merge: true });
-  logEvent(`[EVERLASTING] chapter=${chapter.chapterNumber} uid=${uid} child=${childId}`);
+    const [childSnap, existing] = await Promise.all([tx.get(childRef), tx.get(threadRef)]);
+    const child = childSnap.exists ? childSnap.data() || {} : {};
+    const current = existing.exists ? (existing.data() || {}) : {};
+    const recentThemes = normalizeRecentThemes(child.recentThemes);
+    const theme = buildRecentTheme({ usedSeed, title: result.title, mode: result.mode, chapterNumber: result.heroState?.chapterNumber });
+    const nextThemes = [...recentThemes.filter((item) => item.signature !== theme.signature), theme].slice(-10);
+    tx.set(childRef, { recentThemes: nextThemes, updatedAt: Date.now() }, { merge: true });
+
+    if (storyInputs.everlastingStory !== true) return;
+    if (current.paused === true) return;
+    const previousChapters = Array.isArray(current.chapters) ? current.chapters : [];
+    if (result.jobId && previousChapters.some((chapter) => chapter.jobId === result.jobId)) return;
+    const nextChapterNumber = Math.max(Number(current.chapterCount || 0), ...previousChapters.map((chapter) => Number(chapter.chapterNumber || 0)), 0) + 1;
+    const heroState = mergeHeroState(current.heroState, result.heroState, {
+      childName: storyInputs.name,
+      age: storyInputs.age,
+      doorwayDiscovery: result.doorwayDiscovery,
+      chapterNumber: nextChapterNumber,
+    });
+    const chapter = {
+      jobId: result.jobId || null,
+      chapterNumber: nextChapterNumber,
+      title: String(result.title || "").slice(0, 160),
+      setting: String(usedSeed.setting || "").slice(0, 180),
+      recurringCharacters: [
+        ...(Array.isArray(storyInputs.familyMagic?.familyMembers)
+          ? storyInputs.familyMagic.familyMembers.slice(0, 8).map((member) => String(member.name || ""))
+          : []),
+        ...(storyInputs.recurring_character ? [String(storyInputs.recurring_character)] : []),
+      ].filter(Boolean).slice(0, 8),
+      discoveries: String(result.continuitySummary || "").slice(0, 500),
+      gentleUnresolvedCuriosity: String(result.doorwayDiscovery || usedSeed.hook || "A warm doorway discovery is waiting for the next night.").slice(0, 240),
+      emotionalTone: storyInputs.neurodivergentFriendly ? "calm, predictable, reassuring" : "warm, curious, reassuring",
+      childPreferences: {
+        interests: String(storyInputs.interests || "").slice(0, 200),
+        favouriteWorld: String(usedSeed.setting || "").slice(0, 180),
+      },
+      heroState,
+      qualityScore: Number(result.qualityScore || 0),
+      storyBible: result.storyBible || null,
+      beatSheet: result.beatSheet || null,
+      criticScores: result.criticScores || null,
+      savedAt: Date.now(),
+    };
+    const chapters = [...previousChapters, chapter].slice(-12);
+    tx.set(threadRef, {
+      childId,
+      paused: false,
+      chapterCount: Math.max(Number(current.chapterCount || 0), nextChapterNumber),
+      pendingChapter: null,
+      continuitySummary: String(result.continuitySummary || "").slice(0, 700),
+      recurringCharacters: chapter.recurringCharacters,
+      heroState,
+      chapters,
+      updatedAt: Date.now(),
+    }, { merge: true });
+    logEvent(`[EVERLASTING] chapter=${chapter.chapterNumber} uid=${uid} child=${childId} realms=${heroState.visitedRealms.length}`);
   });
 }
+
+const persistEverlastingChapter = persistStoryMemory;
 
 async function processFirestoreJob(jobId, db) {
   if (!jobId || !db || processingJobs.has(jobId)) return false;
@@ -1933,15 +1970,15 @@ async function processFirestoreJob(jobId, db) {
     logEvent(`[JOBS] processing job=${jobId} uid=${uid || "unknown"}`);
     const _jobStart = Date.now();
     const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
-    const { story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores } = result;
-    await persistEverlastingChapter(db, uid, payload.storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, qualityScore, storyBible, beatSheet, criticScores });
+    const { story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores } = result;
+    await persistStoryMemory(db, uid, payload.storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, mode: payload.pipeline.rawMode || payload.pipeline.mode });
     await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
       logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
     });
     // The legacy locale contract is intentionally preserved in this marker while
     // the actual write also persists Story Bible, Beat Sheet, and critic data.
     // resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: result.language });
-    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, storyBible, beatSheet, criticScores, language: result.language });
+    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, language: result.language });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
     return true;
   } catch (err) {
@@ -2912,6 +2949,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const db = options.db || null;
   const uid = options.uid || null;
   const recentSeeds = await getRecentUsedSeeds(uid, db);
+  const storyMemory = storyInputs.storyMemory || await getChildStoryMemory(uid, db, storyInputs.childId);
   const mode = options.rawMode || options.mode || "default";
   let bestDraft = null;
   let feedback = "";
@@ -2922,6 +2960,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
         ...storyInputs,
         mode,
         length: options.length,
+        storyMemory,
         qualityGateFeedback: feedback,
       },
     };
@@ -2975,7 +3014,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
     // prose gates. Do not send it through a redundant critic that can degrade a
     // stronger draft and trigger an unnecessary rewrite/refund.
     if (hardEligible) {
-      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, qualityScore: quality.score, criticScores: null, language: storyInputs.language };
+      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: null, language: storyInputs.language };
     }
     feedback = quality.reasons.join("; ");
   }
@@ -2985,7 +3024,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   if (bestDraft) {
     const { story, structured, quality } = bestDraft;
     logEvent(`[QUALITY_GATE_FALLBACK] bestScore=${quality.score}/10 child=${cleanName}`);
-    return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, qualityScore: quality.score, criticScores: null, language: storyInputs.language };
+    return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: null, language: storyInputs.language };
   }
   logEvent(`[QUALITY_GATE_FAILED] bestScore=0/10 child=${cleanName}`);
   throw new Error("QUALITY_GATE_FAILED");
