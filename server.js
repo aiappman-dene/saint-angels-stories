@@ -168,6 +168,7 @@ const ADMIN_UIDS = new Set((process.env.ADMIN_UIDS || "")
   .split(",").map((value) => value.trim()).filter(Boolean));
 const ADMIN_DIAGNOSTICS_ENABLED = process.env.ADMIN_DIAGNOSTICS_ENABLED === "true";
 const SERVICE_ROLE = String(process.env.SERVICE_ROLE || "").trim().toLowerCase();
+const RUNTIME_ENVIRONMENT = SERVICE_ROLE === "staging" ? "staging" : "production";
 const STAGING_TEST_CREDITS_ENABLED = SERVICE_ROLE === "staging"
   && process.env.STAGING_TEST_CREDITS_ENABLED === "true";
 
@@ -1626,6 +1627,7 @@ async function createJob({ uid, db, consumed, ctx, jobId: providedJobId, idempot
     workerId: null,
     leaseUntil: null,
     lastHeartbeatAt: null,
+    environment: RUNTIME_ENVIRONMENT,
   };
   if (db) {
     await db.collection(JOBS_COLLECTION).doc(jobId).set(base);
@@ -2020,6 +2022,7 @@ async function dispatchPendingJobs() {
       .get();
 
     for (const doc of snap.docs) {
+      if ((doc.data()?.environment || "production") !== RUNTIME_ENVIRONMENT) continue;
       processFirestoreJob(doc.id, db).catch((e) => {
         logEvent(`[JOBS] dispatch error for ${doc.id}: ${e.message}`);
       });
