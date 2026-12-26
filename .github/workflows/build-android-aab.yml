@@ -1,0 +1,111 @@
+name: Android AAB backup build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: platform-security
+    env:
+      APP_ENV: production
+      OTA_ENABLED: ${{ secrets.OTA_ENABLED }}
+      OTA_MANIFEST_URL: ${{ secrets.OTA_MANIFEST_URL }}
+      CLOUD_RUN_URL: ${{ secrets.CLOUD_RUN_URL }}
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      ANDROID_VERSION_NAME: "1.0.${{ github.run_number }}"
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Validate required release inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUD_RUN_URL"
+          test -n "$GOOGLE_SERVICES_JSON"
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          test "$OTA_ENABLED" = true || test "$OTA_ENABLED" = false
+          if [ "$OTA_ENABLED" = true ]; then test -n "$OTA_MANIFEST_URL"; else test -z "$OTA_MANIFEST_URL"; fi
+          [[ "$CLOUD_RUN_URL" == https://* ]]
+          [[ "$CLOUD_RUN_URL" != *staging* ]]
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Write Firebase configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          node <<'NODE'
+          const fs = require("node:fs");
+          const raw = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+          const project = raw.project_info || {};
+          const client = (raw.client || []).find((item) => item.client_info?.android_client_info?.package_name === "com.saintangelsstories.app");
+          if (!client) throw new Error("No Firebase Android client found for com.saintangelsstories.app");
+          const config = {
+            apiKey: client.api_key?.[0]?.current_key || "",
+            authDomain: `${project.project_id}.firebaseapp.com`,
+            projectId: project.project_id || "",
+            storageBucket: project.storage_bucket || "",
+            messagingSenderId: project.project_number || "",
+            appId: client.client_info?.mobilesdk_app_id || "",
+          };
+          if (Object.values(config).some((value) => !value)) throw new Error("GOOGLE_SERVICES_JSON is incomplete");
+          fs.writeFileSync("public/runtime-config.js", `// Generated for the production native Android build.\nwindow.SAINT_ANGELS_ENVIRONMENT = "production";\nwindow.API_BASE_URL = ${JSON.stringify(process.env.CLOUD_RUN_URL.replace(/\/$/, ""))};\nwindow.SAINT_ANGELS_OTA_ENABLED = ${process.env.OTA_ENABLED === "true"};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(process.env.OTA_MANIFEST_URL || "")};\nwindow.SAINT_ANGELS_OTA_CHANNEL = "production";\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(config, null, 2)};\n`);
+          NODE
+
+      - name: Decode release keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.jks
+          test -s release.jks
+          cat > android/keystore.properties <<EOF
+          storeFile=../release.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+
+      - name: Sync Android assets
+        run: npx cap sync android
+
+      - name: Build customer release AAB
+        working-directory: android
+        run: ./gradlew :app:bundleCustomerRelease --no-daemon --stacktrace
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: saint-angels-stories-aab-backup
+          path: android/app/build/outputs/bundle/customerRelease/app-customer-release.aab
+          if-no-files-found: error
+          retention-days: 14
