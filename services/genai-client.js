@@ -16,7 +16,7 @@ export function createVertexClient(options = {}) {
   const project = vertexProject();
   if (!project) throw new Error("AI_UNCONFIGURED");
   return new GoogleGenAI({
-    enterprise: true,
+    vertexai: true,
     project,
     location: process.env.GOOGLE_CLOUD_LOCATION || "global",
     ...options,
