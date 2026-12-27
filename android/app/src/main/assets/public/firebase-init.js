@@ -14,6 +14,8 @@ import {
   browserLocalPersistence,
   EmailAuthProvider,
   reauthenticateWithCredential,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
 } from "./vendor/firebase/10.12.5/firebase-auth.js";
 import {
   initializeAppCheck,
@@ -213,6 +215,8 @@ export {
   signOut,
   EmailAuthProvider,
   reauthenticateWithCredential,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
   
   // Firestore - Document operations
   doc,

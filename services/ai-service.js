@@ -9,6 +9,7 @@ import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint } from "./narrative-engine.js";
 import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet } from "./story-quality-passes.js";
 import { buildStoryMemoryContext, normalizeHeroState } from "./story-memory.js";
+import { DREAM_SEED_BANK } from "./dream-seed-bank.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 // A lower temperature keeps the structured bedtime contract more consistent,
@@ -133,11 +134,12 @@ const STORY_SCHEMA = {
     usedSeed: {
       type: "object",
       properties: {
+        seedId: { type: "string" }, category: { type: "string" },
         setting: { type: "string" }, sidekick: { type: "string" }, hook: { type: "string" },
         mechanic: { type: "string" }, problem: { type: "string" }, sensoryDetail: { type: "string" },
         resolution: { type: "string" }, plotFingerprint: { type: "string" },
       },
-      required: ["setting", "sidekick", "hook", "mechanic", "problem", "sensoryDetail", "resolution", "plotFingerprint"],
+      required: ["seedId", "category", "setting", "sidekick", "hook", "mechanic", "problem", "sensoryDetail", "resolution", "plotFingerprint"],
     },
   },
   required: ["title", "storyBible", "beatSheet", "sections", "continuitySummary", "usedSeed"],
@@ -165,9 +167,13 @@ function ageGuidance(age) {
 
 export function createStorySeed(recentSeeds = [], random = Math.random) {
   const recent = recentSeeds.map((seed) => normalizeForMatch(JSON.stringify(seed))).join(" ");
+  const recentIds = new Set(recentSeeds.map((seed) => String(seed?.seedId || "")).filter(Boolean));
+  const recentCategories = new Set(recentSeeds.slice(-1).map((seed) => String(seed?.category || "")).filter(Boolean));
   for (let attempt = 0; attempt < 40; attempt += 1) {
+    const dreamSeed = pick(DREAM_SEED_BANK, random);
+    if (recentIds.has(dreamSeed.seedId) || recentCategories.has(dreamSeed.category)) continue;
     const seed = {
-      setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random),
+      seedId: dreamSeed.seedId, category: dreamSeed.category, setting: dreamSeed.theme, mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random),
       sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random),
       sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random),
     };
@@ -176,7 +182,8 @@ export function createStorySeed(recentSeeds = [], random = Math.random) {
     const signature = normalizeForMatch(`${seed.setting} ${seed.mechanic} ${seed.problem} ${seed.sidekick}`);
     if (!recent.includes(fingerprint) && !recent.includes(signature.slice(0, 70))) return { ...seed, hook, plotFingerprint: fingerprint };
   }
-  const seed = { setting: pick(STORY_SEED_DIMENSIONS.settings, random), mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random), sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random), sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random) };
+  const dreamSeed = pick(DREAM_SEED_BANK, random);
+  const seed = { seedId: dreamSeed.seedId, category: dreamSeed.category, setting: dreamSeed.theme, mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random), sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random), sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random) };
   return { ...seed, hook: `${seed.problem}; resolve it ${seed.resolution}`, plotFingerprint: hashText(JSON.stringify(seed)) };
 }
 
@@ -199,12 +206,12 @@ export function normalizeStoryResult(value, inputs = {}) {
       || !hasExpectedScript(sections.join(" "), language)
       || !validateNarrativeBlueprint(sections, { childName: inputs.name, requireStandardLength: true }).passed) return fail();
   if (!String(result.title || "").trim()) return fail();
-  const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ");
+  const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ").slice(0, 360);
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
   const doorwayDiscovery = cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night.");
-  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery, heroState: normalizeHeroState(result.heroState, { childName: inputs.name, age: inputs.age, previous: inputs.storyMemory?.heroState, doorwayDiscovery, chapterNumber: Number(inputs.storyMemory?.heroState?.chapterNumber || 0) + 1 }), usedSeed: {
-    setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
+  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery, heroState: normalizeHeroState({ ...result.heroState, continuitySummary: summary, recentRealms: [result.heroState?.activeCliffhanger || seed.setting, ...(inputs.storyMemory?.heroState?.recentRealms || [])] }, { childName: inputs.name, age: inputs.age, previous: inputs.storyMemory?.heroState, doorwayDiscovery, chapterNumber: Number(inputs.storyMemory?.heroState?.chapterNumber || 0) + 1 }), usedSeed: {
+    seedId: cleanSeed(seed.seedId, base.seedId), category: cleanSeed(seed.category, base.category), setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
 }
@@ -216,6 +223,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const storyMemory = buildStoryMemoryContext({
     recentThemes: inputs.storyMemory?.recentThemes || recentSeeds,
     heroState: inputs.storyMemory?.heroState,
+    dreamKeywords: [...(inputs.storyMemory?.dreamKeywords || []), ...(inputs.dreamKeywords || [])],
     everlastingStory: inputs.everlastingStory === true,
   });
   const narrativeBlueprint = createNarrativeBlueprint({
@@ -248,7 +256,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const planningResponse = await ai.models.generateContent({
     model: GEMINI_MODEL,
     contents: planningPrompt,
-    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 2200 },
+    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 4096 },
   });
   const lockedPlan = parseBoundedJson(planningResponse.text, 12000);
   const lockedStoryBible = normalizeStoryBible(lockedPlan.storyBible);
@@ -268,7 +276,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     useClassicTale ? "INCLUSIVE CLASSIC TALE MODE: Retell only a genuinely public-domain moral, folk, or faith-inspired pattern through this child's eyes. Keep it warm, non-preachy, culturally respectful, and centered on kindness, courage, gratitude, caring for animals, or helping a traveller. Make the child the active hero and create original wording. Do not use modern copyrighted or trademarked characters, brands, or franchise names." : "ORIGINAL ADVENTURE MODE: Create a wholly new imaginative adventure rather than retelling a known story.",
     "Never use modern copyrighted or trademarked characters or brands, including Disney, Peppa Pig, PAW Patrol, Marvel, or similar properties.",
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",
-    `COMPANION CONTRACT: The child is solo by default. Only include these explicitly requested companions: ${JSON.stringify(requestedCompanions)}. If the list is empty, do not invent a parrot, animal, sibling, parent, guide, helper, or named friend. Do not treat ordinary interests such as pirates, animals, or space as permission to add a companion. Any requested companion must have a clear purpose, be introduced before acting, and never solve the child's central problem.`,
+    `COMPANION CONTRACT (HARD BAN): The child is solo by default. The only permitted companions are exactly ${JSON.stringify(requestedCompanions)}. If this list is empty, the story MUST contain no squirrel, parrot, fox, owl, animal, sibling, parent, guide, helper, traveller, named friend, talking object, or other companion character. Do not introduce a companion in usedSeed, storyBible, beatSheet, dialogue, or any section. Ordinary interests such as pirates, animals, football, or space are not companions and do not authorise inventing one. Any permitted companion must be introduced before acting and must never solve the child's central problem.`,
     `Context: ${JSON.stringify({ comfortItems, familyMembers: requestedCompanions, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
     `Fresh multidimensional seed (all dimensions must meaningfully shape the plot): ${JSON.stringify(seed)}`,
@@ -282,7 +290,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
     "STANDARD STORY LENGTH: Write 800–1,000 space-delimited words (target 900). Never return fewer than 750 or more than 1,050 words. For Japanese, Mandarin, Arabic, Hindi, and Urdu, produce the calibrated equivalent character length expected by the requested script. Never return a short template, summary, outline, or compressed story. Every one of the five sections must be substantial and advance the plot.",
     ageGuidance(inputs.age),
-    "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter with bold cinematic imagination, not a sequence of atmospheric sentences and not a summary. Make the child intuitively heroic through concrete choices, clever problem-solving, and a meaningful gentle risk; adapt the wonder to the child's age, traits, comfort items, and idea without forcing every interest into the plot. Use exactly five substantial sections, each with a distinct scene, a concrete setting, an active exchange, and a consequence that changes the next scene. Section 1: begin in the middle of a specific child action and establish a concrete problem; use a listed interest as plot machinery only if it fits naturally. Section 2: the child investigates and makes a first choice that produces a partial result or new complication. Section 3: introduce a meaningful turn; the first idea is insufficient, so the child notices a new clue, asks a precise question, or changes strategy. Section 4: the child makes the decisive choice, takes a real but gentle risk, and solves the central problem through skill, kindness, courage, or careful observation. Section 5: show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the chapter is complete. The child must perform at least three specific actions across the story, and any requested companion must contribute something useful without taking over. Use vivid sensory details, natural spoken dialogue, and escalating wonder without graphic violence, frightening imagery, or chaotic sensory overload. Put each spoken line on its own clean line and keep paragraphs to 2–4 sentences for mobile read-aloud pacing. Never open with 'Once upon a time', 'There was a child named', or a generic quiet-bedroom setup; begin directly in action, a precise sensory detail, or an impossible ordinary moment. Avoid repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and overused words such as 'shimmered' or 'glowed softly'. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery, then lower energy into a warm, peaceful bedtime wind-down. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
+    "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter with bold cinematic imagination, not a sequence of atmospheric sentences and not a summary. Make the child intuitively heroic through concrete choices, clever problem-solving, and a meaningful gentle risk; adapt the wonder to the child's age, traits, comfort items, and idea without forcing every interest into the plot. Use exactly five substantial sections of roughly 160–210 words each, each with a distinct setting, an active exchange or precise question, a concrete obstacle, and a consequence that changes the next scene. Section 1 must begin in action and establish one unmistakable concrete problem. Section 2 must show the child investigating and making a first choice that causes a partial result or new complication. Section 3 must contain a real reversal: the first idea fails, so the child notices a new clue and changes strategy. Section 4 must show the child making the decisive choice and solving the central problem through skill, kindness, courage, or careful observation. Section 5 must show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the problem is resolved. The child must perform at least three specific actions with visible consequences across the story. Use vivid sensory details, natural spoken dialogue, and escalating wonder without graphic violence, frightening imagery, or chaotic sensory overload. Put each spoken line on its own clean line and keep paragraphs to 2–4 sentences for mobile read-aloud pacing. Never open with 'Once upon a time', 'There was a child named', or a generic quiet-bedroom setup; begin directly in action, a precise sensory detail, or an impossible ordinary moment. Avoid repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and overused words such as 'shimmered' or 'glowed softly'. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery, then lower energy into a warm, peaceful bedtime wind-down. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
     "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
     "FOUR-PASS CONTRACT: Return storyBible first with locked protagonistWant, protagonistNeed, actTwoFlaw, worldRule, and immutableTraits. Then return beatSheet with 6–10 beats; each beat must state emotionalChange (start state -> end state), obstacleOrReversal, and one concrete sensoryDetail or visual gag. Only then write exactly five scene sections using that Bible and Beat Sheet. Do not reveal planning commentary outside the JSON.",
     "STRICT NEGATIVE RULES: Never end with a cliché summary moral or a lesson statement. Show emotion through physical action, choices, silence, gesture, and subtext rather than labels such as 'she felt sad'. Keep dialogue punchy, purposeful, and distinct for each character. No smooth sailing: every beat needs an obstacle or reversal. Do not let a companion solve the child's problem.",
@@ -290,7 +298,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].join("\n");
   try {
     if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(2500, RUNTIME_LIMITS.maxTokensPerStory) } });
+    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: systemPrompt, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory) } });
     const result = normalizeStoryResult(parseBoundedJson(response.text, 50000), fallbackInputs);
     addSpend((((response.usageMetadata?.candidatesTokenCount || 0) + (planningResponse.usageMetadata?.candidatesTokenCount || 0)) / 1_000_000) * 0.0003);
     return result;

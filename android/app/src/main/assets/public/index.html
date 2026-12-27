@@ -105,6 +105,16 @@
               <button type="button" class="btn secondary" data-action="signup" data-i18n="sign_up">Sign Up</button>
               <button type="button" class="btn primary" data-action="login" data-i18n="log_in">Log In</button>
             </div>
+            <details class="phone-auth-panel">
+              <summary data-i18n="auth_phone_heading">Use your phone number</summary>
+              <div class="phone-auth-fields">
+                <input id="phoneNumber" type="tel" inputmode="tel" value="+44" placeholder="Phone number" data-i18n-ph="auth_phone_label" autocomplete="tel" />
+                <button type="button" class="btn secondary" data-action="sendPhoneCode" data-i18n="auth_phone_send_code">Send code</button>
+                <input id="phoneCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Verification code" data-i18n-ph="auth_phone_code_label" autocomplete="one-time-code" />
+                <button type="button" class="btn primary" data-action="verifyPhoneCode" data-i18n="auth_phone_verify_code">Verify code</button>
+                <div id="phoneRecaptcha" aria-hidden="true"></div>
+              </div>
+            </details>
             <button type="button" id="authSubscribeBtn" class="btn primary btn-lg" data-action="buyOneStory" data-i18n="auth_subscription_btn">&#10024; Try 3 amazing stories — 99p</button>
             <button type="button" class="forgot-link" data-action="resetPassword" data-i18n="forgot_password">Forgot password?</button>
           </form>

@@ -10,6 +10,8 @@ import {
   signOut,
   EmailAuthProvider,
   reauthenticateWithCredential,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
   doc,
   setDoc,
   auth,
@@ -21,6 +23,60 @@ import { showToast } from "./toast.js";
 
 const DIALECT_BRITISH = "en-GB";
 const AUTH_OPERATION_TIMEOUT_MS = 15000;
+let phoneConfirmation = null;
+let phoneRecaptcha = null;
+
+function normalizeUkPhone(value) {
+  const raw = String(value || "").trim().replace(/[\s()-]/g, "");
+  if (!raw) return "";
+  if (raw.startsWith("00")) return `+${raw.slice(2)}`;
+  if (raw.startsWith("0")) return `+44${raw.slice(1)}`;
+  return raw.startsWith("+") ? raw : `+44${raw}`;
+}
+
+export async function sendPhoneCode(phoneValue) {
+  const phone = normalizeUkPhone(phoneValue || document.getElementById("phoneNumber")?.value);
+  if (!/^\+\d{8,15}$/.test(phone)) {
+    showToast(t("auth_phone_invalid"), "error");
+    return false;
+  }
+  try {
+    if (!phoneRecaptcha) {
+      const container = document.getElementById("phoneRecaptcha");
+      if (!container) throw Object.assign(new Error("PHONE_RECAPTCHA_MISSING"), { code: "PHONE_RECAPTCHA_MISSING" });
+      phoneRecaptcha = new RecaptchaVerifier(auth, container, { size: "invisible" });
+      await phoneRecaptcha.render();
+    }
+    phoneConfirmation = await withTimeout(signInWithPhoneNumber(auth, phone, phoneRecaptcha), AUTH_OPERATION_TIMEOUT_MS, "auth_timeout_phone");
+    showToast(t("auth_phone_code_sent"), "success");
+    return true;
+  } catch (error) {
+    console.error("Phone code request failed:", error);
+    showToast(authFailure(error, "auth_phone_failed"), "error");
+    try { await phoneRecaptcha?.clear(); } catch { /* noop */ }
+    phoneRecaptcha = null;
+    return false;
+  }
+}
+
+export async function verifyPhoneCode(codeValue) {
+  const code = String(codeValue || document.getElementById("phoneCode")?.value || "").replace(/\D/g, "");
+  if (!/^\d{6}$/.test(code) || !phoneConfirmation) {
+    showToast(t("auth_phone_code_invalid"), "error");
+    return false;
+  }
+  try {
+    await withTimeout(phoneConfirmation.confirm(code), AUTH_OPERATION_TIMEOUT_MS, "auth_timeout_phone");
+    phoneConfirmation = null;
+    try { await phoneRecaptcha?.clear(); } catch { /* noop */ }
+    phoneRecaptcha = null;
+    return true;
+  } catch (error) {
+    console.error("Phone code verification failed:", error);
+    showToast(authFailure(error, "auth_phone_verify_failed"), "error");
+    return false;
+  }
+}
 
 function withTimeout(promise, timeoutMs, messageKey) {
   let timer;

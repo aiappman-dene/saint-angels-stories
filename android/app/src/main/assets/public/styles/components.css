@@ -911,6 +911,25 @@ select {
 .auth-actions .btn {
   margin-top: 0;
 }
+.phone-auth-panel {
+  margin-top: 14px;
+  text-align: left;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+.phone-auth-panel summary {
+  cursor: pointer;
+  color: var(--primary-hover);
+  text-align: center;
+  padding: 6px;
+}
+.phone-auth-fields {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.phone-auth-fields .btn { margin-top: 0; }
+#phoneRecaptcha { min-height: 0; }
 #authSubscribeBtn {
   margin-top: 22px;
 }

@@ -37,7 +37,9 @@ if (isReleaseTask && !(System.getenv('ANDROID_VERSION_CODE') ?: '').isInteger())
 
 android {
     namespace = "com.saintangelsstories.app"
-    compileSdk = rootProject.ext.compileSdkVersion
+    // Keep this explicit for AGP 8.13 configuration-time validation. The value
+    // matches variables.gradle and avoids relying on lazy ext resolution.
+    compileSdk = 36
     buildFeatures {
         buildConfig true
     }
@@ -56,8 +58,8 @@ android {
     }
     defaultConfig {
         applicationId "com.saintangelsstories.app"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
+        minSdkVersion 24
+        targetSdkVersion 36
         // Google Play requires every uploaded release to have a higher versionCode.
         // CI supplies the monotonically increasing workflow run number; local builds
         // keep a safe default for development and device testing.

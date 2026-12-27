@@ -17,6 +17,11 @@ on:
       - "public/admin.html"
       - "public/admin.js"
       - "public/admin.css"
+      - "public/app.js"
+      - "public/index.html"
+      - "public/firebase-init.js"
+      - "public/modules/auth.js"
+      - "public/styles/**"
       - "public/static-localization.js"
       - "public/modules/i18n.js"
       - "public/modules/settings-i18n.js"
@@ -105,7 +110,7 @@ jobs:
           GCP_PROJECT_ID: "$PROJECT_ID"
           GOOGLE_CLOUD_PROJECT: "$PROJECT_ID"
           GOOGLE_CLOUD_LOCATION: global
-          GEMINI_MODEL: gemini-2.5-flash
+          GEMINI_MODEL: gemini-3.5-flash
           ALLOWED_ORIGINS: "https://localhost,capacitor://localhost"
           ADMIN_EMAILS: aiappman@gmail.com
           ADMIN_DIAGNOSTICS_ENABLED: "false"

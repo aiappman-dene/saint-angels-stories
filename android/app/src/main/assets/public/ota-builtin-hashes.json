@@ -17,8 +17,8 @@
       "size": 675
     },
     "app.js": {
-      "sha256": "144ad9c54be233509901a958c17c467f61a2f604bdbf4131ef7348bef422bb8f",
-      "size": 168809
+      "sha256": "8688d7b567a3953af7fe20c3c647773f701de8611cb8612f9f5b35cb44ee5166",
+      "size": 168881
     },
     "assets/bedroom-hero.svg": {
       "sha256": "c6a9a1b289b4658c85e64e53d1687b05bf561d10cab30e049fd738eccb7653b1",
@@ -77,8 +77,8 @@
       "size": 218
     },
     "firebase-init.js": {
-      "sha256": "e4a36b46284f87e6816716c63bc3b145f91a0ee9421842f9fcb6783bd8a0edce",
-      "size": 9858
+      "sha256": "fe2f97787069565594cd97997f8172d508e2f1b3a88386a08ffaadbb7820b23c",
+      "size": 9950
     },
     "i18n.js": {
       "sha256": "1d6618e65047b403190e993349d189ec8343e2ab39f805271b313f56997790bc",
@@ -101,8 +101,8 @@
       "size": 64115
     },
     "index.html": {
-      "sha256": "bf6dfdec432802055e42cd20000a1167d90841ebebb317b7a983129cebb606ea",
-      "size": 74472
+      "sha256": "c03f9823eacc3751e0415f98779cd287297f0799f1b311f010e394fbb84c0467",
+      "size": 75410
     },
     "manifest.json": {
       "sha256": "55b02d20a64bea8b7963900f5b89bde4972ef0ba54ae4bf9f89fbd527535f8c7",
@@ -117,8 +117,8 @@
       "size": 1811
     },
     "modules/auth.js": {
-      "sha256": "84b14336bd96321e91ea9dc7a506603aa45a4ee8bff96b17d0d6761212a930ab",
-      "size": 10393
+      "sha256": "6cb23461e40b22d92ad5d9b473ffe300adb379f2ae90960fbf1b75ca0f5f5849",
+      "size": 12572
     },
     "modules/children.js": {
       "sha256": "81fa9a6a964648211eb98cfeaf7b1dac20889a0f3aabf8596f2766d91a5769c4",
@@ -137,8 +137,8 @@
       "size": 19829
     },
     "modules/runtime-catalog.js": {
-      "sha256": "8d71f6eb9c1e1ddb55a41219c017c6b211147675d91d0015b61d390e453bf767",
-      "size": 919254
+      "sha256": "5157147e87eccf3d61ecb9bc7bcddc8486303b607e0ca264938df3f016fc306b",
+      "size": 927868
     },
     "modules/safety.js": {
       "sha256": "a37e4977d48fec2879e5e28e0cc27f11d079f99de8304db52ee98c82f8f67d3b",
@@ -229,8 +229,8 @@
       "size": 529
     },
     "styles/components.css": {
-      "sha256": "e97c865de7f99e6a69f463ca60ac6139289218aacd9af0c31fda79a6c3ed3985",
-      "size": 52891
+      "sha256": "97dac37021b536f5c1ac9772d07285ff4bca60c9b0c3e8ff6b9d1cdb7b545e6b",
+      "size": 53269
     },
     "styles/tokens.css": {
       "sha256": "dc8f851c38a69de2e1705835cafbfffcf1ae34ab50fb031a5c20ab2e43e0ed6c",

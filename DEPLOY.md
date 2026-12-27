@@ -14,7 +14,7 @@ FIREBASE_PROJECT_ID=<your-real-firebase-project-id>
 GCP_PROJECT_ID=<your-real-gcp-project-id>
 GOOGLE_CLOUD_PROJECT=<your-real-gcp-project-id>
 GOOGLE_CLOUD_LOCATION=global
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash
 BASE_URL=https://<cloud-run-service-url-from-deploy>
 ALLOWED_ORIGINS=https://localhost,capacitor://localhost
 ADMIN_ORIGINS=https://<cloud-run-service-url>
@@ -51,7 +51,7 @@ gcloud run deploy saint-angels-stories-api \
   --platform managed \
   --allow-unauthenticated \
   --no-invoker-iam-check \
-  --set-env-vars NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID,GCP_PROJECT_ID=$GCP_PROJECT_ID,GOOGLE_CLOUD_PROJECT=$GCP_PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,GEMINI_MODEL=gemini-2.5-flash,BASE_URL=https://<cloud-run-service-url-from-deploy>,ALLOWED_ORIGINS=https://localhost\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false \
+  --set-env-vars NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID,GCP_PROJECT_ID=$GCP_PROJECT_ID,GOOGLE_CLOUD_PROJECT=$GCP_PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,GEMINI_MODEL=gemini-3.5-flash,BASE_URL=https://<cloud-run-service-url-from-deploy>,ALLOWED_ORIGINS=https://localhost\,capacitor://localhost,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app,GOOGLE_PLAY_BILLING_ENABLED=false \
   --set-secrets STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest
 ```
 

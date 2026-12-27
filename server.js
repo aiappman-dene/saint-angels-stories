@@ -148,7 +148,7 @@ import { registerProfileLocalizationRoutes } from "./services/profile-localizati
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
 import { criticStory, buildTargetedRewriteFeedback } from "./services/story-quality-passes.js";
-import { normalizeRecentThemes, buildRecentTheme, mergeHeroState } from "./services/story-memory.js";
+import { normalizeRecentThemes, normalizeDreamKeywords, buildRecentTheme, mergeHeroState } from "./services/story-memory.js";
 import { isContentLanguage, normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "./public/modules/story-locale.js";
 
 // =============================================================================
@@ -556,6 +556,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("previousStoryIntensity").optional().isInt({ min: 1, max: 5 }),
       body("sharedThemeConsent").optional().isBoolean(),
       body("sharedThemeKeywords").optional().isArray({ max: 10 }),
+      body("dreamKeywords").optional().isArray(),
       body("safetyPreferences").optional().isObject(),
       body("dyslexiaFriendly").optional().isBoolean(),
       body("neurodivergentFriendly").optional().isBoolean(),
@@ -593,7 +594,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childId: rawChildId, everlastingStory, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childId: rawChildId, everlastingStory, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -627,6 +628,11 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const cleanGlobalInspiration = Array.isArray(globalInspiration)
           ? globalInspiration.slice(0, 5).map((value) => sanitizeInput(String(value || "").trim().substring(0, 100))).filter(Boolean)
           : [];
+        const cleanDreamKeywords = normalizeDreamKeywords([
+          ...(Array.isArray(rawDreamKeywords) ? rawDreamKeywords : []),
+          ...String(interests || "").split(/[,;]+/),
+          ...(cleanWish ? [cleanWish] : []),
+        ]);
 
         // Sanitize familyMagic — only accept safe scalar values, no nested code
         const cleanFamilyMagic = (() => {
@@ -877,6 +883,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           neurodivergentMode: cleanAccessibility.neurodivergent,
           accessibilityPreferences: cleanAccessibility,
           includeClassicTales: includeClassicTales !== false,
+          dreamKeywords: cleanDreamKeywords,
           childId: cleanChildId,
           everlastingStory: everlastingStory === true,
         };
@@ -1527,8 +1534,14 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
   if (!hasRepetition(text) && premiumReport.warnings.every((warning) => warning.type !== "child_underrepresented")) score += 1;
   else reasons.push("remove repeated phrasing and keep the child central");
 
-  if (readsNaturally(text) && qualityReport.scores.cinematicFlow >= 55) score += 1;
-  else reasons.push("improve prose flow and transitions");
+  const dyslexiaMode = storyInputs.dyslexiaMode === true || storyInputs.dyslexiaFriendly === true;
+  const sentenceWords = text.split(/[.!?]+/).map((sentence) => countWords(sentence)).filter((count) => count > 0);
+  const averageSentenceWords = sentenceWords.length ? sentenceWords.reduce((sum, count) => sum + count, 0) / sentenceWords.length : 0;
+  const rhythmPasses = dyslexiaMode
+    ? averageSentenceWords >= 8 && averageSentenceWords <= 18
+    : readsNaturally(text) && qualityReport.scores.cinematicFlow >= 55;
+  if (rhythmPasses) score += 1;
+  else reasons.push(dyslexiaMode ? "use clear, rhythmic sentences suited to Dyslexia Mode" : "improve prose flow and transitions");
 
   if (isStoryOutputSafe(text) && !/\b(shouted|crashed|terrified|violent|screamed|exploded|nightmare|evil)\b/i.test(text)) score += 1;
   else reasons.push("remove unsafe or overly intense bedtime language");
@@ -1858,6 +1871,7 @@ async function getChildStoryMemory(uid, db, childId) {
     const thread = threadSnap.exists ? threadSnap.data() || {} : {};
     return {
       recentThemes: normalizeRecentThemes(child.recentThemes),
+      dreamKeywords: normalizeDreamKeywords(child.dreamKeywords),
       heroState: thread.heroState || null,
     };
   } catch (error) {
@@ -1878,16 +1892,28 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
     const child = childSnap.exists ? childSnap.data() || {} : {};
     const current = existing.exists ? (existing.data() || {}) : {};
     const recentThemes = normalizeRecentThemes(child.recentThemes);
+    const dreamKeywords = normalizeDreamKeywords([...(child.dreamKeywords || []), ...(storyInputs.dreamKeywords || [])]);
     const theme = buildRecentTheme({ usedSeed, title: result.title, mode: result.mode, chapterNumber: result.heroState?.chapterNumber });
     const nextThemes = [...recentThemes.filter((item) => item.signature !== theme.signature), theme].slice(-10);
-    tx.set(childRef, { recentThemes: nextThemes, updatedAt: Date.now() }, { merge: true });
+    tx.set(childRef, { recentThemes: nextThemes, dreamKeywords, updatedAt: Date.now() }, { merge: true });
 
     if (storyInputs.everlastingStory !== true) return;
     if (current.paused === true) return;
     const previousChapters = Array.isArray(current.chapters) ? current.chapters : [];
     if (result.jobId && previousChapters.some((chapter) => chapter.jobId === result.jobId)) return;
     const nextChapterNumber = Math.max(Number(current.chapterCount || 0), ...previousChapters.map((chapter) => Number(chapter.chapterNumber || 0)), 0) + 1;
-    const heroState = mergeHeroState(current.heroState, result.heroState, {
+    const heroState = mergeHeroState(current.heroState, {
+      ...(result.heroState || {}),
+      continuitySummary: String(result.continuitySummary || "").slice(0, 360),
+      usedSeedIds: [
+        ...(Array.isArray(current.heroState?.usedSeedIds) ? current.heroState.usedSeedIds : []),
+        String(usedSeed.seedId || ""),
+      ].filter(Boolean).slice(-160),
+      recentRealms: [
+        ...(Array.isArray(current.heroState?.recentRealms) ? current.heroState.recentRealms : []),
+        String(usedSeed.setting || ""),
+      ].filter(Boolean).slice(-5),
+    }, {
       childName: storyInputs.name,
       age: storyInputs.age,
       doorwayDiscovery: result.doorwayDiscovery,
@@ -1898,6 +1924,8 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
       chapterNumber: nextChapterNumber,
       title: String(result.title || "").slice(0, 160),
       setting: String(usedSeed.setting || "").slice(0, 180),
+      seedId: String(usedSeed.seedId || "").slice(0, 80),
+      seedCategory: String(usedSeed.category || "").slice(0, 80),
       recurringCharacters: [
         ...(Array.isArray(storyInputs.familyMagic?.familyMembers)
           ? storyInputs.familyMagic.familyMembers.slice(0, 8).map((member) => String(member.name || ""))
@@ -1924,7 +1952,9 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
       paused: false,
       chapterCount: Math.max(Number(current.chapterCount || 0), nextChapterNumber),
       pendingChapter: null,
-      continuitySummary: String(result.continuitySummary || "").slice(0, 700),
+      continuitySummary: String(result.continuitySummary || "").slice(0, 360),
+      usedSeedIds: heroState.usedSeedIds,
+      recentRealms: heroState.recentRealms,
       recurringCharacters: chapter.recurringCharacters,
       heroState,
       chapters,
@@ -2325,7 +2355,7 @@ app.get("/health", (req, res) => {
   });
 });
 
-app.get("/ready", async (req, res) => {
+app.get(["/ready", "/readiness"], async (req, res) => {
   if (!AI_ENABLED || !hasFirebaseAdminConfigured()) {
     return res.status(503).json({ status: "not_ready", reason: "dependencies_unconfigured" });
   }
@@ -3003,7 +3033,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
     const quality = isEnglishContent(storyInputs.language)
       ? scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode })
       : scoreLocalizedStoryQuality(story, { ...storyInputs, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story) });
-    logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 passed=${quality.passed} child=${cleanName}`);
+    logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 passed=${quality.passed} child=${cleanName} reasons=${JSON.stringify((quality.reasons || []).slice(0, 6)).slice(0, 900)}`);
     const hardEligible = isStoryOutputSafe(story)
       && !isUnsafeForChildren(story)
       && finalWordCount >= 750

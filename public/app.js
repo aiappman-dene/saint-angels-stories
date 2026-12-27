@@ -46,7 +46,7 @@ import { createStoryViewGuard } from './modules/story-reader.js';
 import { showToast } from './modules/toast.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20261209f';
 import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, getSavedStoryTitle, translateStoryForReading, configure as configureLibrary } from './modules/library.js?v=20261209f';
-import { signup, login, logout as authLogout, resetPassword, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
+import { signup, login, logout as authLogout, resetPassword, sendPhoneCode, verifyPhoneCode, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
 import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, getChildEditIndex, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, saveEverlastingThread, setEverlastingThreadPaused, resetEverlastingThread, deleteEverlastingThread, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
 import { configureProfileLocalization, displayProfileInterests, translatePrivateText } from './modules/profile-localization.js?v=20261209f';
 
@@ -3809,6 +3809,8 @@ document.addEventListener("click", (e) => {
     navigate:                 () => navigateTo(arg),
     signup,
     login,
+    sendPhoneCode,
+    verifyPhoneCode,
     logout:                   authLogout,
     resetPassword,
     buyOneStoryFromAuth:      window.buyOneStoryFromAuth,
