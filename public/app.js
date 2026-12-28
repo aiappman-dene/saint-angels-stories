@@ -39,6 +39,7 @@ import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, getLanguage
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
 import { buildSeriesContinuationContext, getAgeGroup } from './modules/story-engine.js?v=20261209f';
+import { buildEndlessEverlastingRequest, normalizeEverlastingThread, updateEverlastingThreadFromResult } from './modules/everlasting-engine.js?v=20261228a';
 import { state } from './modules/app-state.js';
 import { readAccessibilityPreferences, writeAccessibilityPreferences, normalizeAccessibilityProfile } from './modules/accessibility.js';
 import { normalizeContentLanguage, storedStoryLanguage, isEnglishContent } from './modules/story-locale.js';
@@ -796,17 +797,18 @@ window.startEverlastingStory = function ({ worldLabel = "", interest = "" } = {}
     showToast(t("alert_add_child"), "error");
     return;
   }
-  const idea = [worldLabel, interest].filter(Boolean).join("; ").trim();
-  if (!idea) {
+  if (!String(worldLabel || interest || "").trim()) {
     showToast(t("alert_add_idea"), "error");
     return;
   }
-  handleGenerate({
-    mode: "custom",
-    idea,
-    childId: child.id,
-    everlastingStory: true,
+  const request = buildEndlessEverlastingRequest({
+    child,
+    rawThread: state.cachedEverlastingThreads?.[child.id],
+    worldLabel,
+    dreamInput: interest,
+    formatNameFn: formatName,
   });
+  handleGenerate(request);
 };
 
 window.confirmEverlastingSetup = function () {
@@ -2419,29 +2421,30 @@ function continueLastStory() {
   }
   const selectedChild = state.cachedChildren[state.selectedChildIndex] || {};
   saved = saved || state.cachedEverlastingThreads?.[selectedChild.id]?.pendingChapter || null;
-  if (!saved || !saved.childName) {
+  if (!selectedChild.id || !selectedChild.name) {
+    showToast(t("alert_add_child"), "error");
+    return;
+  }
+  const thread = normalizeEverlastingThread(
+    state.cachedEverlastingThreads?.[selectedChild.id],
+    selectedChild
+  );
+  if (!saved && thread.chapterCount === 0) {
+    window.openEverlastingSetup("toyland");
+    return;
+  }
+  if (!saved && !thread.rollingSummary && thread.chapterCount < 1) {
     showToast(t("story_no_continuation"), "info");
     return;
   }
-
-  // Build a rich series context so the AI knows exactly where to pick up
-  const toneNote = saved.emotionalTone ? ` Keep the tone: ${saved.emotionalTone}.` : "";
-  const charNote = saved.recurringCharacters?.length
-    ? ` Recurring companions: ${saved.recurringCharacters.join(", ")}.`
-    : "";
-  const seriesContext = `Continuing "${saved.title}". Story so far: ${saved.summary}.${toneNote}${charNote}`;
-
-  handleGenerate({
-    mode: saved.mode || "hero",
-    idea: seriesContext,
-    _seriesContext: seriesContext,
-    _recurringCharacters: saved.recurringCharacters || [],
-    _lastStorySummary: saved.summary || "",
-    _emotionalTone: saved.emotionalTone || "",
-    childId: saved.childId || childIdForName(saved.childName),
-    everlastingStory: true,
-    _clearContinuationOnSuccess: true,
-  });
+  handleGenerate(buildEndlessEverlastingRequest({
+    child: selectedChild,
+    rawThread: thread,
+    savedContinuation: saved,
+    worldLabel: thread.currentWorld,
+    dreamInput: thread.coreDream,
+    formatNameFn: formatName,
+  }));
 }
 
 function childIdForName(name) {
@@ -3266,6 +3269,23 @@ async function handleGenerate(input) {
       safetyPreferences: state.storySensitivity,
       personalWorld: buildPersonalWorld(child),
     };
+    if (mode === "long-surprise" && input?.everlastingStory === true) {
+      payload.idea = input.idea || input.customIdea || "";
+      payload.customIdea = input.customIdea || input.idea || "";
+      payload.everlastingStory = true;
+      payload.chapterNumber = input.chapterNumber;
+      payload.coreDream = input.coreDream || "";
+      payload.currentWorld = input.currentWorld || "";
+      payload.recentRealms = Array.isArray(input.recentRealms) ? input.recentRealms : [];
+      payload.usedSeedIds = Array.isArray(input.usedSeedIds) ? input.usedSeedIds : [];
+      payload.heroState = input.heroState || null;
+      payload._seriesContextOverride = input._seriesContextOverride || input._seriesContext || "";
+      payload.seriesContext = payload._seriesContextOverride;
+      payload._recurringCharacters = Array.isArray(input._recurringCharacters) ? input._recurringCharacters : [];
+      payload._lastStorySummary = input._lastStorySummary || "";
+      payload._emotionalTone = input._emotionalTone || "";
+      payload._clearContinuationOnSuccess = input._clearContinuationOnSuccess === true;
+    }
     buttonId = mode === "long-surprise" ? "surpriseLongBtn" : null;
   } else if (mode === "create") {
     // ---- My Idea: parent's idea, child from profile ----
@@ -3469,6 +3489,16 @@ async function handleGenerate(input) {
     const storyMode = (mode === "create" || mode === "hero") ? "hero" : "random";
     const storyAgeBand = data?.ageBand || state.currentStoryAgeBand || "";
     displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
+
+    if (input?.everlastingStory === true && payload.childId) {
+      const nextThread = updateEverlastingThreadFromResult({
+        previous: state.cachedEverlastingThreads?.[payload.childId],
+        request: payload,
+        result: data,
+        child: storyChildObj,
+      });
+      await saveEverlastingThread(payload.childId, nextThread);
+    }
 
     // Generated stories remain pending until the parent explicitly taps Save to Library.
 

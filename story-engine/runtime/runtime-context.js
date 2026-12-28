@@ -45,6 +45,14 @@ export function buildRuntimeContext({ childProfile = {}, storyRequest = {}, adap
       dayBeats:      storyRequest.dayBeats   || null,
       childWish:     storyRequest.childWish  || null,
       length:        storyRequest.length     || "medium",
+      everlastingStory: storyRequest.everlastingStory === true,
+      chapterNumber: storyRequest.chapterNumber || null,
+      coreDream: storyRequest.coreDream || storyRequest.customIdea || null,
+      currentWorld: storyRequest.currentWorld || null,
+      recentRealms: Array.isArray(storyRequest.recentRealms) ? storyRequest.recentRealms : [],
+      usedSeedIds: Array.isArray(storyRequest.usedSeedIds) ? storyRequest.usedSeedIds : [],
+      heroState: storyRequest.heroState || null,
+      seriesContext: storyRequest.seriesContext || null,
     },
 
     adaptiveState: {

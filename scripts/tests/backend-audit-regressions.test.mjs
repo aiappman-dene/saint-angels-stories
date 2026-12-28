@@ -28,7 +28,7 @@ test("Everlasting persistence is transactional, monotonic, and keeps pending chi
 });
 
 test("global inspiration is included in safety and prompt-injection checks", () => {
-  assert.match(server, /cleanLastStorySummary, \.\.\.cleanGlobalInspiration/);
+  assert.match(server, /cleanLastStorySummary,[\s\S]{0,180}\.\.\.cleanGlobalInspiration/);
   assert.match(server, /cleanGlobalInspiration\.some\(containsSuspiciousContent\)/);
 });
 

@@ -537,8 +537,15 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("customIdea").optional().isString().isLength({ max: 200 }).trim(),
       body("therapeuticSituation").optional().isString().isLength({ max: 200 }).trim(),
       body("seriesContext").optional().isString().isLength({ max: 700 }).trim(),
+      body("_seriesContextOverride").optional().isString().isLength({ max: 700 }).trim(),
       body("childId").optional().isString().isLength({ max: 80 }).trim(),
       body("everlastingStory").optional().isBoolean(),
+      body("chapterNumber").optional().isInt({ min: 1, max: 100000 }),
+      body("coreDream").optional().isString().isLength({ max: 240 }).trim(),
+      body("currentWorld").optional().isString().isLength({ max: 180 }).trim(),
+      body("recentRealms").optional().isArray({ max: 24 }),
+      body("usedSeedIds").optional().isArray({ max: 160 }),
+      body("heroState").optional().isObject(),
       body("childWish").optional().isString().isLength({ max: 120 }).trim(),
       body("appearance").optional().isString().isLength({ max: 200 }).trim(),
       body("dayBeats").optional().isString().isLength({ max: 400 }).trim(),
@@ -594,7 +601,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           return res.status(400).json({ error: "Please check your input and try again." });
         }
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, childId: rawChildId, everlastingStory, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, _seriesContextOverride: rawSeriesContextOverride, childId: rawChildId, everlastingStory, chapterNumber: rawChapterNumber, coreDream: rawCoreDream, currentWorld: rawCurrentWorld, recentRealms: rawRecentRealms, usedSeedIds: rawUsedSeedIds, heroState: rawHeroState, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -608,6 +615,29 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const cleanIdea = customIdea ? sanitizeInput(customIdea) : cleanTherapeuticSituation;
         const cleanSeriesContext = seriesContext
           ? String(seriesContext).replace(/[<>{}\[\]]/g, "").trim().substring(0, 700)
+          : null;
+        const cleanSeriesContextOverride = rawSeriesContextOverride
+          ? String(rawSeriesContextOverride).replace(/[<>{}\[\]]/g, "").trim().substring(0, 700)
+          : cleanSeriesContext;
+        const cleanCoreDream = rawCoreDream ? sanitizeInput(rawCoreDream).substring(0, 240) : null;
+        const cleanCurrentWorld = rawCurrentWorld ? sanitizeInput(rawCurrentWorld).substring(0, 180) : null;
+        const cleanChapterNumber = Number.isInteger(Number(rawChapterNumber)) && Number(rawChapterNumber) >= 1
+          ? Math.min(Number(rawChapterNumber), 100000)
+          : null;
+        const cleanEverlastingList = (value, max, itemMax = 180) => Array.isArray(value)
+          ? Array.from(new Set(value.map((item) => sanitizeInput(String(item || "")).substring(0, itemMax)).filter(Boolean))).slice(0, max)
+          : [];
+        const cleanRecentRealms = cleanEverlastingList(rawRecentRealms, 24);
+        const cleanUsedSeedIds = cleanEverlastingList(rawUsedSeedIds, 160, 120);
+        const cleanHeroState = rawHeroState && typeof rawHeroState === "object"
+          ? {
+              childName: sanitizeInput(rawHeroState.childName || "").substring(0, 100),
+              chapterNumber: Number.isFinite(Number(rawHeroState.chapterNumber)) ? Math.max(0, Math.floor(Number(rawHeroState.chapterNumber))) : 0,
+              powers: cleanEverlastingList(rawHeroState.powers, 24, 120),
+              inventory: cleanEverlastingList(rawHeroState.inventory, 24, 120),
+              visitedRealms: cleanEverlastingList(rawHeroState.visitedRealms, 24),
+              activeCliffhanger: sanitizeInput(rawHeroState.activeCliffhanger || "").substring(0, 500),
+            }
           : null;
         const cleanChildId = rawChildId ? String(rawChildId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) : null;
         const cleanWish = childWish ? sanitizeInput(childWish) : null;
@@ -676,7 +706,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const freeTextFields = [
           cleanIdea, cleanTherapeuticSituation, cleanWish, cleanBeats,
           cleanAppearance, cleanMood, cleanInterests, cleanSeriesContext,
-          cleanLastStorySummary, ...cleanGlobalInspiration,
+          cleanLastStorySummary, cleanCoreDream, cleanCurrentWorld, cleanSeriesContextOverride, ...cleanRecentRealms,
+          ...cleanUsedSeedIds, ...cleanGlobalInspiration,
         ];
         const unsafeField = freeTextFields.filter(Boolean).find(isUnsafeForChildren);
         if (unsafeField) {
@@ -687,7 +718,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
         // Prompt injection check — prevents attempts to override AI system prompts
         const injectionFields = [
           cleanIdea, cleanTherapeuticSituation, cleanWish, cleanBeats,
-          cleanSeriesContext, cleanLastStorySummary, ...cleanGlobalInspiration,
+          cleanSeriesContext, cleanSeriesContextOverride, cleanCoreDream, cleanCurrentWorld,
+          cleanLastStorySummary, ...cleanRecentRealms, ...cleanUsedSeedIds, ...cleanGlobalInspiration,
         ];
         const injectionAttempt = injectionFields.filter(Boolean).find(containsPromptInjection);
         if (injectionAttempt) {
@@ -868,6 +900,13 @@ async function refundStory(uid, consumed, db, jobId = null) {
           customIdea: cleanIdea || null,
           therapeuticSituation: cleanTherapeuticSituation || null,
           seriesContext: cleanSeriesContext || null,
+          _seriesContextOverride: cleanSeriesContextOverride || null,
+          chapterNumber: cleanChapterNumber,
+          coreDream: cleanCoreDream || null,
+          currentWorld: cleanCurrentWorld || null,
+          recentRealms: cleanRecentRealms,
+          usedSeedIds: cleanUsedSeedIds,
+          heroState: cleanHeroState,
           childWish: cleanWish || null,
           dayBeats: cleanBeats || null,
           dayMood: cleanMood || null,
