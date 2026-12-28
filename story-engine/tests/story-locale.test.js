@@ -49,9 +49,13 @@ await assert.rejects(offline.read(original, "fr", null), /AUTH_REQUIRED/, "Priva
 assert.throws(() => normalizeStoryResult({ sections: ["too short"] }, { name: "Mia", language: "en-US" }), /STORY_OUTPUT_INVALID/);
 assert.throws(() => normalizeStoryResult("invalid JSON", { language: "ur" }), /STORY_OUTPUT_INVALID/);
 assert.throws(() => normalizeStoryResult({ title: "The story", sections: Array(5).fill("The child was safe and they had found their way with a friend.") }, { language: "fr" }), /STORY_OUTPUT_INVALID/);
-const noKey = process.env.GEMINI_API_KEY; delete process.env.GEMINI_API_KEY;
-await assert.rejects(generateStory({ runtimeContext: { language: "ja", name: "Mia" } }), /VERTEX_AI_UNAVAILABLE/, "Supported non-English locales must reach provider availability checks");
-if (noKey !== undefined) process.env.GEMINI_API_KEY = noKey;
+const providerEnv = Object.fromEntries(["GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT", "GCP_PROJECT_ID"].map(key => [key, process.env[key]]));
+try {
+  for (const key of Object.keys(providerEnv)) delete process.env[key];
+  await assert.rejects(generateStory({ runtimeContext: { language: "ja", name: "Mia" } }), /VERTEX_AI_UNAVAILABLE/, "Supported non-English locales must reach provider availability checks");
+} finally {
+  for (const [key,value] of Object.entries(providerEnv)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+}
 const prose = "Mia remarque une étoile.\n\nLa nuit est calme et douce.";
 assert.equal((await applyPostProcessing({ story: prose, language: "fr", childName: "Mia" })).story, prose, "Localized postprocessing must never append an English ending");
   const french = Array.from({ length: 5 }, (_, i) => Array(8).fill(`Mia remarque une étoile et choisit de l’aider. « Regarde », dit Mia. La nuit est douce et calme, et le sommeil arrive doucement ${i}.`).join(" ")).join("\n\n");
