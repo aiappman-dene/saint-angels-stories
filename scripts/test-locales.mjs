@@ -541,6 +541,20 @@ check('static localization handles fragments, isolated region roots, and regiona
   assert.equal(getCurrentLanguage(), 'ur', 'Unsupported UI locale must not overwrite selection');
 });
 
+check('home recommendation cards dispatch through window-registered story handlers', () => {
+  const source = read('app.js');
+  for (const handler of ['startHeroStory', 'startSleepyStory', 'startAdventureStory', 'startFamilyMagicStory']) {
+    assert(source.includes(`window.${handler}();`), `${handler} must be invoked through window from the module`);
+    assert(!source.includes(`\n    ${handler}();`), `${handler} must not be invoked as an unresolved bare module name`);
+  }
+});
+
+check('Everlasting Story does not redirect home on a local credit-state mismatch', () => {
+  const source = read('app.js');
+  assert.match(source, /teddyCount === 0 && !state\.cachedIsPremium && input\?\.everlastingStory !== true/);
+  assert.match(source, /teddyCount !== null && teddyCount === 0 && input\?\.everlastingStory !== true/);
+});
+
 console.log(`\nLocale regression result: ${passed} passed, ${failures.length} failed; ${allKeys.length} union keys, ${LOCALES.length} locales; assets: ${relative(repo, publicDir) || '.'}`);
 if (failures.length) {
   console.error('Missing keys, mismatched placeholders, and unrelated aliases are release failures. Fix the real catalogs/render code; do not weaken these checks or fill them with English.');

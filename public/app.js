@@ -512,19 +512,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
 window.selectStoryType = function (type) {
   if (type === "hero") {
-    startHeroStory();
+    window.startHeroStory();
     return;
   }
   if (type === "sleepy") {
-    startSleepyStory();
+    window.startSleepyStory();
     return;
   }
   if (type === "adventure") {
-    startAdventureStory();
+    window.startAdventureStory();
     return;
   }
   if (type === "family-magic") {
-    startFamilyMagicStory();
+    window.startFamilyMagicStory();
     return;
   }
   if (type === "feelings") {
@@ -790,13 +790,32 @@ window.closeEverlastingSetup = function () {
   if (modal) { modal.classList.add("hidden"); modal.setAttribute("aria-hidden", "true"); }
 };
 
+window.startEverlastingStory = function ({ worldLabel = "", interest = "" } = {}) {
+  const child = getSelectedChild();
+  if (!child?.id || !child.name || child.name === t("child_fallback_name")) {
+    showToast(t("alert_add_child"), "error");
+    return;
+  }
+  const idea = [worldLabel, interest].filter(Boolean).join("; ").trim();
+  if (!idea) {
+    showToast(t("alert_add_idea"), "error");
+    return;
+  }
+  handleGenerate({
+    mode: "custom",
+    idea,
+    childId: child.id,
+    everlastingStory: true,
+  });
+};
+
 window.confirmEverlastingSetup = function () {
   const interest = document.getElementById("everlastingInterestInput")?.value?.trim() || "";
-  const child = getSelectedChild();
-  const selectedWorldLabel = document.querySelector(`.everlasting-world-choice[data-world="${CSS.escape(_everlastingSetupWorld)}"]`)?.textContent?.trim() || _everlastingSetupWorld;
-  const idea = [selectedWorldLabel, interest].filter(Boolean).join("; ");
+  const selectedWorldLabel = Array.from(document.querySelectorAll(".everlasting-world-choice"))
+    .find((button) => button.dataset.world === _everlastingSetupWorld)
+    ?.textContent?.trim() || _everlastingSetupWorld;
   window.closeEverlastingSetup();
-  handleGenerate({ mode: "custom", idea, childId: child?.id, everlastingStory: true });
+  window.startEverlastingStory({ worldLabel: selectedWorldLabel, interest });
 };
 
 window.startWorld = function (world) {
@@ -3045,7 +3064,7 @@ async function handleGenerate(input) {
   // locally, or fetch still in flight). Let the server be the authority rather
   // than blocking the user pre-emptively. Only block when teddyCount is
   // definitively 0 and the user is not premium.
-  if (teddyCount === 0 && !state.cachedIsPremium) {
+  if (teddyCount === 0 && !state.cachedIsPremium && input?.everlastingStory !== true) {
     generationInProgress = false;
     navigateTo("home"); // paywall is on the home page
     return;
@@ -3330,7 +3349,7 @@ async function handleGenerate(input) {
 
   try {
     // Block if not enough teddies (frontend UX, backend is source of truth)
-    if (teddyCount !== null && teddyCount === 0) {
+    if (teddyCount !== null && teddyCount === 0 && input?.everlastingStory !== true) {
       showToast(t("stories_complete"), "info");
       generationInProgress = false;
       return;
