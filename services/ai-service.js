@@ -216,7 +216,9 @@ export function normalizeStoryResult(value, inputs = {}) {
   let result = value;
   if (typeof result === "string") { try { result = JSON.parse(result); } catch { return fail(); } }
   if (!result || typeof result !== "object") return fail();
-  const sections = Array.isArray(result.sections) ? result.sections.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 5) : [];
+  if (!Array.isArray(result.sections) || result.sections.length !== 5
+    || Array.from(result.sections).some((section) => typeof section !== "string" || !section.trim())) return fail();
+  const sections = result.sections.map((section) => section.trim());
   if (sections.length !== 5 || sections.some((section) => hasEnglishLeak(section, language))
       || !hasExpectedScript(sections.join(" "), language)
       || !validateNarrativeBlueprint(sections, { childName: inputs.name, requireStandardLength: true }).passed) return fail();
@@ -304,7 +306,9 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     companionContract, speechContract, everlastingCanonPriority,
     inputs.everlastingStory === true ? `EVERLASTING CONTINUATION: This is exactly Night ${everlastingChapter}. Begin in the established world ${JSON.stringify(everlastingWorld)} when supplied. For Night 2 onward, fulfil the previous doorway ${JSON.stringify(normalizedFullHero.activeCliffhanger)} in the opening, naturally retaining existing powers and items ${JSON.stringify(storyMemory.heroState)}. Then travel onward into the selected fresh realm ${JSON.stringify(seed.setting)} without erasing the established world or inventing a different chapter. End with one safe doorway for the next night, followed by rest.` : "",
     "Begin with the child's action and one concrete obstacle. The child tests a first idea; its partial result exposes a limitation; the child changes strategy; the child's next choice resolves that obstacle. State the actual results clearly. No convenient rescuer or unexplained instant magic.",
+    `Show ${inputs.name} making at least three distinct purposeful choices in the narration, not merely watching or speaking about possible actions. Use the child's name naturally at important decisions, with concrete actions such as choosing, testing, comparing, adjusting or repairing. Show what each action actually changes. Connect the first test to its result, and the revised choice to its solution, using natural causal language such as 'so', 'as a result' or 'that allowed'.`,
     "Use purposeful sensory details and warm physical reassurance, not repeated comfort adjectives or labelled emotions. The final scene resolves the present problem, discovers any gentle Everlasting doorway, then settles into rest with a unique story-specific sleeping image. Keep the last paragraph restful and complete, not an invitation to rush onward.",
+    "Do not repeat calm, quiet, soft, gentle, peaceful, still, warm, glow or moonlight four times. Replace repetitive reassurance with specific physical ease, a purposeful detail or an earned moment of rest, not a synonym-swapped comfort adjective.",
     "No shouting, screams, crashes, violence, alarming sensory effects or frightening escalation. An unsuccessful test is a gentle, manageable setback.",
     inputs.dyslexiaMode || inputs.dyslexiaFriendly ? "DYSLEXIA WRITING RULE: Most sentences are 10–15 everyday words, with brief dialogue permitted. Use two or three sentences per paragraph and a clear chronological sequence. Avoid long multi-clause sentences, abstract technical words and dense prose." : "Vary sentence rhythm with clear, age-appropriate phrasing.",
     inputs.neurodivergentMode || inputs.neurodivergentFriendly ? "NEURODIVERGENT WRITING RULE: Predictable transitions, a steady soothing cadence, restrained sensory detail and explicit gentle reassurance. No startling surprises or chaotic twists." : "",
@@ -334,25 +338,31 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   if (!lockedStoryBible.protagonistWant || !lockedStoryBible.protagonistNeed || !lockedStoryBible.actTwoFlaw || !lockedStoryBible.worldRule || lockedStoryBible.immutableTraits.length < 2 || lockedBeatSheet.length < 6) {
     throw Object.assign(new Error("STORY_PLAN_INVALID"), { code: "STORY_PLAN_INVALID" });
   }
-  if (repair?.repairKind === "length") {
+  if (repair) {
     const sectionBudgets = repair.sections.map((section, index) => {
       const words = String(section).trim().split(/\s+/u).filter(Boolean).length;
-      return { scene: index + 1, measuredWords: words, targetWords: 180, additionalWordsNeeded: Math.max(0, 180 - words) };
+      return { scene: index + 1, rewrite: repair.rewriteScenes.includes(index + 1), measuredWords: words, targetWords: repair.repairKind === "length" ? 180 : Math.max(150, Math.min(190, words)), additionalWordsNeeded: repair.repairKind === "length" ? Math.max(0, 180 - words) : 0 };
     });
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL,
       contents: [
-        "Repair ONLY the prose length of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation.",
-        `MEASURED SECTION BUDGETS: ${JSON.stringify(sectionBudgets)}. Each of the five sections must be about 180 words, total about 900. If short, add the indicated amount of real scene development; if long, tighten without removing the solution or ending.`,
+        "DRAFT-PRESERVING REPAIR: Repair ONLY the targeted prose scenes of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation. The supplied editorial feedback must cause an actual scene-level correction.",
+        `REWRITE THESE PROSE SCENE NUMBERS: ${JSON.stringify(repair.rewriteScenes)}. These are editable; replace weak passages with corrected prose. Returning the rejected scenes unchanged is not a repair. Preserve only the unlisted scenes verbatim.`,
+        `MEASURED SECTION BUDGETS: ${JSON.stringify(sectionBudgets)}. ${repair.repairKind === "length" ? "Each of the five sections must be about 180 words, total about 900. If short, add the indicated amount of real scene development; if long, tighten without removing the solution or ending." : "Keep the total within 750–1050 words. Keep strong passages and every untargeted scene EXACTLY unchanged. Scene numbers are the five prose sections, not the planning beats."}`,
         `Feedback: ${String(inputs.qualityGateFeedback || "").slice(0, 2200)}`,
         `Locked Story Bible: ${JSON.stringify(lockedStoryBible)}. Locked Beat Sheet: ${JSON.stringify(lockedBeatSheet)}.`,
         `EXISTING FIVE SCENES: ${JSON.stringify(repair.sections)}`,
-        "Expand the child's observation, purposeful speech, first test, visible result, revised decision and earned payoff. Preserve the exact plot, objects, powers, companion list, doorway and bedtime ending. Never add padding, repeated comfort descriptions, a new sidekick, new powers or a different realm.",
-        "Keep the short accessible sentences and paragraph breaks. Return JSON containing only all five complete sections, each developed to its measured target. The runtime recounts the words and rejects short, padded, unsafe or weak prose.",
+        "Develop or repair the child's observation, purposeful speech, first test, visible result, revised decision and earned payoff. Where agency or causality is weak, replace passive description with a real child-led choice and its visible consequence; do not just insert the child's name or a causal word. Preserve the exact plot, objects, powers, companion list, doorway and bedtime ending. Never add padding, repeated comfort descriptions, a new sidekick, new powers or a different realm.",
+        "Keep the short accessible sentences and paragraph breaks. Return JSON containing only all five complete sections, with each targeted scene repaired to its measured budget and all other sections reproduced verbatim. The runtime recounts and independently rejudges the entire chapter; short, padded, unsafe or weak prose is rejected.",
       ].join("\n\n"),
       config: { systemInstruction: activeContract, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
     });
     const expanded = parseBoundedJson(response.text, 50000);
+    if (!Array.isArray(expanded.sections) || expanded.sections.length !== 5
+      || Array.from(expanded.sections).some((section) => typeof section !== "string" || !section.trim())) {
+      throw Object.assign(new Error("STORY_OUTPUT_INVALID"), { code: "STORY_OUTPUT_INVALID" });
+    }
+    expanded.sections = expanded.sections.map((section, index) => repair.rewriteScenes.includes(index + 1) ? section : repair.sections[index]);
     const result = normalizeStoryResult({ ...repair, sections: expanded.sections, storyBible: lockedStoryBible, beatSheet: lockedBeatSheet }, fallbackInputs);
     addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
     return result;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GoogleGenAI } from '@google/genai';
-import { generateStory } from '../../services/ai-service.js';
+import { generateStory, normalizeStoryResult } from '../../services/ai-service.js';
 import { normalizeCritic } from '../../services/story-quality-passes.js';
 import { PremiumQualityValidator } from '../../story-engine/validation/premium-quality-validator.js';
 import { createPipelineContext } from '../test-helpers/active-story-pipeline.mjs';
@@ -89,7 +89,7 @@ test('actual prose repair skips replanning and enforces untouched scenes, seed a
   t.mock.method(prototype, 'generateContentInternal', intercept);
   t.mock.method(prototype, 'generateContentWithContinuation', intercept);
   const result = await generateStory({ runtimeContext: { storyInputs: { ...inputs, qualityRepair: { ...draft, rewriteScenes: [3] }, qualityGateFeedback: 'Repair scene 3 dialogue.' } } });
-  assert.equal(requests.length, 1); assert.match(requests[0].contents, /SOLO SPOKEN DIALOGUE/);
+  assert.equal(requests.length, 1); assert.match(requests[0].config.systemInstruction, /SOLO SPOKEN DIALOGUE/);
   assert.match(requests[0].contents, /DRAFT-PRESERVING REPAIR/);
   assert.equal(result.sections[0], draft.sections[0]); assert.match(result.sections[2], /Dimitrie repaired/);
   assert.deepEqual(result.storyBible, draft.storyBible); assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId);
@@ -137,4 +137,44 @@ test('the actual length gate supplies counted scenes to the next bounded retry',
   assert.equal(result.qualityScore, 8); assert.equal(requests.length, 2);
   assert.equal(requests[1].qualityRepair.repairKind, 'length');
   assert.deepEqual(requests[1].qualityRepair.sectionWordCounts, [120, 120, 120, 120, 120]);
+});
+test('narrative rejection is repaired within the same bounded request with exact editorial feedback', async () => {
+  const requests = []; let scores = 0;
+  const h = harness({ generateGeminiStory: async ({ runtimeContext }) => { requests.push(clone(runtimeContext.storyInputs)); return fixture(); }, scoreFinalStoryQuality: () => ++scores === 1 ? { score: 8, passed: false, reasons: ['the child does not make enough meaningful choices or actions', 'the child\'s choices need clearer consequences'] } : { score: 9, passed: true, reasons: [] } });
+  const result = await h.run(inputs);
+  assert.equal(result.qualityScore, 9); assert.equal(requests.length, 2);
+  assert.equal(requests[1].qualityRepair.repairKind, 'narrative');
+  assert.match(requests[1].qualityGateFeedback, /meaningful choices/);
+  assert.deepEqual(requests[1].qualityRepair.usedSeed, fixture().usedSeed);
+});
+test('compact quality repair returns prose only and ignores replacement metadata or protected scenes', async t => {
+  const previousProject = process.env.GOOGLE_CLOUD_PROJECT;
+  process.env.GOOGLE_CLOUD_PROJECT = 'test-no-network';
+  t.after(() => previousProject === undefined ? delete process.env.GOOGLE_CLOUD_PROJECT : process.env.GOOGLE_CLOUD_PROJECT = previousProject);
+  const ai = new GoogleGenAI({ apiKey: 'test-no-network' });
+  const prototype = Object.getPrototypeOf(ai.models); const requests = []; const draft = fixture();
+  const intercept = async request => { requests.push(request); return { text: JSON.stringify({ sections: draft.sections.map(section => section.replace('Dimitrie tested', 'Dimitrie repaired')), title: 'Different story', doorwayDiscovery: 'Different doorway', heroState: { chapterNumber: 80 }, usedSeed: { seedId: 'replacement' } }), usageMetadata: { candidatesTokenCount: 0 } }; };
+  t.mock.method(prototype, 'generateContentInternal', intercept); t.mock.method(prototype, 'generateContentWithContinuation', intercept);
+  const result = await generateStory({ runtimeContext: { storyInputs: { ...inputs, qualityRepair: { ...draft, rewriteScenes: [2], repairKind: 'critic' }, qualityGateFeedback: 'Scene 2: a real child-led decision must change the outcome.' } } });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(Object.keys(requests[0].config.responseSchema.properties), ['sections']);
+  assert.match(requests[0].contents, /actual scene-level correction/); assert.match(requests[0].contents, /Scene 2/);
+  assert.match(requests[0].config.systemInstruction, /three distinct purposeful choices/);
+  assert.equal(result.sections[0], draft.sections[0]); assert.match(result.sections[1], /Dimitrie repaired/); assert.equal(result.sections[4], draft.sections[4]);
+  assert.equal(result.title, draft.title); assert.equal(result.doorwayDiscovery, draft.doorwayDiscovery); assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId); assert.equal(result.heroState.chapterNumber, 1);
+});
+test('normalization requires exactly five non-empty actual strings before any coercion or slicing', () => {
+  const draft = fixture();
+  for (const sections of [draft.sections.slice(0, 4), [...draft.sections, draft.sections[0]], new Array(5), [null, ...draft.sections.slice(1)], [{ text: draft.sections[0] }, ...draft.sections.slice(1)], [200, ...draft.sections.slice(1)], ['', ...draft.sections.slice(1)]]) {
+    assert.throws(() => normalizeStoryResult({ ...draft, sections }, inputs), { code: 'STORY_OUTPUT_INVALID' });
+  }
+});
+test('a six-scene repair cannot bypass exact protected-scene restoration', async t => {
+  const previousProject = process.env.GOOGLE_CLOUD_PROJECT;
+  process.env.GOOGLE_CLOUD_PROJECT = 'test-no-network';
+  t.after(() => previousProject === undefined ? delete process.env.GOOGLE_CLOUD_PROJECT : process.env.GOOGLE_CLOUD_PROJECT = previousProject);
+  const ai = new GoogleGenAI({ apiKey: 'test-no-network' }); const prototype = Object.getPrototypeOf(ai.models); const draft = fixture();
+  const intercept = async () => ({ text: JSON.stringify({ sections: [...draft.sections.map(section => section.replace('Dimitrie tested', 'Dimitrie repaired')), draft.sections[0]] }), usageMetadata: { candidatesTokenCount: 0 } });
+  t.mock.method(prototype, 'generateContentInternal', intercept); t.mock.method(prototype, 'generateContentWithContinuation', intercept);
+  await assert.rejects(generateStory({ runtimeContext: { storyInputs: { ...inputs, qualityRepair: { ...draft, rewriteScenes: [3], repairKind: 'critic' }, qualityGateFeedback: 'Scene 3 dialogue.' } } }), { code: 'STORY_OUTPUT_INVALID' });
 });

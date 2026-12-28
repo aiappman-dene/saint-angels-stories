@@ -1,12 +1,12 @@
 const COMFORT_WORDS = ["calm", "quiet", "soft", "gentle", "peaceful", "still", "warm", "glow", "moonlight"];
 const PROBLEM_WORDS = ["lost", "missing", "forgot", "couldn't", "could not", "needed", "problem", "unsure", "worried", "puzzle", "clue", "search", "blocked", "broken", "refused", "jammed", "stuck", "tangled", "locked", "cracked"];
 const RESOLUTION_WORDS = ["solved", "returned", "found", "repaired", "shared", "helped", "opened", "restored", "answered", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "worked again", "swung open", "slid open", "melted", "began to thaw"];
-const ACTION_WORDS = ["noticed", "chose", "decided", "asked", "followed", "searched", "examined", "offered", "carried", "made", "tried", "solved", "helped", "found", "returned", "opened", "adjusted", "tested", "repaired", "compared", "measured", "checked", "marked", "traced", "counted", "discovered", "changed", "used", "lifted", "moved", "built", "tied", "turned", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "crossed", "collected", "sorted", "connected", "pressed", "pulled", "pushed", "placed", "fitted", "replaced", "secured", "balanced", "selected", "planned", "drew", "wrote", "read", "listened"];
+const ACTION_WORDS = ["noticed", "chose", "decided", "asked", "followed", "searched", "examined", "offered", "carried", "made", "tried", "solved", "helped", "found", "returned", "opened", "adjusted", "tested", "repaired", "compared", "measured", "checked", "marked", "traced", "counted", "discovered", "changed", "used", "lifted", "moved", "built", "tied", "turned", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "crossed", "collected", "sorted", "connected", "pressed", "pulled", "pushed", "placed", "fitted", "replaced", "secured", "balanced", "selected", "planned", "drew", "wrote", "read", "listened", "cast", "guided", "held", "slid", "set", "put", "tapped", "nudged", "knelt", "tucked", "steadied"];
 const TURN_WORDS = ["but", "however", "instead", "when", "although", "because", "then", "finally"];
 const CONSEQUENCE_WORDS = ["so", "therefore", "which meant", "as a result", "that allowed", "after", "until", "allowing", "revealing", "led to", "made it", "this meant"];
 const AUTOMATIC_COMPANIONS = ["parrot", "sleepy otter", "robin", "tortoise", "badger", "fox cub", "patient heron", "mouse librarian", "moth-sized robot", "friendly seal", "squirrel"];
 const CHARACTER_NOUNS = ["sister", "brother", "mother", "father", "mum", "dad", "friend", "keeper", "gardener", "captain", "girl", "boy", "child", "guide", "wizard", "turtle", "parrot", "otter", "robin", "tortoise", "badger", "fox", "heron", "mouse", "robot", "seal", "squirrel"];
-const SUBJECT_VERBS = [...ACTION_WORDS, "watched", "saw", "said", "told", "smiled", "laughed", "waited", "thanked", "stood", "walked", "looked", "nodded", "whispered", "replied", "was", "were", "is", "has", "had"];
+const SUBJECT_VERBS = [...ACTION_WORDS, "watched", "saw", "said", "told", "smiled", "laughed", "waited", "thanked", "stood", "walked", "looked", "nodded", "whispered", "replied", "took", "felt", "stepped", "reached", "leaned", "sat", "realised", "was", "were", "is", "has", "had"];
 const SUBJECT_MODIFIERS = "(?:(?:[\\p{L}]+ly|already|also|then|first|next|finally|still|just|had|has|have)\\s+)*";
 
 function countWords(text) {
@@ -107,7 +107,9 @@ export function measureChildAgency(text, childName) {
   let count = 0;
 
   for (const sentence of sentences(withoutSpeech(String(text || "")))) {
-    const namedMatches = [...sentence.matchAll(childSubject)];
+    const isHypothetical = (position) => /\b(?:if|unless|suppose|supposing)\b/i.test(sentence.slice(0, position));
+    const isConcreteAction = (verb, remainder) => verb.toLowerCase() !== "set" || !/^\s+out\b/i.test(remainder);
+    const namedMatches = [...sentence.matchAll(childSubject)].filter((match) => !isHypothetical(match.index) && isConcreteAction(match[1], sentence.slice(match.index + match[0].length)));
     let hasAction = namedMatches.length > 0;
     const otherPositions = [];
     // An object-name mention also makes a subsequent He/She ambiguous.
@@ -116,7 +118,7 @@ export function measureChildAgency(text, childName) {
     const unnamedText = sentence.replace(new RegExp(childPattern, "giu"), (match) => " ".repeat(match.length));
     for (const match of unnamedText.matchAll(otherCharacter)) otherPositions.push(match.index);
     const otherNameMention = /(?<![\p{L}\p{N}_])\p{Lu}[\p{L}]+(?![\p{L}\p{N}_])/gu;
-    const sentenceStarters = new Set(["At", "After", "Before", "Because", "But", "When", "While", "Although", "Then", "Finally", "Inside", "Outside", "Beneath", "With", "Without", "Instead", "Together", "Later", "There", "This", "That", "His", "Her", "Their"]);
+    const sentenceStarters = new Set(["At", "After", "Before", "Because", "But", "When", "While", "Although", "Then", "Finally", "Inside", "Outside", "Beneath", "With", "Without", "Instead", "Together", "Later", "There", "This", "That", "His", "Her", "Their", "Tonight", "Suddenly", "Nearby", "Underfoot", "Just"]);
     for (const match of unnamedText.matchAll(otherNameMention)) {
       if (!nonNames.has(match[0]) && !sentenceStarters.has(match[0])) otherPositions.push(match.index);
     }
@@ -126,8 +128,8 @@ export function measureChildAgency(text, childName) {
       const established = childReference || (namedSubjectPosition >= 0 && namedSubjectPosition < match.index);
       const competingActor = otherPositions.some((position) => position < match.index);
       const competingPronoun = /\b(?:they|we|you)\b/i.test(sentence.slice(0, match.index));
-      if (established && !competingActor && !competingPronoun && (!childPronoun || childPronoun === pronoun)) {
-        if (ACTION_WORDS.includes(match[2].toLowerCase())) hasAction = true;
+      if (established && !competingActor && !competingPronoun && !isHypothetical(match.index) && (!childPronoun || childPronoun === pronoun)) {
+        if (ACTION_WORDS.includes(match[2].toLowerCase()) && isConcreteAction(match[2], sentence.slice(match.index + match[0].length))) hasAction = true;
         childPronoun = pronoun;
       }
     }

@@ -231,3 +231,20 @@ test("four repeated comfort adjectives and existing sentence/filler repetition r
   assert.equal(repeated.passed, false);
   assert.equal(hasDefect(assessNarrativeQuality("The peaceful sea was simply pleased."), "known filler phrase"), true);
 });
+test("performed magician and physical actions establish and retain the child's antecedent", () => {
+  assert.equal(measureChildAgency("Dimitrie cast a spell to lift the latch. He guided the key into the slot. He held the bridge steady.", "Dimitrie").count, 3);
+  assert.equal(measureChildAgency("Dimitrie knelt beside the wheel. He tapped the latch. He nudged the key into place. He steadied the wheel.", "Dimitrie").count, 4);
+  assert.equal(measureChildAgency("Nia cast the spell while Dimitrie watched. She guided the key into the slot.", "Dimitrie").count, 0);
+  assert.equal(measureChildAgency("Dimitrie's sister cast a spell. Dimitrie was guided by Nia.", "Dimitrie").count, 0);
+});
+test("conditional narration and quoted plans do not substitute for performed choices", () => {
+  assert.equal(measureChildAgency("If Dimitrie repaired the wheel, it might open. If Dimitrie measured the key, it might fit.", "Dimitrie").count, 0);
+  assert.equal(measureChildAgency("Dimitrie watched the wheel. If he cast a spell, the latch might lift.", "Dimitrie").count, 0);
+  assert.equal(measureChildAgency("'Dimitrie cast a spell,' Nia suggested. Dimitrie watched.", "Dimitrie").count, 0);
+  assert.equal(measureChildAgency("Dimitrie measured the gap to see if the key would fit. He tested it.", "Dimitrie").count, 2);
+});
+test("ordinary child predicates preserve pronouns but vague setting out is not a concrete choice", () => {
+  assert.equal(measureChildAgency("Dimitrie took a breath. He decided to test the latch. Nearby, water trickled through a groove. He adjusted the hinge.", "Dimitrie").count, 2);
+  assert.equal(measureChildAgency("Dimitrie set out across the shore.", "Dimitrie").count, 0);
+  assert.equal(measureChildAgency("Dimitrie set the key on the wheel. He guided it into the slot.", "Dimitrie").count, 2);
+});

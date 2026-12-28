@@ -3149,9 +3149,11 @@ async function runStoryPipeline(storyInputs, options = {}) {
       if (criticRewriteUsed) break;
       criticRewriteUsed = true;
       qualityRepair.rewriteScenes = critic.weakestScenes.length ? critic.weakestScenes : [1, 2, 3, 4, 5];
+      qualityRepair.repairKind = "critic";
       feedback = buildTargetedRewriteFeedback(critic);
       continue;
     }
+    qualityRepair.repairKind = "narrative";
     feedback = [...(quality.reasons || []), ...(!isLocalizedTitleValid(structured.title, storyInputs.language) ? ["The title must be in the requested language."] : [])].join("; ");
   }
 
