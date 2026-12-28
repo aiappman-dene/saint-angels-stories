@@ -160,6 +160,9 @@ test('compact quality repair returns prose only and ignores replacement metadata
   assert.deepEqual(Object.keys(requests[0].config.responseSchema.properties), ['sections']);
   assert.match(requests[0].contents, /actual scene-level correction/); assert.match(requests[0].contents, /Scene 2/);
   assert.match(requests[0].config.systemInstruction, /three distinct purposeful choices/);
+  assert.match(requests[0].config.systemInstruction, /MANDATORY EDITORIAL CORRECTIONS: Scene 2/);
+  assert.match(requests[0].config.systemInstruction, /remove every mention and action/);
+  assert.match(requests[0].config.systemInstruction, /only unlisted scenes are locked/);
   assert.equal(result.sections[0], draft.sections[0]); assert.match(result.sections[1], /Dimitrie repaired/); assert.equal(result.sections[4], draft.sections[4]);
   assert.equal(result.title, draft.title); assert.equal(result.doorwayDiscovery, draft.doorwayDiscovery); assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId); assert.equal(result.heroState.chapterNumber, 1);
 });

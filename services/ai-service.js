@@ -343,6 +343,13 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       const words = String(section).trim().split(/\s+/u).filter(Boolean).length;
       return { scene: index + 1, rewrite: repair.rewriteScenes.includes(index + 1), measuredWords: words, targetWords: repair.repairKind === "length" ? 180 : Math.max(150, Math.min(190, words)), additionalWordsNeeded: repair.repairKind === "length" ? Math.max(0, 180 - words) : 0 };
     });
+    const repairContract = [
+      activeContract,
+      "You are an editor correcting a rejected draft, not a copyist. The original prose is editable in the listed scenes; only unlisted scenes are locked. Preserve the user's canon, scene outcomes and metadata, not the draft's rejected defects.",
+      `MANDATORY EDITORIAL CORRECTIONS: ${String(inputs.qualityGateFeedback || "").slice(0, 2200)}. These corrections have priority over the rejected prose.`,
+      `EDIT THESE SCENE NUMBERS: ${JSON.stringify(repair.rewriteScenes)}. Return genuinely revised prose for these scenes, not the unchanged rejected version.`,
+      "If an unrequested companion is reported, remove every mention and action of that unapproved character from the editable prose. Let the child perform the relevant investigation and solution; do not substitute a different invented companion or disguise the same one.",
+    ].join("\n");
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL,
       contents: [
@@ -355,7 +362,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
         "Develop or repair the child's observation, purposeful speech, first test, visible result, revised decision and earned payoff. Where agency or causality is weak, replace passive description with a real child-led choice and its visible consequence; do not just insert the child's name or a causal word. Preserve the exact plot, objects, powers, companion list, doorway and bedtime ending. Never add padding, repeated comfort descriptions, a new sidekick, new powers or a different realm.",
         "Keep the short accessible sentences and paragraph breaks. Return JSON containing only all five complete sections, with each targeted scene repaired to its measured budget and all other sections reproduced verbatim. The runtime recounts and independently rejudges the entire chapter; short, padded, unsafe or weak prose is rejected.",
       ].join("\n\n"),
-      config: { systemInstruction: activeContract, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
+      config: { systemInstruction: repairContract, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
     });
     const expanded = parseBoundedJson(response.text, 50000);
     if (!Array.isArray(expanded.sections) || expanded.sections.length !== 5
