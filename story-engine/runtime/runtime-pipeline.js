@@ -73,6 +73,9 @@ export function buildRequestContext(storyInputs, adaptiveContext = {}) {
       recentRealms: storyInputs.recentRealms,
       usedSeedIds: storyInputs.usedSeedIds,
       heroState: storyInputs.heroState,
+      coreCanon: storyInputs.coreCanon,
+      recentChapters: storyInputs.recentChapters,
+      rollingSummary: storyInputs.rollingSummary,
       seriesContext: storyInputs._seriesContextOverride || storyInputs.seriesContext,
     },
     adaptiveState: {
@@ -83,7 +86,14 @@ export function buildRequestContext(storyInputs, adaptiveContext = {}) {
     },
   });
 
-  return compressContext(fullContext);
+  const compressed = compressContext(fullContext);
+  return {
+    ...compressed,
+    storyInputs: fullContext.storyRequest,
+    coreCanon: fullContext.storyRequest.coreCanon,
+    recentChapters: fullContext.storyRequest.recentChapters,
+    rollingSummary: fullContext.storyRequest.rollingSummary,
+  };
 }
 
 /**

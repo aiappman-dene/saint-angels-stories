@@ -26,6 +26,8 @@ on:
       - "public/modules/i18n.js"
       - "public/modules/settings-i18n.js"
       - "public/modules/runtime-catalog.js"
+      - "public/modules/everlasting-engine.js"
+      - "public/modules/children.js"
       - "public/privacy.html"
       - "public/terms.html"
       - "public/trust.html"
@@ -127,9 +129,9 @@ jobs:
           done
           if ((${#SECRET_PAIRS[@]})); then
             SECRET_VALUE=$(IFS=,; echo "${SECRET_PAIRS[*]}")
-            SECRET_FLAG=("--set-secrets=$SECRET_VALUE")
+            SECRET_FLAG=("--update-secrets=$SECRET_VALUE")
           else
-            SECRET_FLAG=("--clear-secrets")
+            SECRET_FLAG=()
           fi
           # Mobile clients send Firebase ID tokens in Authorization; Cloud Run
           # edge IAM must not consume that header before Express verifies it.
@@ -143,7 +145,7 @@ jobs:
             --no-invoker-iam-check \
             --min=0 \
             --max=3 \
-            --env-vars-file=/tmp/cloud-run-env.yaml \
+            --update-env-vars="^|^NODE_ENV=production|FIREBASE_PROJECT_ID=$PROJECT_ID|GCP_PROJECT_ID=$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GOOGLE_CLOUD_LOCATION=global|GEMINI_MODEL=gemini-3.5-flash|ALLOWED_ORIGINS=https://localhost,capacitor://localhost|ADMIN_EMAILS=aiappman@gmail.com|ADMIN_DIAGNOSTICS_ENABLED=false|REQUIRE_AUTH_FOR_AI_ROUTES=true|REQUIRE_APP_CHECK=true|GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app|GOOGLE_PLAY_BILLING_ENABLED=false|GOOGLE_PLAY_RTDN_ENABLED=false" \
             "${SECRET_FLAG[@]}" \
             --quiet
           gcloud run deploy "$WORKER_SERVICE" \
@@ -155,7 +157,7 @@ jobs:
             --no-allow-unauthenticated \
             --min=0 \
             --max=3 \
-            --set-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,SERVICE_ROLE=worker,WORKER_OIDC_SERVICE_ACCOUNT=$RUNTIME_SERVICE_ACCOUNT,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true" \
+            --update-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,SERVICE_ROLE=worker,STORY_ENVIRONMENT=production,WORKER_OIDC_SERVICE_ACCOUNT=$RUNTIME_SERVICE_ACCOUNT,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GEMINI_MODEL=gemini-3.5-flash,GOOGLE_PLAY_BILLING_ENABLED=false,GOOGLE_PLAY_RTDN_ENABLED=false" \
             --quiet
 
       - name: Set BASE_URL and verify health

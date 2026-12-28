@@ -8,7 +8,7 @@ import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint } from "./narrative-engine.js";
 import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet } from "./story-quality-passes.js";
-import { buildStoryMemoryContext, normalizeHeroState } from "./story-memory.js";
+import { buildStoryMemoryContext, normalizeCoreCanon, normalizeHeroState } from "./story-memory.js";
 import { DREAM_SEED_BANK } from "./dream-seed-bank.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -165,26 +165,39 @@ function ageGuidance(age) {
   return "Use richer but age-appropriate vocabulary, layered clues, believable character motives, and a thoughtful emotional payoff.";
 }
 
-export function createStorySeed(recentSeeds = [], random = Math.random) {
+export function createStorySeed(recentSeeds = [], random = Math.random, exclusions = {}) {
   const recent = recentSeeds.map((seed) => normalizeForMatch(JSON.stringify(seed))).join(" ");
-  const recentIds = new Set(recentSeeds.map((seed) => String(seed?.seedId || "")).filter(Boolean));
+  const recentIds = new Set([...recentSeeds.map((seed) => String(seed?.seedId || "")), ...(exclusions.usedSeedIds || [])].filter(Boolean));
+  const excludedRealms = new Set([...(exclusions.recentRealms || []), ...(exclusions.visitedRealms || []), ...recentSeeds.map((seed) => seed?.setting)].map((realm) => normalizeForMatch(realm)).filter(Boolean));
   const recentCategories = new Set(recentSeeds.slice(-1).map((seed) => String(seed?.category || "")).filter(Boolean));
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const dreamSeed = pick(DREAM_SEED_BANK, random);
-    if (recentIds.has(dreamSeed.seedId) || recentCategories.has(dreamSeed.category)) continue;
+  const eligible = (dreamSeed) => !recentIds.has(dreamSeed.seedId) && !excludedRealms.has(normalizeForMatch(dreamSeed.theme));
+  const buildSeed = (dreamSeed) => {
     const seed = {
       seedId: dreamSeed.seedId, category: dreamSeed.category, setting: dreamSeed.theme, mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random),
       sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random),
       sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random),
     };
-    const hook = `${seed.problem}; resolve it ${seed.resolution}`;
-    const fingerprint = hashText([seed.setting, seed.mechanic, seed.problem, seed.sidekick].map(normalizeForMatch).join("|"));
+    return { ...seed, hook: `${seed.problem}; resolve it ${seed.resolution}`, plotFingerprint: hashText([seed.setting, seed.mechanic, seed.problem, seed.sidekick].map(normalizeForMatch).join("|")) };
+  };
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const dreamSeed = pick(DREAM_SEED_BANK, random);
+    if (!eligible(dreamSeed) || recentCategories.has(dreamSeed.category)) continue;
+    const seed = buildSeed(dreamSeed);
     const signature = normalizeForMatch(`${seed.setting} ${seed.mechanic} ${seed.problem} ${seed.sidekick}`);
-    if (!recent.includes(fingerprint) && !recent.includes(signature.slice(0, 70))) return { ...seed, hook, plotFingerprint: fingerprint };
+    if (!recent.includes(seed.plotFingerprint) && !recent.includes(signature.slice(0, 70))) return seed;
   }
-  const dreamSeed = pick(DREAM_SEED_BANK, random);
-  const seed = { seedId: dreamSeed.seedId, category: dreamSeed.category, setting: dreamSeed.theme, mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random), sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(STORY_SEED_DIMENSIONS.problems, random), sidekick: "none unless explicitly requested", resolution: pick(STORY_SEED_DIMENSIONS.resolutions, random) };
-  return { ...seed, hook: `${seed.problem}; resolve it ${seed.resolution}`, plotFingerprint: hashText(JSON.stringify(seed)) };
+  // Random exhaustion is not permission to reuse a forbidden seed or realm.
+  const available = DREAM_SEED_BANK.filter(eligible);
+  const freshCategory = available.filter((dreamSeed) => !recentCategories.has(dreamSeed.category));
+  if (available.length) return buildSeed(pick(freshCategory.length ? freshCategory : available, random));
+  // The finite bank may be exhausted after years of chapters. Search a novel,
+  // deterministic namespace as well, so even a constant RNG remains safe.
+  const baseSetting = pick(STORY_SEED_DIMENSIONS.settings, random);
+  for (let index = 1; ; index += 1) {
+    const theme = cleanSeed(`${baseSetting}; uncharted realm ${index}`, "");
+    const seedId = `procedural-${hashText(theme)}-${index}`;
+    if (eligible({ seedId, theme })) return buildSeed({ seedId, theme, category: "procedural" });
+  }
 }
 
 // Compatibility export: generated premises, not a fixed set of templates.
@@ -210,7 +223,22 @@ export function normalizeStoryResult(value, inputs = {}) {
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
   const doorwayDiscovery = cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night.");
-  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery, heroState: normalizeHeroState({ ...result.heroState, continuitySummary: summary, recentRealms: [result.heroState?.activeCliffhanger || seed.setting, ...(inputs.storyMemory?.heroState?.recentRealms || [])] }, { childName: inputs.name, age: inputs.age, previous: inputs.storyMemory?.heroState, doorwayDiscovery, chapterNumber: Number(inputs.storyMemory?.heroState?.chapterNumber || 0) + 1 }), usedSeed: {
+  const authoritativeCanon = normalizeCoreCanon(inputs.coreCanon || inputs.storyMemory?.coreCanon || inputs.heroState?.coreCanon || inputs.storyMemory?.heroState?.coreCanon, { name: inputs.name }, inputs.coreDream);
+  const previousHero = inputs.heroState || inputs.storyMemory?.heroState || {};
+  const actualRealm = cleanSeed(seed.setting, base.setting);
+  const actualSeedId = cleanSeed(seed.seedId, base.seedId);
+  const requestedChapter = Number(inputs.chapterNumber);
+  const chapterNumber = inputs.everlastingStory === true && Number.isInteger(requestedChapter) && requestedChapter > 0
+    ? requestedChapter : Number(previousHero.chapterNumber || 0) + 1;
+  const generatedHero = result.heroState || {};
+  const heroState = normalizeHeroState({
+    ...generatedHero, ...(inputs.everlastingStory === true ? { chapterNumber } : {}), continuitySummary: summary,
+    visitedRealms: [...(Array.isArray(generatedHero.visitedRealms) ? generatedHero.visitedRealms : []), actualRealm],
+    usedSeedIds: [...(Array.isArray(generatedHero.usedSeedIds) ? generatedHero.usedSeedIds : []), actualSeedId],
+    recentRealms: [actualRealm], coreCanon: authoritativeCanon,
+  }, { childName: inputs.name, age: inputs.age, previous: previousHero, doorwayDiscovery, chapterNumber, coreCanon: authoritativeCanon });
+  if (inputs.everlastingStory === true) heroState.chapterNumber = chapterNumber;
+  return { language, title: cleanSeed(result.title, ""), storyBible: normalizeStoryBible(result.storyBible), beatSheet: normalizeBeatSheet(result.beatSheet), sections, continuitySummary: summary, doorwayDiscovery, heroState, coreCanon: authoritativeCanon, usedSeed: {
     seedId: cleanSeed(seed.seedId, base.seedId), category: cleanSeed(seed.category, base.category), setting: cleanSeed(seed.setting, base.setting), sidekick: cleanSeed(seed.sidekick, base.sidekick), hook: cleanSeed(seed.hook, base.hook), mechanic: cleanSeed(seed.mechanic, base.mechanic),
     problem: cleanSeed(seed.problem, base.problem), sensoryDetail: cleanSeed(seed.sensoryDetail, base.sensoryDetail), resolution: cleanSeed(seed.resolution, base.resolution), plotFingerprint: cleanSeed(seed.plotFingerprint, base.plotFingerprint),
   } };
@@ -219,15 +247,24 @@ export function normalizeStoryResult(value, inputs = {}) {
 export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [], signal } = {}) {
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
-  const seed = createStorySeed(recentSeeds);
-  const exactEverlastingDream = String(inputs.coreDream || inputs.customIdea || "").trim();
+  const fullHeroState = inputs.heroState || inputs.storyMemory?.heroState || {};
+  const authoritativeCanon = normalizeCoreCanon(inputs.coreCanon || inputs.storyMemory?.coreCanon || fullHeroState.coreCanon, { name: inputs.name }, inputs.coreDream || inputs.customIdea);
+  const exactEverlastingDream = inputs.everlastingStory === true ? authoritativeCanon.coreDream : String(inputs.coreDream || inputs.customIdea || "").trim();
   const everlastingWorld = String(inputs.currentWorld || "").trim();
-  const everlastingChapter = Number(inputs.chapterNumber || inputs.storyMemory?.heroState?.chapterNumber || 0);
-  const excludedEverlastingRealms = Array.isArray(inputs.recentRealms) ? inputs.recentRealms : [];
-  const excludedEverlastingSeeds = Array.isArray(inputs.usedSeedIds) ? inputs.usedSeedIds : [];
+  const everlastingChapter = Number(inputs.chapterNumber || Number(fullHeroState.chapterNumber || 0) + 1);
+  const normalizedFullHero = normalizeHeroState(fullHeroState, { coreCanon: authoritativeCanon });
+  const allExcludedRealms = [...new Set([...(Array.isArray(inputs.recentRealms) ? inputs.recentRealms : []), ...normalizedFullHero.recentRealms])];
+  const allExcludedSeeds = [...new Set([...(Array.isArray(inputs.usedSeedIds) ? inputs.usedSeedIds : []), ...normalizedFullHero.usedSeedIds])];
+  // Full ledgers are consulted locally; only bounded projections reach Gemini.
+  const excludedEverlastingRealms = allExcludedRealms.slice(-8);
+  const excludedEverlastingSeeds = allExcludedSeeds.slice(-32);
+  const seed = createStorySeed(recentSeeds, Math.random, { recentRealms: allExcludedRealms, visitedRealms: normalizedFullHero.visitedRealms, usedSeedIds: allExcludedSeeds });
   const storyMemory = buildStoryMemoryContext({
     recentThemes: inputs.storyMemory?.recentThemes || recentSeeds,
-    heroState: inputs.storyMemory?.heroState,
+    heroState: normalizedFullHero,
+    coreCanon: authoritativeCanon,
+    recentChapters: inputs.recentChapters || inputs.storyMemory?.recentChapters,
+    rollingSummary: inputs.rollingSummary || inputs.storyMemory?.rollingSummary,
     dreamKeywords: [...(inputs.storyMemory?.dreamKeywords || []), ...(inputs.dreamKeywords || [])],
     everlastingStory: inputs.everlastingStory === true,
   });
@@ -238,13 +275,18 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     everlastingStory: inputs.everlastingStory === true,
   });
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
-  const requestedCompanions = [
+  const requestedCompanions = [...new Set([
+    ...(inputs.everlastingStory === true ? storyMemory.coreCanon.coreCompanions : []),
     ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.familyMembers || []).map((member) => member?.name || member).filter(Boolean) : []),
     ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.childParticipants || []) : []),
     ...(inputs.recurring_character ? [inputs.recurring_character] : []),
-  ].map((value) => String(value).trim()).filter(Boolean).slice(0, 8);
-  const useClassicTale = inputs.includeClassicTales !== false && Math.random() < 0.2;
-  const fallbackInputs = { ...inputs, seed, catalyst: seed.setting, comfortItems, recentSeeds };
+  ].map((value) => String(value).trim()).filter(Boolean))].slice(0, 8);
+  const companionContract = `COMPANION CONTRACT (HARD BAN): The child is solo by default. The only permitted companions are exactly ${JSON.stringify(requestedCompanions)}. If this list is empty, the story MUST contain no squirrel, parrot, fox, owl, animal, sibling, parent, guide, helper, traveller, named friend, talking object, or other companion character. Do not introduce a companion in usedSeed, storyBible, beatSheet, dialogue, or any section. Ordinary interests such as pirates, animals, football, or space are not companions and do not authorise inventing one. Any permitted companion must be introduced before acting and must never solve the child's central problem.`;
+  const everlastingCanonPriority = inputs.everlastingStory === true
+    ? `MANDATORY EXACT coreDream / CORE CANON PRIORITY: ${JSON.stringify(storyMemory.coreCanon)}. Exact primary coreDream: ${JSON.stringify(exactEverlastingDream)}. Preserve this Core Canon, including heroIdentity, keyPowers, coreItems, and coreCompanions, in the locked planning and every prose section. This exact dream or role must drive the central plot, choices, obstacles, and payoff tonight. Never replace, dilute, or redirect it with an unrelated random seed, interest, classic tale, or setting. All seed dimensions and the narrative blueprint are secondary texture only and must serve the Core Canon. Include the canon coreCompanions as supporting companions; they never replace the child as hero or solve the central problem.`
+    : "";
+  const useClassicTale = inputs.everlastingStory !== true && !exactEverlastingDream && inputs.includeClassicTales !== false && Math.random() < 0.2;
+  const fallbackInputs = { ...inputs, coreCanon: authoritativeCanon, heroState: normalizedFullHero, seed, catalyst: seed.setting, comfortItems, recentSeeds };
   if (!isVertexConfigured()) {
     throw Object.assign(new Error("VERTEX_AI_UNAVAILABLE"), { code: "VERTEX_AI_UNAVAILABLE" });
   }
@@ -252,8 +294,10 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const planningPrompt = [
     "Create the locked planning JSON for a Saint Angels Stories bedtime chapter. Do not write prose or dialogue.",
     `Child: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
-    `Seed: ${JSON.stringify(seed)}`,
-    `Request context: ${JSON.stringify({ mode: inputs.mode, storyType: inputs.storyType, customIdea: inputs.customIdea, coreDream: exactEverlastingDream, currentWorld: everlastingWorld, chapterNumber: everlastingChapter, recentRealms: excludedEverlastingRealms, usedSeedIds: excludedEverlastingSeeds, heroState: inputs.heroState, seriesContext: inputs.seriesContext, childWish: inputs.childWish, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, familyMagic: inputs.familyMagic, accessibilityPreferences: inputs.accessibilityPreferences, everlastingStory: inputs.everlastingStory === true, storyMemory })}`,
+    everlastingCanonPriority,
+    `${inputs.everlastingStory === true ? "SECONDARY SEED TEXTURE ONLY" : "Seed"}: ${JSON.stringify(seed)}`,
+    `Request context: ${JSON.stringify({ mode: inputs.mode, storyType: inputs.storyType, customIdea: inputs.customIdea, coreDream: exactEverlastingDream, coreCanon: storyMemory.coreCanon, recentChapters: storyMemory.recentChapters, rollingSummary: storyMemory.rollingSummary, currentWorld: everlastingWorld, chapterNumber: everlastingChapter, recentRealms: excludedEverlastingRealms, usedSeedIds: excludedEverlastingSeeds, heroState: storyMemory.heroState, requestedCompanions, seriesContext: inputs.seriesContext, childWish: inputs.childWish, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, familyMagic: inputs.familyMagic, accessibilityPreferences: inputs.accessibilityPreferences, everlastingStory: inputs.everlastingStory === true, storyMemory })}`,
+    companionContract,
     inputs.everlastingStory ? "This is an Everlasting Story chapter; include one gentle doorway curiosity in the plan." : "This is a complete standalone bedtime story.",
     "The Story Bible must distinguish protagonist want from protagonist need, define a flaw that genuinely causes trouble in Act 2, define one world rule or limitation that preserves stakes, and list immutable visual/voice traits. The Beat Sheet must contain 6–10 beats; every beat needs emotional change, an obstacle or reversal, and one concrete sensory detail or visual gag. Return JSON only.",
   ].join("\n");
@@ -277,11 +321,12 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `ANTI-STAGNATION MEMORY: ${JSON.stringify(storyMemory)}. Build clear forward momentum across multiple distinct scenes and locations. Never repeat a recent setting, plot fingerprint, or opening pattern.`,
     inputs.dyslexiaMode || inputs.dyslexiaFriendly ? "DYSLEXIA MODE: write shorter, clear sentences averaging 10–15 words; use crisp paragraph breaks every 2–3 sentences; use familiar everyday vocabulary; and keep a clear chronological flow without dense walls of text." : "",
     inputs.neurodivergentMode || inputs.neurodivergentFriendly ? "NEURODIVERGENT MODE: avoid sudden loud noises, startling surprises, chaotic plot twists, and overwhelming sensory descriptions; use gentle, predictable scene transitions, clear emotional reassurance, and a steady, soothing bedtime cadence tailored for autistic, ADHD, and sensory-sensitive children." : "",
-    inputs.everlastingStory ? `EVERLASTING STORY CUMULATIVE LEDGER: The child remains the clear hero. This is Night ${everlastingChapter || Number(storyMemory.heroState?.chapterNumber || 0) + 1}. ${exactEverlastingDream ? `MANDATORY PRIMARY DREAM/ROLE: ${JSON.stringify(exactEverlastingDream)}. This exact dream or role must drive the central plot, choices, obstacles, and payoff tonight. Do not replace it with an unrelated random seed, interest, or setting; the seed is secondary texture only.` : ""} ${everlastingWorld ? `The established world is ${JSON.stringify(everlastingWorld)} and must remain meaningful.` : ""} On Night 1 begin in the familiar world with a thrilling discovery and end with a kid-safe cliffhanger. On Night 2+, the first 2–3 sentences must name the child, acknowledge existing powers and inventory, and fulfil activeCliffhanger. Move into a fresh realm not in visitedRealms and not in the recent realm exclusions ${JSON.stringify(excludedEverlastingRealms)}, and never reuse seed IDs ${JSON.stringify(excludedEverlastingSeeds)}. Preserve all prior powers, inventory, and visited realms. Return updated heroState with cumulative powers, inventory, visitedRealms, the exact new activeCliffhanger, and the incremented chapterNumber. Put the same cliffhanger in doorwayDiscovery and keep continuitySummary accurate. Memory: ${JSON.stringify(inputs.heroState || storyMemory.heroState || {})}` : "",
+    everlastingCanonPriority,
+    inputs.everlastingStory ? `EVERLASTING STORY CUMULATIVE LEDGER: The child remains the clear hero. This is Night ${everlastingChapter}. ${everlastingWorld ? `The established world is ${JSON.stringify(everlastingWorld)} and must remain meaningful.` : ""} On Night 1 begin in the familiar world with a thrilling discovery and end with a kid-safe cliffhanger. On Night 2+, the first 2–3 sentences must name the child, acknowledge existing powers and inventory, and fulfil activeCliffhanger. Use the selected fresh seed realm, which has been checked against the full authoritative visitedRealms and seed ledgers; do not replace it with a previously visited realm. Recent realm exclusions: ${JSON.stringify(excludedEverlastingRealms)}; recent excluded seed IDs: ${JSON.stringify(excludedEverlastingSeeds)}. Preserve all prior powers, inventory, and visited realms. Return updated heroState with the projected powers and inventory plus any new gains, the new visited realm, the exact new activeCliffhanger, and chapterNumber exactly ${everlastingChapter}; the server retains and merges the full durable ledger. Put the same cliffhanger in doorwayDiscovery and keep continuitySummary accurate. Bounded memory: ${JSON.stringify(storyMemory.heroState || {})}` : "",
     useClassicTale ? "INCLUSIVE CLASSIC TALE MODE: Retell only a genuinely public-domain moral, folk, or faith-inspired pattern through this child's eyes. Keep it warm, non-preachy, culturally respectful, and centered on kindness, courage, gratitude, caring for animals, or helping a traveller. Make the child the active hero and create original wording. Do not use modern copyrighted or trademarked characters, brands, or franchise names." : "ORIGINAL ADVENTURE MODE: Create a wholly new imaginative adventure rather than retelling a known story.",
     "Never use modern copyrighted or trademarked characters or brands, including Disney, Peppa Pig, PAW Patrol, Marvel, or similar properties.",
     "Family story rule: the selected child is the hero. Include the named participating children and family members as supporting companions only.",
-    `COMPANION CONTRACT (HARD BAN): The child is solo by default. The only permitted companions are exactly ${JSON.stringify(requestedCompanions)}. If this list is empty, the story MUST contain no squirrel, parrot, fox, owl, animal, sibling, parent, guide, helper, traveller, named friend, talking object, or other companion character. Do not introduce a companion in usedSeed, storyBible, beatSheet, dialogue, or any section. Ordinary interests such as pirates, animals, football, or space are not companions and do not authorise inventing one. Any permitted companion must be introduced before acting and must never solve the child's central problem.`,
+    companionContract,
     `Context: ${JSON.stringify({ comfortItems, familyMembers: requestedCompanions, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, bedtimeHour: inputs.bedtimeHour, customIdea: inputs.customIdea })}`,
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. Use at most one theme only when it fits the child's own interests. Never mention this shared source or any other child.`,
     exactEverlastingDream
@@ -298,7 +343,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     "STANDARD STORY LENGTH: Write 850–950 space-delimited words (target 900). The runtime accepts 750–1,050 only as a safety fallback; deliberately target the 850–950 calibrated range. For Japanese, Mandarin, Arabic, Hindi, and Urdu, produce the calibrated equivalent character length expected by the requested script. Never return a short template, summary, outline, or compressed story. Every one of the five sections must be substantial and advance the plot.",
     ageGuidance(inputs.age),
     "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter with bold cinematic imagination, not a sequence of atmospheric sentences and not a summary. Make the child intuitively heroic through concrete choices, clever problem-solving, and a meaningful gentle risk; adapt the wonder to the child's age, traits, comfort items, and idea without forcing every interest into the plot. Use exactly five substantial sections of roughly 170–190 words each, each with a distinct setting, an active exchange or precise question, a concrete obstacle, and a consequence that changes the next scene. Section 1 must begin in action and establish one unmistakable concrete problem. Section 2 must show the child investigating and making a first choice that causes a partial result or new complication. Section 3 must contain a real reversal: the first idea fails, so the child notices a new clue and changes strategy. Section 4 must show the child making the decisive choice and solving the central problem through skill, kindness, courage, or careful observation. Section 5 must show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the problem is resolved. The child must perform at least three specific actions with visible consequences across the story. Use vivid sensory details, natural spoken dialogue, and escalating wonder without graphic violence, frightening imagery, or chaotic sensory overload. Put each spoken line on its own clean line and keep paragraphs to 2–4 sentences for mobile read-aloud pacing. Never open with 'Once upon a time', 'There was a child named', or a generic quiet-bedroom setup; begin directly in action, a precise sensory detail, or an impossible ordinary moment. Avoid repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and overused words such as 'shimmered' or 'glowed softly'. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery, then lower energy into a warm, peaceful bedtime wind-down. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
-    "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
+    "Before returning the JSON, silently self-check: the child is the hero; the child's name and stated interests appear naturally; all named companions are included correctly; the seed dimensions shape the plot only in service of any mandatory exact coreDream and Core Canon; no excluded premise or cliché is reused; the story is safe, coherent, original, and within the requested length. Fix any failed item before returning.",
     "FOUR-PASS CONTRACT: Return storyBible first with locked protagonistWant, protagonistNeed, actTwoFlaw, worldRule, and immutableTraits. Then return beatSheet with 6–10 beats; each beat must state emotionalChange (start state -> end state), obstacleOrReversal, and one concrete sensoryDetail or visual gag. Only then write exactly five scene sections using that Bible and Beat Sheet. Do not reveal planning commentary outside the JSON.",
     "STRICT NEGATIVE RULES: Never end with a cliché summary moral or a lesson statement. Show emotion through physical action, choices, silence, gesture, and subtext rather than labels such as 'she felt sad'. Keep dialogue punchy, purposeful, and distinct for each character. No smooth sailing: every beat needs an obstacle or reversal. Do not let a companion solve the child's problem.",
     "Return only the requested JSON object; no markdown and no commentary.",

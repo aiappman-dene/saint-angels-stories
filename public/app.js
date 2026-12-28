@@ -39,7 +39,7 @@ import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, getLanguage
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
 import { buildSeriesContinuationContext, getAgeGroup } from './modules/story-engine.js?v=20261209f';
-import { buildEndlessEverlastingRequest, normalizeEverlastingThread, updateEverlastingThreadFromResult } from './modules/everlasting-engine.js?v=20261228a';
+import { buildEndlessEverlastingRequest, buildEverlastingApiPayload, normalizeEverlastingThread, updateEverlastingThreadFromResult } from './modules/everlasting-engine.js?v=20261228b';
 import { state } from './modules/app-state.js';
 import { readAccessibilityPreferences, writeAccessibilityPreferences, normalizeAccessibilityProfile } from './modules/accessibility.js';
 import { normalizeContentLanguage, storedStoryLanguage, isEnglishContent } from './modules/story-locale.js';
@@ -1899,16 +1899,16 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.curren
       }
       const res = await fetch(`${API_BASE}/api/job/${jobId}`, { headers });
       if (res.status === 401 || res.status === 403) {
-        throw new Error("AI story generation unavailable");
+        throw Object.assign(new Error("AI story generation unavailable"), { terminal: true });
       }
       const data = await res.json();
       if (data.status === "done") return data;
-      if (data.status === "failed" || data.status === "expired") {
-        throw new Error("AI story generation unavailable");
+      if (["failed", "expired", "refundPending"].includes(data.status)) {
+        throw Object.assign(new Error("AI story generation unavailable"), { terminal: true });
       }
       // status === "pending" — keep polling
     } catch (err) {
-      if (err.storyStale) throw err;
+      if (err.storyStale || err.terminal) throw err;
       // Network blip — keep trying
     }
   }
@@ -1937,11 +1937,21 @@ document.addEventListener("visibilitychange", async () => {
     if (data?.story) {
       const prepared = await prepareGeneratedStory(data, pending.token);
       if (!prepared) return;
+      if (pending.request?.everlastingStory && pending.childId) {
+        const child = state.cachedChildren.find(item => item.id === pending.childId) || pending.child;
+        const next = updateEverlastingThreadFromResult({ previous: state.cachedEverlastingThreads[pending.childId], request: pending.request, result: data, child });
+        await saveEverlastingThread(pending.childId, next, { authoritative: Boolean(data.everlastingThread) });
+      }
+      localStorage.removeItem("dt-active-story-idempotency");
       displayStory(prepared.title, prepared.text, { childName: pending.childName, mode: pending.mode, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
       enterReadingMode();
     }
-  } catch {
-    // If resume fails, leave the loading screen — the main flow's catch will handle it
+  } catch (error) {
+    if (error.terminal) {
+      localStorage.removeItem("dt-pending-job");
+      localStorage.removeItem("dt-active-story-idempotency");
+    }
+    showToast(t("story_server_retry"), "info", 7000);
   } finally {
     document.body.style.overflow = "";
     document.getElementById("story-loading")?.classList.add("hidden");
@@ -2403,7 +2413,7 @@ function updateContinueSection() {
     try { savedState = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
   }
   const thread = child.id ? state.cachedEverlastingThreads?.[child.id] : null;
-  savedState = savedState || thread?.pendingChapter || null;
+  savedState = savedState?.childId === child.id ? savedState : thread?.pendingChapter || (thread?.chapterCount ? { childId: child.id, title: thread.title } : null);
   const hasSequel = Boolean(savedState?.childId === child.id && thread?.paused !== true && (thread?.chapter || thread?.chapterCount || thread?.pendingChapter));
   sequelBtn.classList.toggle("hidden", !hasSequel);
   if (hasSequel) sequelBtn.textContent = t("continue_sequel_dynamic", { title: savedState.title || t("worlds_title") });
@@ -2420,7 +2430,7 @@ function continueLastStory() {
     try { saved = JSON.parse(localStorage.getItem("continuationState") || "null"); } catch {}
   }
   const selectedChild = state.cachedChildren[state.selectedChildIndex] || {};
-  saved = saved || state.cachedEverlastingThreads?.[selectedChild.id]?.pendingChapter || null;
+  saved = saved?.childId === selectedChild.id ? saved : state.cachedEverlastingThreads?.[selectedChild.id]?.pendingChapter || null;
   if (!selectedChild.id || !selectedChild.name) {
     showToast(t("alert_add_child"), "error");
     return;
@@ -3001,6 +3011,8 @@ function applyModeUI(mode) {
 async function handleGenerate(input) {
   const startTime = Date.now();
   const requestToken = { ...storyLocaleGuard.capture(), displayRevision: storyDisplayRevision };
+  const everlastingChild = input?.everlastingStory === true ? state.cachedChildren.find(child => child.id === input.childId) : null;
+  const everlastingAccessibility = { dyslexia: isDyslexiaModeEnabled(), neurodivergent: isNeuroModeEnabled() };
 
   let mode = typeof input === "string" ? input : input?.mode;
   let idea = input?.idea || "";
@@ -3215,7 +3227,7 @@ async function handleGenerate(input) {
     buttonId = null;
   } else if (mode === "sleepy" || mode === "medium-surprise" || mode === "long-surprise") {
     // ---- Surprise Me: random idea, child from profile ----
-    const child = getSelectedChild();
+    const child = input?.everlastingStory === true ? everlastingChild || {} : getSelectedChild();
     if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
@@ -3227,7 +3239,7 @@ async function handleGenerate(input) {
     const hotStory = getHotCachedStory(child.name, storyLength);
     const hasSensitivityPreferences = state.storySensitivity?.gentleOnly === true
       || (state.storySensitivity?.avoidTopics || []).length > 0;
-    if (hotStory && !hasSensitivityPreferences) {
+    if (hotStory && !hasSensitivityPreferences && input?.everlastingStory !== true) {
       clearHotCachedStory(child.name, storyLength);
       displayStory(hotStory.title, hotStory.text, { childName: child.name, mode: "random", language: requestToken.language });
       recordStoryUsed();
@@ -3247,7 +3259,7 @@ async function handleGenerate(input) {
 
     // Race the Firestore inspiration call against a 1.5s cap so it never
     // delays the main generation fetch — empty array is a fine fallback.
-    const globalIdeas = await Promise.race([
+    const globalIdeas = input?.everlastingStory === true ? [] : await Promise.race([
       getGlobalIdeaInspiration(ageGroup, getCurrentLanguage()).catch(() => []),
       new Promise(resolve => setTimeout(() => resolve([]), 1500)),
     ]);
@@ -3270,21 +3282,7 @@ async function handleGenerate(input) {
       personalWorld: buildPersonalWorld(child),
     };
     if (mode === "long-surprise" && input?.everlastingStory === true) {
-      payload.idea = input.idea || input.customIdea || "";
-      payload.customIdea = input.customIdea || input.idea || "";
-      payload.everlastingStory = true;
-      payload.chapterNumber = input.chapterNumber;
-      payload.coreDream = input.coreDream || "";
-      payload.currentWorld = input.currentWorld || "";
-      payload.recentRealms = Array.isArray(input.recentRealms) ? input.recentRealms : [];
-      payload.usedSeedIds = Array.isArray(input.usedSeedIds) ? input.usedSeedIds : [];
-      payload.heroState = input.heroState || null;
-      payload._seriesContextOverride = input._seriesContextOverride || input._seriesContext || "";
-      payload.seriesContext = payload._seriesContextOverride;
-      payload._recurringCharacters = Array.isArray(input._recurringCharacters) ? input._recurringCharacters : [];
-      payload._lastStorySummary = input._lastStorySummary || "";
-      payload._emotionalTone = input._emotionalTone || "";
-      payload._clearContinuationOnSuccess = input._clearContinuationOnSuccess === true;
+      payload = buildEverlastingApiPayload({ request: input, child: { ...child, name: formatName(child.name) }, language: requestToken.language });
     }
     buttonId = mode === "long-surprise" ? "surpriseLongBtn" : null;
   } else if (mode === "create") {
@@ -3351,10 +3349,11 @@ async function handleGenerate(input) {
     dyslexiaMode: payload.dyslexiaFriendly,
     neurodivergentMode: payload.neurodivergentFriendly,
   };
-  const activeChildForRequest = getSelectedChild();
+  const activeChildForRequest = everlastingChild || getSelectedChild();
   payload.includeClassicTales = state.includeClassicTales !== false
     && activeChildForRequest?.includeClassicTales !== false;
-  if (activeChildForRequest?.id) payload.childId = activeChildForRequest.id;
+  if (activeChildForRequest?.id && input?.everlastingStory !== true) payload.childId = activeChildForRequest.id;
+  if (input?.everlastingStory === true) payload.includeClassicTales = false;
   payload.everlastingStory = Boolean(payload.everlastingStory || payload.seriesContext || _seriesContextOverride || mode === "hero");
   if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
@@ -3383,6 +3382,10 @@ async function handleGenerate(input) {
     // are retried up to 2 times with a short delay before ever reaching the
     // bounded retry. This makes transient single-server hiccups invisible to users.
     payload.safetyPreferences = state.storySensitivity;
+    if (input?.everlastingStory === true) {
+      payload.safetyPreferences = { gentleOnly: state.storySensitivity?.gentleOnly === true, avoidTopics: [...new Set((Array.isArray(state.storySensitivity?.avoidTopics) ? state.storySensitivity.avoidTopics : []).map(topic => String(topic).slice(0,40)))].slice(0,12) };
+      payload = { ...buildEverlastingApiPayload({ request: payload, child: { ...everlastingChild, name: payload.name }, language: requestToken.language, accessibilityPreferences: everlastingAccessibility }), bedtimeHour: payload.bedtimeHour, safetyPreferences: payload.safetyPreferences };
+    }
     let idempotencyKey = null;
     try {
       idempotencyKey = localStorage.getItem("dt-active-story-idempotency") || crypto.randomUUID();
@@ -3413,6 +3416,7 @@ async function handleGenerate(input) {
     if (!initResponse) throw initLastError || new Error("Story server unreachable");
 
     if (!initResponse.ok) {
+      if (initResponse.status < 500) localStorage.removeItem("dt-active-story-idempotency");
       const errorData = await initResponse.json().catch(() => ({}));
       if (errorData?.unsafe) {
         if (button) { button.disabled = false; button.textContent = originalText; }
@@ -3460,7 +3464,7 @@ async function handleGenerate(input) {
     const jobId = initData?.jobId;
     if (!jobId) throw new Error("No jobId returned from server");
     localStorage.setItem("dt-pending-job", jobId);
-    localStorage.setItem("dt-pending-job-context", JSON.stringify({ jobId, idempotencyKey, uid: requestToken.uid, token: requestToken, childName: payload.name, mode }));
+    localStorage.setItem("dt-pending-job-context", JSON.stringify({ jobId, idempotencyKey, uid: requestToken.uid, token: requestToken, childId: payload.childId, child: { id: payload.childId, name: payload.name, age: payload.age }, request: payload, childName: payload.name, mode }));
 
     // Poll until done (up to 5 minutes, 3s intervals)
     const data = await pollJob(jobId, 5 * 60 * 1000, requestToken.uid);
@@ -3485,7 +3489,7 @@ async function handleGenerate(input) {
     const title = applyDialectToText(prepared.title, prepared.language);
 
     const storyChildName = payload.name;
-    const storyChildObj = state.cachedChildren.find(c => c.name === storyChildName) || {};
+    const storyChildObj = state.cachedChildren.find(c => c.id === payload.childId) || { id: payload.childId, name: payload.name, age: payload.age };
     const storyMode = (mode === "create" || mode === "hero") ? "hero" : "random";
     const storyAgeBand = data?.ageBand || state.currentStoryAgeBand || "";
     displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
@@ -3497,7 +3501,7 @@ async function handleGenerate(input) {
         result: data,
         child: storyChildObj,
       });
-      await saveEverlastingThread(payload.childId, nextThread);
+      await saveEverlastingThread(payload.childId, nextThread, { authoritative: Boolean(data.everlastingThread) });
     }
 
     // Generated stories remain pending until the parent explicitly taps Save to Library.
@@ -3520,6 +3524,7 @@ async function handleGenerate(input) {
     enterReadingMode();
   } catch (error) {
     localStorage.removeItem("dt-pending-job");
+    localStorage.removeItem("dt-active-story-idempotency");
     if (error.storyStale || !storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
     if (error?.name === "AbortError") {

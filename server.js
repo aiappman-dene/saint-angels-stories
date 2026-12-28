@@ -149,6 +149,7 @@ import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality } from "./services/localized-story-quality.js";
 import { criticStory, buildTargetedRewriteFeedback } from "./services/story-quality-passes.js";
 import { normalizeRecentThemes, normalizeDreamKeywords, buildRecentTheme, mergeHeroState } from "./services/story-memory.js";
+import { normalizeCoreCanon, normalizeEverlastingHeroState, normalizeEverlastingThread, normalizeRecentChapters, updateEverlastingThreadFromResult, validateEverlastingApiInput, createEverlastingValidators, sanitizeEverlastingText } from "./services/everlasting-request.js";
 import { isContentLanguage, normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "./public/modules/story-locale.js";
 
 // =============================================================================
@@ -168,7 +169,7 @@ const ADMIN_UIDS = new Set((process.env.ADMIN_UIDS || "")
   .split(",").map((value) => value.trim()).filter(Boolean));
 const ADMIN_DIAGNOSTICS_ENABLED = process.env.ADMIN_DIAGNOSTICS_ENABLED === "true";
 const SERVICE_ROLE = String(process.env.SERVICE_ROLE || "").trim().toLowerCase();
-const RUNTIME_ENVIRONMENT = SERVICE_ROLE === "staging" ? "staging" : "production";
+const RUNTIME_ENVIRONMENT = process.env.STORY_ENVIRONMENT === "staging" || SERVICE_ROLE === "staging" ? "staging" : "production";
 const STAGING_TEST_CREDITS_ENABLED = SERVICE_ROLE === "staging"
   && process.env.STAGING_TEST_CREDITS_ENABLED === "true";
 
@@ -536,16 +537,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
       body("dialect").optional().custom(isSupportedStoryLocale),
       body("customIdea").optional().isString().isLength({ max: 200 }).trim(),
       body("therapeuticSituation").optional().isString().isLength({ max: 200 }).trim(),
-      body("seriesContext").optional().isString().isLength({ max: 700 }).trim(),
-      body("_seriesContextOverride").optional().isString().isLength({ max: 700 }).trim(),
-      body("childId").optional().isString().isLength({ max: 80 }).trim(),
-      body("everlastingStory").optional().isBoolean(),
-      body("chapterNumber").optional().isInt({ min: 1, max: 100000 }),
-      body("coreDream").optional().isString().isLength({ max: 240 }).trim(),
-      body("currentWorld").optional().isString().isLength({ max: 180 }).trim(),
-      body("recentRealms").optional().isArray({ max: 24 }),
-      body("usedSeedIds").optional().isArray({ max: 160 }),
-      body("heroState").optional().isObject(),
+      ...createEverlastingValidators(),
       body("childWish").optional().isString().isLength({ max: 120 }).trim(),
       body("appearance").optional().isString().isLength({ max: 200 }).trim(),
       body("dayBeats").optional().isString().isLength({ max: 400 }).trim(),
@@ -600,8 +592,10 @@ async function refundStory(uid, consumed, db, jobId = null) {
           logEvent("Validation error: " + JSON.stringify(errors.array()));
           return res.status(400).json({ error: "Please check your input and try again." });
         }
+        const everlastingValidation = validateEverlastingApiInput(req.body || {});
+        if (!everlastingValidation.ok) return res.status(400).json({ error: "Please check your everlasting story context and try again." });
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, _seriesContextOverride: rawSeriesContextOverride, childId: rawChildId, everlastingStory, chapterNumber: rawChapterNumber, coreDream: rawCoreDream, currentWorld: rawCurrentWorld, recentRealms: rawRecentRealms, usedSeedIds: rawUsedSeedIds, heroState: rawHeroState, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
+        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, _seriesContextOverride: rawSeriesContextOverride, childId: rawChildId, everlastingStory, chapterNumber: rawChapterNumber, coreDream: rawCoreDream, currentWorld: rawCurrentWorld, recentRealms: rawRecentRealms, usedSeedIds: rawUsedSeedIds, heroState: rawHeroState, coreCanon: rawCoreCanon, recentChapters: rawRecentChapters, rollingSummary: rawRollingSummary, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
@@ -619,8 +613,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
         const cleanSeriesContextOverride = rawSeriesContextOverride
           ? String(rawSeriesContextOverride).replace(/[<>{}\[\]]/g, "").trim().substring(0, 700)
           : cleanSeriesContext;
-        const cleanCoreDream = rawCoreDream ? sanitizeInput(rawCoreDream).substring(0, 240) : null;
-        const cleanCurrentWorld = rawCurrentWorld ? sanitizeInput(rawCurrentWorld).substring(0, 180) : null;
+        const cleanCoreDream = rawCoreDream ? sanitizeEverlastingText(rawCoreDream, 240) : null;
+        const cleanCurrentWorld = rawCurrentWorld ? sanitizeEverlastingText(rawCurrentWorld, 180) : null;
         const cleanChapterNumber = Number.isInteger(Number(rawChapterNumber)) && Number(rawChapterNumber) >= 1
           ? Math.min(Number(rawChapterNumber), 100000)
           : null;
@@ -629,16 +623,10 @@ async function refundStory(uid, consumed, db, jobId = null) {
           : [];
         const cleanRecentRealms = cleanEverlastingList(rawRecentRealms, 24);
         const cleanUsedSeedIds = cleanEverlastingList(rawUsedSeedIds, 160, 120);
-        const cleanHeroState = rawHeroState && typeof rawHeroState === "object"
-          ? {
-              childName: sanitizeInput(rawHeroState.childName || "").substring(0, 100),
-              chapterNumber: Number.isFinite(Number(rawHeroState.chapterNumber)) ? Math.max(0, Math.floor(Number(rawHeroState.chapterNumber))) : 0,
-              powers: cleanEverlastingList(rawHeroState.powers, 24, 120),
-              inventory: cleanEverlastingList(rawHeroState.inventory, 24, 120),
-              visitedRealms: cleanEverlastingList(rawHeroState.visitedRealms, 24),
-              activeCliffhanger: sanitizeInput(rawHeroState.activeCliffhanger || "").substring(0, 500),
-            }
-          : null;
+        const cleanCoreCanon = normalizeCoreCanon(rawCoreCanon, { name, age }, cleanCoreDream || "");
+        const cleanHeroState = normalizeEverlastingHeroState(rawHeroState || {}, { childName: name, age, chapterNumber: Math.max(0, (cleanChapterNumber || 1) - 1), coreCanon: cleanCoreCanon });
+        const cleanRecentChapters = normalizeRecentChapters(rawRecentChapters);
+        const cleanRollingSummary = sanitizeEverlastingText(rawRollingSummary, 1200);
         const cleanChildId = rawChildId ? String(rawChildId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) : null;
         const cleanWish = childWish ? sanitizeInput(childWish) : null;
         const cleanAppearance = appearance ? sanitizeInput(appearance) : null;
@@ -707,7 +695,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
           cleanIdea, cleanTherapeuticSituation, cleanWish, cleanBeats,
           cleanAppearance, cleanMood, cleanInterests, cleanSeriesContext,
           cleanLastStorySummary, cleanCoreDream, cleanCurrentWorld, cleanSeriesContextOverride, ...cleanRecentRealms,
-          ...cleanUsedSeedIds, ...cleanGlobalInspiration,
+          ...cleanUsedSeedIds, ...cleanGlobalInspiration, ...flattenPromptText(cleanCoreCanon), ...flattenPromptText(cleanHeroState),
+          ...flattenPromptText(cleanRecentChapters), cleanRollingSummary,
         ];
         const unsafeField = freeTextFields.filter(Boolean).find(isUnsafeForChildren);
         if (unsafeField) {
@@ -720,6 +709,7 @@ async function refundStory(uid, consumed, db, jobId = null) {
           cleanIdea, cleanTherapeuticSituation, cleanWish, cleanBeats,
           cleanSeriesContext, cleanSeriesContextOverride, cleanCoreDream, cleanCurrentWorld,
           cleanLastStorySummary, ...cleanRecentRealms, ...cleanUsedSeedIds, ...cleanGlobalInspiration,
+          ...flattenPromptText(cleanCoreCanon), ...flattenPromptText(cleanHeroState), ...flattenPromptText(cleanRecentChapters), cleanRollingSummary,
         ];
         const injectionAttempt = injectionFields.filter(Boolean).find(containsPromptInjection);
         if (injectionAttempt) {
@@ -907,6 +897,9 @@ async function refundStory(uid, consumed, db, jobId = null) {
           recentRealms: cleanRecentRealms,
           usedSeedIds: cleanUsedSeedIds,
           heroState: cleanHeroState,
+          coreCanon: cleanCoreCanon,
+          recentChapters: cleanRecentChapters,
+          rollingSummary: cleanRollingSummary,
           childWish: cleanWish || null,
           dayBeats: cleanBeats || null,
           dayMood: cleanMood || null,
@@ -927,6 +920,22 @@ async function refundStory(uid, consumed, db, jobId = null) {
           everlastingStory: everlastingStory === true,
         };
         storyInputs.storyMemory = await getChildStoryMemory(uid, db, cleanChildId);
+        if (storyInputs.everlastingStory) {
+          const saved = storyInputs.storyMemory.everlastingThread;
+          const canon = saved?.chapterCount > 0 ? saved.coreCanon : cleanCoreCanon;
+          storyInputs.coreCanon = canon;
+          storyInputs.coreDream = canon.coreDream || cleanCoreDream;
+          storyInputs.includeClassicTales = false;
+          storyInputs.heroState = normalizeEverlastingHeroState(cleanHeroState, { previous: saved?.heroState, childName: cleanName, age: cleanAge, coreCanon: canon });
+          if (saved?.chapterCount) {
+            storyInputs.currentWorld = saved.currentWorld || storyInputs.currentWorld;
+            storyInputs.recentChapters = saved.recentChapters;
+            storyInputs.rollingSummary = saved.rollingSummary;
+            storyInputs.usedSeedIds = saved.usedSeedIds;
+            storyInputs.recentRealms = saved.recentRealms;
+          }
+          storyInputs.storyMemory = { ...storyInputs.storyMemory, heroState: storyInputs.heroState, coreCanon: canon, recentChapters: storyInputs.recentChapters, rollingSummary: storyInputs.rollingSummary };
+        }
 
         // Create the job record BEFORE responding. The record stores the
         // credit bucket we just consumed, so a server restart mid-pipeline
@@ -1055,8 +1064,8 @@ async function refundStory(uid, consumed, db, jobId = null) {
         } else {
           runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db })
             .then(async ({ story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores }) => {
-              await persistStoryMemory(db, uid, storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, mode: normalizedMode });
-              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, language: cleanLanguage });
+              const everlastingThread = await persistStoryMemory(db, uid, storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, mode: normalizedMode }) || null;
+              await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, doorwayDiscovery, heroState: everlastingThread?.heroState || heroState, everlastingThread, qualityScore, storyBible, beatSheet, criticScores, language: cleanLanguage });
               logEvent(`[GENERATE] job=${jobId} done uid=${uid}`);
             })
             .catch(async (err) => {
@@ -1907,11 +1916,15 @@ async function getChildStoryMemory(uid, db, childId) {
   try {
     const [childSnap, threadSnap] = await Promise.all([childRef.get(), threadRef.get()]);
     const child = childSnap.exists ? childSnap.data() || {} : {};
-    const thread = threadSnap.exists ? threadSnap.data() || {} : {};
+    const thread = normalizeEverlastingThread(threadSnap.exists ? threadSnap.data() : {}, { ...child, id: childId });
     return {
       recentThemes: normalizeRecentThemes(child.recentThemes),
       dreamKeywords: normalizeDreamKeywords(child.dreamKeywords),
-      heroState: thread.heroState || null,
+      heroState: thread.heroState,
+      coreCanon: thread.coreCanon,
+      recentChapters: thread.recentChapters,
+      rollingSummary: thread.rollingSummary,
+      everlastingThread: thread,
     };
   } catch (error) {
     logEvent(`[MEMORY] child memory lookup failed uid=${uid} child=${childId}: ${error.message}`);
@@ -1926,7 +1939,8 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
   const childRef = db.collection("users").doc(uid).collection("children").doc(childId);
   const threadRef = childRef.collection("everlastingThread").doc("current");
   const usedSeed = result.usedSeed || {};
-  return db.runTransaction(async (tx) => {
+  let authoritativeThread = null;
+  await db.runTransaction(async (tx) => {
     const [childSnap, existing] = await Promise.all([tx.get(childRef), tx.get(threadRef)]);
     const child = childSnap.exists ? childSnap.data() || {} : {};
     const current = existing.exists ? (existing.data() || {}) : {};
@@ -1938,25 +1952,33 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
 
     if (storyInputs.everlastingStory !== true) return;
     if (current.paused === true) return;
+    const previousThread = normalizeEverlastingThread(current, { name: storyInputs.name, age: storyInputs.age, childId });
+    const canonicalDream = previousThread.coreCanon.coreDream || String(storyInputs.coreDream || "").slice(0, 240);
     const previousChapters = Array.isArray(current.chapters) ? current.chapters : [];
-    if (result.jobId && previousChapters.some((chapter) => chapter.jobId === result.jobId)) return;
-    const nextChapterNumber = Math.max(Number(current.chapterCount || 0), ...previousChapters.map((chapter) => Number(chapter.chapterNumber || 0)), 0) + 1;
-    const heroState = mergeHeroState(current.heroState, {
+    if (result.jobId && previousChapters.some((chapter) => chapter.jobId === result.jobId)) { authoritativeThread = previousThread; return; }
+    const requestedChapter = Number.isInteger(Number(storyInputs.chapterNumber)) ? Math.max(1, Number(storyInputs.chapterNumber)) : 0;
+    const nextChapterNumber = requestedChapter || Math.max(Number(current.chapterCount || 0), ...previousChapters.map((chapter) => Number(chapter.chapterNumber || 0)), 0) + 1;
+    if (nextChapterNumber <= previousThread.chapterCount) { authoritativeThread = previousThread; return; }
+    const canonical = previousThread.chapterCount > 0 ? previousThread.coreCanon : normalizeCoreCanon(storyInputs.coreCanon, { name: storyInputs.name }, canonicalDream);
+    const heroState = normalizeEverlastingHeroState({
       ...(result.heroState || {}),
-      continuitySummary: String(result.continuitySummary || "").slice(0, 360),
+      chapterNumber: nextChapterNumber,
+      continuitySummary: String(result.continuitySummary || "").slice(0, 1200),
       usedSeedIds: [
         ...(Array.isArray(current.heroState?.usedSeedIds) ? current.heroState.usedSeedIds : []),
         String(usedSeed.seedId || ""),
-      ].filter(Boolean).slice(-160),
+      ].filter(Boolean),
       recentRealms: [
         ...(Array.isArray(current.heroState?.recentRealms) ? current.heroState.recentRealms : []),
         String(usedSeed.setting || ""),
       ].filter(Boolean).slice(-5),
     }, {
+      previous: previousThread.heroState,
       childName: storyInputs.name,
       age: storyInputs.age,
       doorwayDiscovery: result.doorwayDiscovery,
       chapterNumber: nextChapterNumber,
+      coreCanon: canonical,
     });
     const chapter = {
       jobId: result.jobId || null,
@@ -1973,6 +1995,8 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
       ].filter(Boolean).slice(0, 8),
       discoveries: String(result.continuitySummary || "").slice(0, 500),
       gentleUnresolvedCuriosity: String(result.doorwayDiscovery || usedSeed.hook || "A warm doorway discovery is waiting for the next night.").slice(0, 240),
+      summary: String(result.continuitySummary || "").slice(0, 500),
+      doorwayDiscovery: String(result.doorwayDiscovery || usedSeed.hook || "").slice(0, 240),
       emotionalTone: storyInputs.neurodivergentFriendly ? "calm, predictable, reassuring" : "warm, curious, reassuring",
       childPreferences: {
         interests: String(storyInputs.interests || "").slice(0, 200),
@@ -1986,21 +2010,20 @@ async function persistStoryMemory(db, uid, storyInputs = {}, result = {}) {
       savedAt: Date.now(),
     };
     const chapters = [...previousChapters, chapter].slice(-12);
+    authoritativeThread = updateEverlastingThreadFromResult({ previous: { ...previousThread, coreCanon: canonical }, request: { ...storyInputs, chapterNumber: nextChapterNumber }, result: { ...result, heroState, usedSeed }, child: { id: childId, name: storyInputs.name, age: storyInputs.age } });
+    authoritativeThread = { ...authoritativeThread, chapters, pendingChapter: null, continuitySummary: String(result.continuitySummary || "").slice(0, 1200), updatedAt: Date.now() };
     tx.set(threadRef, {
+      ...authoritativeThread,
       childId,
       paused: false,
       chapterCount: Math.max(Number(current.chapterCount || 0), nextChapterNumber),
       pendingChapter: null,
-      continuitySummary: String(result.continuitySummary || "").slice(0, 360),
-      usedSeedIds: heroState.usedSeedIds,
-      recentRealms: heroState.recentRealms,
-      recurringCharacters: chapter.recurringCharacters,
-      heroState,
-      chapters,
-      updatedAt: Date.now(),
+      continuitySummary: String(result.continuitySummary || "").slice(0, 1200),
     }, { merge: true });
     logEvent(`[EVERLASTING] chapter=${chapter.chapterNumber} uid=${uid} child=${childId} realms=${heroState.visitedRealms.length}`);
   });
+  result.everlastingThread = authoritativeThread;
+  return authoritativeThread;
 }
 
 const persistEverlastingChapter = persistStoryMemory;
@@ -2042,14 +2065,14 @@ async function processFirestoreJob(jobId, db) {
     const _jobStart = Date.now();
     const result = await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db });
     const { story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores } = result;
-    await persistStoryMemory(db, uid, payload.storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, mode: payload.pipeline.rawMode || payload.pipeline.mode });
+    const everlastingThread = await persistStoryMemory(db, uid, payload.storyInputs, { jobId, story, title, usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, mode: payload.pipeline.rawMode || payload.pipeline.mode }) || null;
     await recordSharedThemeKeywords(db, payload.pipeline.sharedThemeKeywords, payload.storyInputs.language).catch((error) => {
       logEvent(`[KEYWORDS] non-fatal write error: ${error.message}`);
     });
     // The legacy locale contract is intentionally preserved in this marker while
     // the actual write also persists Story Bible, Beat Sheet, and critic data.
     // resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, qualityScore, language: result.language });
-    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, doorwayDiscovery, heroState, qualityScore, storyBible, beatSheet, criticScores, language: result.language });
+    await resolveJob(jobId, story, title, db, { usedSeed, continuitySummary, doorwayDiscovery, heroState: everlastingThread?.heroState || heroState, everlastingThread, qualityScore, storyBible, beatSheet, criticScores, language: result.language });
     logEvent(`[JOBS] done job=${jobId} uid=${uid || "unknown"} ms=${Date.now() - _jobStart}`);
     return true;
   } catch (err) {
@@ -2154,6 +2177,7 @@ async function loadJob(jobId, requestingUid) {
       usedSeed: data.usedSeed || null,
       continuitySummary: data.continuitySummary || null,
       qualityScore: data.qualityScore ?? null,
+      everlastingThread: data.everlastingThread || null,
     };
   } catch (e) {
     logEvent(`loadJob error for ${jobId}: ${e.message}`);

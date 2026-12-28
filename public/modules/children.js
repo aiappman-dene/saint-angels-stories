@@ -14,6 +14,7 @@ import {
   setDoc,
   deleteDoc,
   deleteField,
+  runTransaction,
 } from "../vendor/firebase/10.12.5/firebase-firestore.js";
 import { db } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
@@ -22,6 +23,7 @@ import { showToast } from "./toast.js";
 import { formatName } from "./utils.js";
 import { siblingRelation } from "./story-engine.js?v=20261209f";
 import { isInputSafe } from "./safety.js?v=20260611a";
+import { normalizeEverlastingThread, normalizeEverlastingHeroState, normalizeRecentChapters } from "./everlasting-engine.js?v=20261228b";
 
 // Callbacks wired up after all modules load
 let _updateHomeChildCard = null;
@@ -509,7 +511,7 @@ export async function loadChildren(snap) {
       if (!child?.id) return;
       try {
         const threadSnap = await getDoc(doc(db, "users", state.currentUser.uid, "children", child.id, "everlastingThread", "current"));
-        if (threadSnap.exists()) state.cachedEverlastingThreads[child.id] = threadSnap.data();
+        if (threadSnap.exists()) state.cachedEverlastingThreads[child.id] = normalizeEverlastingThread(threadSnap.data(), child);
       } catch (error) {
         console.warn("Everlasting thread load skipped:", error?.code || error?.message || error);
       }
@@ -617,12 +619,35 @@ function everlastingThreadRef(childId) {
   return doc(db, "users", state.currentUser.uid, "children", String(childId), "everlastingThread", "current");
 }
 
-export async function saveEverlastingThread(childId, threadData) {
+export async function saveEverlastingThread(childId, threadData, { authoritative = false } = {}) {
   if (!childId) return;
-  state.cachedEverlastingThreads[childId] = { ...state.cachedEverlastingThreads[childId], ...threadData };
+  const child = state.cachedChildren.find(item => item.id === childId) || { id: childId };
+  const cached = state.cachedEverlastingThreads[childId] || {};
+  if (Number(threadData.chapterCount || 0) < Number(cached.chapterCount || 0) && threadData.chapterCount != null) return;
+  state.cachedEverlastingThreads[childId] = normalizeEverlastingThread({ ...cached, ...threadData }, child);
   try { localStorage.setItem(`everlastingThread:${childId}`, JSON.stringify(state.cachedEverlastingThreads[childId])); } catch {}
   const ref = everlastingThreadRef(childId);
-  if (ref) await setDoc(ref, state.cachedEverlastingThreads[childId], { merge: true });
+  // A completed worker already committed this thread transactionally. Cache it,
+  // but do not send a stale client snapshot back over the authoritative ledger.
+  if (ref && !authoritative) {
+    const candidate = state.cachedEverlastingThreads[childId];
+    const committed = await runTransaction(db, async transaction => {
+      const snapshot = await transaction.get(ref);
+      const current = normalizeEverlastingThread(snapshot.exists() ? snapshot.data() : {}, child);
+      const next = candidate.chapterCount >= current.chapterCount ? candidate : current;
+      const canon = current.chapterCount ? current.coreCanon : next.coreCanon;
+      const merged = normalizeEverlastingThread({ ...next, coreCanon: canon,
+        heroState: normalizeEverlastingHeroState(next.heroState, { previous: current.heroState, coreCanon: canon }),
+        recentChapters: normalizeRecentChapters([...current.recentChapters, ...next.recentChapters]),
+        ...(Object.hasOwn(threadData, "paused") ? { paused: threadData.paused === true } : {}),
+        ...(Object.hasOwn(threadData, "pendingChapter") && candidate.chapterCount >= current.chapterCount ? { pendingChapter: threadData.pendingChapter } : {}),
+      }, child);
+      transaction.set(ref, merged, { merge: true });
+      return merged;
+    });
+    state.cachedEverlastingThreads[childId] = committed;
+    try { localStorage.setItem(`everlastingThread:${childId}`, JSON.stringify(committed)); } catch {}
+  }
 }
 
 export async function setEverlastingThreadPaused(childId, paused) {

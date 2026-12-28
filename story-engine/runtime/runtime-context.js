@@ -52,6 +52,9 @@ export function buildRuntimeContext({ childProfile = {}, storyRequest = {}, adap
       recentRealms: Array.isArray(storyRequest.recentRealms) ? storyRequest.recentRealms : [],
       usedSeedIds: Array.isArray(storyRequest.usedSeedIds) ? storyRequest.usedSeedIds : [],
       heroState: storyRequest.heroState || null,
+      coreCanon: storyRequest.coreCanon || null,
+      recentChapters: Array.isArray(storyRequest.recentChapters) ? storyRequest.recentChapters : [],
+      rollingSummary: storyRequest.rollingSummary || null,
       seriesContext: storyRequest.seriesContext || null,
     },
 
