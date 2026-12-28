@@ -39,7 +39,7 @@ test("quality and safety hardening is fail-closed across fallback and nested pro
   assert.doesNotMatch(server, /return res\.json\(\{ story: req\.body\?\.story/);
   const aiService = fs.readFileSync(new URL("../../services/ai-service.js", import.meta.url), "utf8");
   assert.doesNotMatch(aiService, /local\s+story\s+fallback|safe local fallback|family stories may use 600[–-]1,000 words/);
-  assert.match(aiService, /800[–-]1,000 space-delimited words/);
+  assert.match(aiService, /850[–-]950 space-delimited words/);
   assert.match(server, /const bounds = \{ min: 750, max: 1050 \}/);
 });
 
