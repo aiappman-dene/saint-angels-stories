@@ -79,7 +79,7 @@ export function normalizeCritic(value = {}) {
     ...scores,
     passed: weakestScore >= 7,
     weakestScore,
-    weakestScenes: (Array.isArray(value.weakestScenes) ? value.weakestScenes : []).filter(Number.isInteger).slice(0, 3),
+    weakestScenes: [...new Set((Array.isArray(value.weakestScenes) ? value.weakestScenes : []).filter((scene) => Number.isInteger(scene) && scene >= 1 && scene <= 5))].slice(0, 3),
     specificCritique: String(value.specificCritique || "").trim().slice(0, 1200),
   };
 }
@@ -93,18 +93,23 @@ function parseBoundedJson(value, maxChars = 8000) {
   try { return JSON.parse(text.slice(start, end + 1)); } catch { throw new Error("CRITIC_JSON_INVALID"); }
 }
 
-export async function criticStory({ story, storyBible, beatSheet, language = "en-GB" } = {}) {
+export async function criticStory({ story, sections, storyBible, beatSheet, language = "en-GB", requestContext = {}, signal } = {}) {
   if (!isVertexConfigured()) throw new Error("VERTEX_AI_UNAVAILABLE");
   const ai = createVertexClient();
+  if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
   const response = await ai.models.generateContent({
     model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
     contents: [
       "You are the independent Saint Angels Stories quality critic. Do not rewrite the story. Score the draft honestly and conservatively.",
       `Language: ${language}. Story Bible: ${JSON.stringify(storyBible)}. Beat Sheet: ${JSON.stringify(beatSheet)}.`,
+      `Request: ${JSON.stringify(requestContext)}. Evaluate child-led causal choices, exact Everlasting dream and canon fidelity, age-appropriate vocabulary and the requested accessibility adaptations. Stakes mean a meaningful gentle problem for this child, not danger or adult drama. Interests are optional, never mandatory.`,
+      "For Everlasting chapters, check that the opening honours the supplied current world and fulfils any previous doorway before advancing. A broken continuation, replaced core dream or erased permanent canon is a stakes and emotional-payoff defect below 7, not something to overlook because the prose is pleasant.",
+      "Solo stories must not invent companions. Purposeful speech aloud, self-directed questions and spoken plans count as dialogue for a solo child; do not demand a second speaker or reward an unrequested animal, sibling or talking object. With authorised companions, evaluate natural purposeful exchanges while the child remains the solver. Penalise repeated catchphrases and gratuitous self-talk.",
+      `There are exactly FIVE prose scenes, numbered 1–5, distinct from the six to ten planning beats. Scene boundaries: ${JSON.stringify((sections || []).map((section, index) => ({ scene: index + 1, opening: String(section).slice(0, 100), ending: String(section).slice(-100) })))}`,
       `DRAFT:\n${String(story || "").slice(0, 18000)}`,
       "Score Stakes, Pacing, Emotional Payoff, Dialogue, and Originality from 1 to 10. Any score below 7 fails. Identify only the weakest scene numbers and give precise rewrite instructions. Check for cliché summary morals, labelled emotion instead of physical action/subtext, flat or interchangeable dialogue, smooth sailing without reversals, and repetition. Return JSON only.",
     ].join("\n\n"),
-    config: { responseMimeType: "application/json", responseSchema: CRITIC_SCHEMA, temperature: 0.1, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 900 },
+    config: { responseMimeType: "application/json", responseSchema: CRITIC_SCHEMA, temperature: 0.1, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 900, abortSignal: signal },
   });
   const result = normalizeCritic(parseBoundedJson(response.text));
   if (!result.specificCritique || !Number.isFinite(result.weakestScore)) throw new Error("CRITIC_JSON_INVALID");
@@ -113,5 +118,5 @@ export async function criticStory({ story, storyBible, beatSheet, language = "en
 
 export function buildTargetedRewriteFeedback(critic) {
   const scenes = critic.weakestScenes.length ? `Rewrite only these weakest scenes: ${critic.weakestScenes.join(", ")}.` : "Rewrite only the weakest scenes identified by the critique.";
-  return `INDEPENDENT CRITIC FAILED THE DRAFT. ${scenes} Keep all strong scenes unchanged where possible. Scores — stakes ${critic.stakes}/10, pacing ${critic.pacing}/10, emotional payoff ${critic.emotionalPayoff}/10, dialogue ${critic.dialogue}/10, originality ${critic.originality}/10. Specific critique: ${critic.specificCritique}. Do not add a cliché moral; show emotion through physical action and subtext; keep dialogue punchy and character-specific.`;
+  return `INDEPENDENT CRITIC FAILED THE DRAFT. ${scenes} Keep all other scenes unchanged. Preserve the locked Story Bible, Beat Sheet, exact dream, Core Canon and current chapter. Scores — stakes ${critic.stakes}/10, pacing ${critic.pacing}/10, emotional payoff ${critic.emotionalPayoff}/10, dialogue ${critic.dialogue}/10, originality ${critic.originality}/10. Specific critique: ${critic.specificCritique}. Do not add a cliché moral; show emotion through physical action and subtext; keep speech purposeful and child-specific without inventing an unrequested speaker.`;
 }

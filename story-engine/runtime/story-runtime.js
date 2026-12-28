@@ -172,7 +172,7 @@ export async function runStoryRuntime({ generateFn, validationOpts = {}, onQuali
  * }} params
  * @returns {Promise<{ story: string, structuralValidation: object }>}
  */
-export async function applyPostProcessing({ story, childName = "The child", mode = "default", language = "en-GB" }) {
+export async function applyPostProcessing({ story, childName = "The child", mode = "default", language = "en-GB", preserveContent = false }) {
   // The refiners below contain English substitutions and an English ending.
   // Leave localized prose intact; the private AI and locale quality gate validate it.
   if (!isEnglishContent(language)) return { story, structuralValidation: null };
@@ -183,8 +183,13 @@ export async function applyPostProcessing({ story, childName = "The child", mode
   const validation = await validateStory({
     opening, middle, ending, fullStory: story,
     budgets: budget.sectionBudgets,
-    maximumWords: budget.maximumWords,
+    maximumWords: preserveContent ? 1050 : budget.maximumWords,
   });
+
+  // Structured stories are repaired by the model against their locked plan.
+  // Cutting words or appending a stock ending destroys causality, paragraph
+  // spacing and agreement with the authoritative continuation metadata.
+  if (preserveContent) return { story, structuralValidation: validation };
 
   const completionResult    = validation.results.find((r) => r.section === "completion");
   const densityResult       = validation.results.find((r) => r.section === "prose-density");

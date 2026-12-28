@@ -1,0 +1,41 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { generateStory } from '../../services/ai-service.js';
+import { assessNarrativeQuality } from '../../services/story-narrative-quality.js';
+import { criticStory, buildTargetedRewriteFeedback } from '../../services/story-quality-passes.js';
+import { scoreLocalizedStoryQuality } from '../../services/localized-story-quality.js';
+import { calculateStoryQuality } from '../../story-engine/analytics/story-quality-engine.js';
+import { PremiumQualityValidator } from '../../story-engine/validation/premium-quality-validator.js';
+import { applyPostProcessing } from '../../story-engine/runtime/story-runtime.js';
+import { applyBedtimeSoftness } from '../../story-engine/orchestration/bedtime-softness-balancer.js';
+import { frameworkLoader } from '../../story-engine/runtime/framework-loader.js';
+import { normalizeStoryOutput, assertStoryQuality } from '../../story-quality.js';
+import { normalizeContentLanguage, isEnglishContent, hasExpectedScript, hasEnglishLeak } from '../../public/modules/story-locale.js';
+import { RUNTIME_LIMITS } from '../../config/runtime-limits.js';
+const source = fs.readFileSync(new URL('../../server.js', import.meta.url), 'utf8');
+export function serverFunction(name) {
+  const start = source.indexOf(`function ${name}(`);
+  if (start < 0) throw Error(`Missing production function ${name}`);
+  const end = source.indexOf('\n}', start) + 2;
+  return `${source.slice(Math.max(0, start - 6), start) === 'async ' ? 'async ' : ''}${source.slice(start, end)}`;
+}
+export function createPipelineContext(overrides = {}) {
+  const logs = [];
+  const context = vm.createContext({
+    console, setTimeout, clearTimeout, AbortController, normalizeContentLanguage,
+    isEnglishContent, hasExpectedScript, hasEnglishLeak, normalizeStoryOutput,
+    assertStoryQuality, assessNarrativeQuality, calculateStoryQuality,
+    PremiumQualityValidator, applyPostProcessing, applyBedtimeSoftness,
+    scoreLocalizedStoryQuality, criticStory, buildTargetedRewriteFeedback,
+    generateGeminiStory: generateStory, RUNTIME_LIMITS,
+    LOCKED_SYSTEM_PROMPT: frameworkLoader.buildGeminiSystemPrompt(), STORY_SYSTEM_PROMPT: '',
+    getRecentUsedSeeds: async () => [], getChildStoryMemory: async () => null,
+    logEvent: value => { logs.push(value); }, ...overrides,
+  });
+  vm.runInContext(source.slice(source.indexOf('const CHILD_SAFETY_BANNED ='), source.indexOf('// Prompt injection patterns')), context);
+  for (const name of ['normalizeLeetSpeak', 'isUnsafeForChildren', 'isStoryOutputSafe', 'countWords', 'formatStoryParagraphs', 'polishStory', 'hasRepetition', 'hasClearBeginning', 'hasClearEnding', 'readsNaturally', 'isLocalizedTitleValid', 'scoreFinalStoryQuality', 'finalizeStoryLocally', 'generateWithTimeout', 'runStoryPipeline']) {
+    vm.runInContext(`${name} = (${serverFunction(name)});`, context);
+  }
+  Object.assign(context, overrides);
+  return { context, logs, run: context.runStoryPipeline, score: context.scoreFinalStoryQuality };
+}

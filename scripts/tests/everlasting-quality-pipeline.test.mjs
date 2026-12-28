@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { GoogleGenAI } from '@google/genai';
+import { generateStory } from '../../services/ai-service.js';
+import { normalizeCritic } from '../../services/story-quality-passes.js';
+import { PremiumQualityValidator } from '../../story-engine/validation/premium-quality-validator.js';
+import { createPipelineContext } from '../test-helpers/active-story-pipeline.mjs';
+const clone = value => JSON.parse(JSON.stringify(value));
+const fixture = () => ({
+  title: 'Dimitrie and the Brass Compass',
+  storyBible: { protagonistWant: 'Restore the compass', protagonistNeed: 'Test patiently', actTwoFlaw: 'Rushing misaligns the needle', worldRule: 'Only careful measurements restore directions', immutableTraits: ['kind magician', 'brass wand'] },
+  beatSheet: Array.from({ length: 6 }, (_, i) => ({ scene: i + 1, emotionalChange: 'uncertainty to curiosity', obstacleOrReversal: 'the needle sticks', sensoryDetail: 'brass clicks' })),
+  sections: Array.from({ length: 5 }, (_, scene) => `Dimitrie tested the compass and chose a better route because the needle was stuck. ${Array.from({ length: 156 }, (_, i) => `detail-${scene}-${i}`).join(' ')}. The ship settled as he returned home to sleep.`),
+  continuitySummary: 'Dimitrie restored the compass through patient magic.', doorwayDiscovery: 'A paper doorway glows beside the wheel.',
+  heroState: { chapterNumber: 1, powers: ['careful magic'], inventory: ['brass wand'] },
+  usedSeed: { seedId: 'fixed-seed', category: 'magic', setting: 'Compass Quay', sidekick: 'none', hook: 'restore directions', mechanic: 'careful magic', problem: 'stuck compass', sensoryDetail: 'brass clicks', resolution: 'patient testing', plotFingerprint: 'fixed-fingerprint' },
+});
+const inputs = { name: 'Dimitrie', age: 7, language: 'en-GB', everlastingStory: true, coreDream: 'being a magician', chapterNumber: 1 };
+const goodCritic = normalizeCritic({ stakes: 8, pacing: 8, emotionalPayoff: 8, dialogue: 8, originality: 8, weakestScenes: [], specificCritique: 'Coherent child-led chapter.' });
+function harness(overrides = {}) {
+  return createPipelineContext({
+    generateGeminiStory: async () => fixture(), applyPostProcessing: async ({ story }) => ({ story }),
+    scoreFinalStoryQuality: () => ({ score: 8, passed: true, reasons: [] }),
+    criticStory: async () => goodCritic, ...overrides,
+  });
+}
+test('all rejected sevens fail closed and report the real best score, not zero', async () => {
+  let calls = 0;
+  const h = harness({ scoreFinalStoryQuality: () => ({ score: 7, passed: false, reasons: ['strengthen causality'] }), criticStory: async () => { calls++; return goodCritic; } });
+  await assert.rejects(h.run(inputs), error => error.code === 'QUALITY_GATE_FAILED' && error.bestScore === 7 && error.diagnostics.length === 3);
+  assert.equal(calls, 0); assert.ok(h.logs.some(log => log.includes('bestScore=7/10')));
+});
+test('numeric nine with a critical narrative defect cannot be accepted', async () => {
+  const h = harness({ scoreFinalStoryQuality: () => ({ score: 9, passed: false, reasons: ['unrequested companion introduced'] }) });
+  await assert.rejects(h.run(inputs), { code: 'QUALITY_GATE_FAILED' });
+});
+test('safe compliant eight is independently judged before being returned', async () => {
+  let calls = 0;
+  const h = harness({ criticStory: async () => { calls++; return goodCritic; } });
+  const result = await h.run(inputs);
+  assert.equal(result.qualityScore, 8); assert.equal(result.criticScores.weakestScore, 8); assert.equal(calls, 1);
+});
+test('critic failure receives one targeted repair with actual draft and unchanged planning', async () => {
+  const requests = []; let judges = 0;
+  const h = harness({ generateGeminiStory: async ({ runtimeContext }) => { requests.push(clone(runtimeContext.storyInputs)); return fixture(); }, criticStory: async () => ++judges === 1 ? normalizeCritic({ ...goodCritic, dialogue: 6, weakestScenes: [3], specificCritique: 'Scene 3 needs a purposeful spoken question.' }) : goodCritic });
+  const result = await h.run(inputs);
+  assert.equal(result.criticScores.passed, true); assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].qualityRepair.sections, fixture().sections);
+  assert.deepEqual(requests[1].qualityRepair.rewriteScenes, [3]);
+  assert.deepEqual(requests[1].qualityRepair.storyBible, fixture().storyBible);
+  assert.match(requests[1].qualityGateFeedback, /Scene 3/);
+});
+test('repeated independent critic failure never falls back to an unapproved high score', async () => {
+  let calls = 0;
+  const h = harness({ criticStory: async () => { calls++; return normalizeCritic({ ...goodCritic, pacing: 6, weakestScenes: [2], specificCritique: 'The midpoint is unearned.' }); } });
+  await assert.rejects(h.run(inputs), { code: 'QUALITY_GATE_FAILED' }); assert.equal(calls, 2);
+});
+test('unsafe post-processing cannot bypass the final safety gate or be fed to the critic', async () => {
+  let calls = 0;
+  const h = harness({ applyPostProcessing: async () => ({ story: 'fuck '.repeat(800) }), criticStory: async () => { calls++; return goodCritic; } });
+  await assert.rejects(h.run(inputs), { code: 'QUALITY_GATE_FAILED' }); assert.equal(calls, 0);
+});
+test('substantial recycled wording is rejected, common three-word phrasing is not', () => {
+  const { context } = createPipelineContext();
+  assert.equal(context.hasRepetition('Dimitrie reached for the wheel. He reached for the compass.'), false);
+  assert.equal(context.hasRepetition('the brass needle pointed to nowhere '.repeat(3)), true);
+});
+test('British closing speech is complete, but a truncated quote is not', () => {
+  const validator = new PremiumQualityValidator();
+  for (const quote of ['”', '’', '"', "'"]) assert.equal(validator.validate(`Dimitrie rested. Goodnight.${quote}`).warnings.some(w => w.type === 'incomplete_ending'), false);
+  assert.equal(validator.validate('Dimitrie rested and').warnings.some(w => w.type === 'incomplete_ending'), true);
+});
+test('critic scene IDs cannot target planning beats outside the five prose scenes', () => {
+  assert.deepEqual(normalizeCritic({ ...goodCritic, weakestScenes: [0, 6, 3, 3, 4] }).weakestScenes, [3, 4]);
+});
+test('actual prose repair skips replanning and enforces untouched scenes, seed and Bible', async t => {
+  const previousProject = process.env.GOOGLE_CLOUD_PROJECT;
+  process.env.GOOGLE_CLOUD_PROJECT = 'test-no-network';
+  t.after(() => previousProject === undefined ? delete process.env.GOOGLE_CLOUD_PROJECT : process.env.GOOGLE_CLOUD_PROJECT = previousProject);
+  const ai = new GoogleGenAI({ apiKey: 'test-no-network' });
+  const prototype = Object.getPrototypeOf(ai.models); const requests = [];
+  const draft = fixture();
+  const intercept = async request => {
+    requests.push(request); const candidate = fixture();
+    candidate.sections = candidate.sections.map(section => section.replace('Dimitrie tested', 'Dimitrie repaired'));
+    candidate.storyBible.protagonistWant = 'An unrelated bakery'; candidate.usedSeed.seedId = 'untrusted-replacement';
+    return { text: JSON.stringify(candidate), usageMetadata: { candidatesTokenCount: 0 } };
+  };
+  t.mock.method(prototype, 'generateContentInternal', intercept);
+  t.mock.method(prototype, 'generateContentWithContinuation', intercept);
+  const result = await generateStory({ runtimeContext: { storyInputs: { ...inputs, qualityRepair: { ...draft, rewriteScenes: [3] }, qualityGateFeedback: 'Repair scene 3 dialogue.' } } });
+  assert.equal(requests.length, 1); assert.match(requests[0].contents, /SOLO SPOKEN DIALOGUE/);
+  assert.match(requests[0].contents, /DRAFT-PRESERVING REPAIR/);
+  assert.equal(result.sections[0], draft.sections[0]); assert.match(result.sections[2], /Dimitrie repaired/);
+  assert.deepEqual(result.storyBible, draft.storyBible); assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId);
+  assert.equal(result.heroState.chapterNumber, 1);
+});
+
+test('structured post-processing preserves accepted 849-word prose, paragraphs and final image', async () => {
+  const { applyPostProcessing } = await import('../../story-engine/runtime/story-runtime.js');
+  const story = Array.from({ length: 5 }, (_, scene) => `${Array.from({ length: scene === 4 ? 165 : 169 }, (_, i) => `scene${scene}-word${i}`).join(' ')}.`).join('\n\n');
+  assert.equal(story.split(/\s+/u).length, 841);
+  const result = await applyPostProcessing({ story, childName: 'Dimitrie', mode: 'long-surprise', language: 'en-GB', preserveContent: true });
+  assert.equal(result.story, story); assert.ok(result.structuralValidation);
+});
+test('solo random and exhausted-bank seed selection never require an invented creature or visitor', async () => {
+  const { createStorySeed } = await import('../../services/ai-service.js');
+  for (let step = 0; step <= 100; step++) {
+    const random = () => Math.min(0.999, step / 100);
+    for (const usedSeedIds of [[], ['unused-seed']]) {
+      const seed = createStorySeed([], random, { solo: true, usedSeedIds });
+      assert.doesNotMatch(seed.problem, /creature|visitor/i); assert.doesNotMatch(seed.resolution, /people|listening all|asking a precise question/i);
+    }
+  }
+});

@@ -108,7 +108,7 @@ export class PremiumQualityValidator {
 
     // 6. Ending presence check — story must end, not cut off
     const lastChars = story.slice(-200).trim();
-    const hasProperEnding = /[.!?]['"]?\s*$/.test(lastChars);
+    const hasProperEnding = /[.!?][\u0027\u0022\u2019\u201d\u00bb]?\s*$/.test(lastChars);
     if (!hasProperEnding) {
       warnings.push({
         type:     "incomplete_ending",

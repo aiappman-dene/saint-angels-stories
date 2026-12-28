@@ -1461,17 +1461,18 @@ function isLocalizedTitleValid(title, language) {
 // call in the lean pipeline. Score is out of 10. The final production gate is
 // 8/10; drafts below it are regenerated and never returned to the client.
 function hasRepetition(text) {
-  // Catch back-to-back duplicate words and repeated 3-grams — a much better
-  // smell test than "any word appears twice", which triggers on common words.
+  // Normal connective phrases and a recurring child's name are not filler.
+  // Catch duplicate words and repeatedly recycled substantial prose instead.
   const tokens = String(text).toLowerCase().match(/[a-z']+/g) || [];
   for (let i = 1; i < tokens.length; i++) {
     if (tokens[i].length > 3 && tokens[i] === tokens[i - 1]) return true;
   }
-  const trigrams = new Set();
-  for (let i = 0; i + 2 < tokens.length; i++) {
-    const key = `${tokens[i]} ${tokens[i + 1]} ${tokens[i + 2]}`;
-    if (trigrams.has(key)) return true;
-    trigrams.add(key);
+  const phrases = new Map();
+  for (let i = 0; i + 5 < tokens.length; i++) {
+    const key = tokens.slice(i, i + 6).join(" ");
+    const count = (phrases.get(key) || 0) + 1;
+    if (count >= 3) return true;
+    phrases.set(key, count);
   }
   return false;
 }
@@ -1549,7 +1550,9 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
   const narrativeReport = assessNarrativeQuality(text, {
     childName: storyInputs.name,
     interests,
+    sections: options.sections,
     requestedCompanions: [
+      ...(storyInputs.everlastingStory === true ? (storyInputs.coreCanon?.coreCompanions || storyInputs.storyMemory?.coreCanon?.coreCompanions || storyInputs.heroState?.coreCanon?.coreCompanions || []) : []),
       ...(storyInputs.familyMagic?.enabled === true ? (storyInputs.familyMagic.familyMembers || []).map((member) => member?.name || member) : []),
       ...(storyInputs.familyMagic?.enabled === true ? (storyInputs.familyMagic.childParticipants || []) : []),
       ...(storyInputs.recurring_character ? [storyInputs.recurring_character] : []),
@@ -1565,13 +1568,14 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
   if (childName && lower.includes(childName)) score += 1;
   else reasons.push("the selected child must be clearly present");
 
-  const agencySignals = ["decided", "discovered", "noticed", "chose", "solved", "helped", "led", "figured out", "found a way"];
-  if (agencySignals.filter((signal) => lower.includes(signal)).length >= 2) score += 1;
+  if (narrativeReport.namedActionSentences >= 2) score += 1;
   else reasons.push("the child needs more active hero agency");
 
-  const matchedInterests = interests.filter((interest) => lower.includes(interest));
-  if (interests.length === 0 || matchedInterests.length >= 1) score += 1;
-  else reasons.push("at least one child interest must be used naturally");
+  // Personalisation means an active, sustained child protagonist, not forcing
+  // a parent's list of interests into every otherwise original adventure.
+  const childMentions = childName ? lower.split(childName).length - 1 : 0;
+  if (childMentions >= 3 && narrativeReport.namedActionSentences >= 2) score += 1;
+  else reasons.push("sustain the child's personal voice and meaningful choices");
 
   if (qualityReport.scores.emotionalWarmth >= 65 && qualityReport.scores.bedtimeSoftness >= 55) score += 1;
   else reasons.push("increase emotional warmth and bedtime softness");
@@ -1599,7 +1603,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
 
   return {
     score,
-    passed: score >= 8,
+    passed: score >= 8 && narrativeReport.passed,
     reasons,
     analytics: qualityReport,
     premium: premiumReport,
@@ -3047,8 +3051,11 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const recentSeeds = await getRecentUsedSeeds(uid, db);
   const storyMemory = storyInputs.storyMemory || await getChildStoryMemory(uid, db, storyInputs.childId);
   const mode = options.rawMode || options.mode || "default";
-  let bestDraft = null;
+  let bestObservedScore = 0;
   let feedback = "";
+  let qualityRepair = null;
+  let criticRewriteUsed = false;
+  const diagnostics = [];
 
   for (let attempt = 0; attempt <= RUNTIME_LIMITS.retryLimit; attempt += 1) {
     const runtimeContext = {
@@ -3058,14 +3065,24 @@ async function runStoryPipeline(storyInputs, options = {}) {
         length: options.length,
         storyMemory,
         qualityGateFeedback: feedback,
+        qualityRepair,
       },
     };
-    const structured = await generateWithTimeout((signal) => generateGeminiStory({
-      systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
-      runtimeContext,
-      recentSeeds,
-      signal,
-    }), 85000);
+    let structured;
+    try {
+      structured = await generateWithTimeout((signal) => generateGeminiStory({
+        systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
+        runtimeContext,
+        recentSeeds,
+        signal,
+      }), 85000);
+    } catch (error) {
+      if (!/^(MODEL_JSON_INVALID|STORY_OUTPUT_INVALID|STORY_PLAN_INVALID)$/.test(error.code || error.message)) throw error;
+      feedback = "Return complete valid JSON with the locked Bible, six to ten beats and exactly five substantial finished scenes. Do not truncate or summarise.";
+      diagnostics.push({ attempt: attempt + 1, code: error.code || error.message });
+      logEvent(`[QUALITY_GATE] attempt=${attempt + 1} code=${error.code || error.message}`);
+      continue;
+    }
     let story = structured.sections.join("\n\n");
     story = formatStoryParagraphs(polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`)));
     if (isEnglishContent(storyInputs.language) && storyInputs.familyMagic?.enabled) {
@@ -3073,16 +3090,24 @@ async function runStoryPipeline(storyInputs, options = {}) {
     }
     if (!isStoryOutputSafe(story)) {
       feedback = "The draft failed the child-safety check. Rewrite it safely without substituting a local template.";
+      qualityRepair = null;
+      diagnostics.push({ attempt: attempt + 1, code: "CHILD_SAFETY_FAILED" });
       continue;
     }
-    try { story = (await applyPostProcessing({ story, childName: cleanName, mode, language: storyInputs.language })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
+    try { story = (await applyPostProcessing({ story, childName: cleanName, mode, language: storyInputs.language, preserveContent: true })).story; } catch (error) { logEvent(`[POST_PROCESS] non-fatal error: ${error.message}`); }
 
     // Post-processing is untrusted transformation: validate the final text,
     // not only the pre-processed draft that entered the quality gate.
     if (!isStoryOutputSafe(story) || isUnsafeForChildren(story)) {
       feedback = "The final text failed the child-safety check after post-processing. Rewrite it safely.";
+      qualityRepair = null;
+      diagnostics.push({ attempt: attempt + 1, code: "CHILD_SAFETY_FAILED" });
       continue;
     }
+    story = formatStoryParagraphs(story);
+    // Reuse safe scenes, seed and locked planning within this request only.
+    // Nothing is saved or advanced in the durable ledger before acceptance.
+    qualityRepair = { ...structured, sections: structured.sections, rewriteScenes: [1, 2, 3, 4, 5] };
 
     // Long staging and production story requests promise a complete read,
     // not a short fragment. Enforce the contractual range after every model
@@ -3090,40 +3115,48 @@ async function runStoryPipeline(storyInputs, options = {}) {
     const finalWordCount = countWords(story);
     if (options.length !== "short" && (finalWordCount < 750 || finalWordCount > 1050)) {
       feedback = `The final story is ${finalWordCount} words. Rewrite it as a complete 800-1000 word story with a full emotional arc; do not summarize or pad.`;
+      diagnostics.push({ attempt: attempt + 1, wordCount: finalWordCount, code: "STORY_LENGTH_INVALID" });
+      logEvent(`[QUALITY_GATE] attempt=${attempt + 1} words=${finalWordCount} code=STORY_LENGTH_INVALID`);
       continue;
     }
 
     const quality = isEnglishContent(storyInputs.language)
-      ? scoreFinalStoryQuality(story, { ...storyInputs, name: cleanName }, { mode })
+      ? scoreFinalStoryQuality(story, { ...storyInputs, storyMemory, name: cleanName }, { mode, sections: structured.sections })
       : scoreLocalizedStoryQuality(story, { ...storyInputs, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story) });
-    logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 passed=${quality.passed} child=${cleanName} reasons=${JSON.stringify((quality.reasons || []).slice(0, 6)).slice(0, 900)}`);
+    bestObservedScore = Math.max(bestObservedScore, quality.score);
+    diagnostics.push({ attempt: attempt + 1, score: quality.score, wordCount: finalWordCount, passed: quality.passed, reasons: quality.reasons || [] });
+    logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 words=${finalWordCount} passed=${quality.passed} child=${cleanName} reasons=${JSON.stringify((quality.reasons || []).slice(0, 8)).slice(0, 1200)}`);
     const hardEligible = isStoryOutputSafe(story)
       && !isUnsafeForChildren(story)
       && finalWordCount >= 750
       && finalWordCount <= 1050
       && quality.score >= 8
+      && quality.passed === true
       && isLocalizedTitleValid(structured.title, storyInputs.language);
-    if (hardEligible && (!bestDraft || quality.score > bestDraft.quality.score)) {
-      bestDraft = { story, structured, quality };
-    }
-    // A primary-passing draft has already cleared safety, length, narrative, and
-    // prose gates. Do not send it through a redundant critic that can degrade a
-    // stronger draft and trigger an unnecessary rewrite/refund.
     if (hardEligible) {
-      return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: null, language: storyInputs.language };
+      const critic = await generateWithTimeout((signal) => criticStory({
+        story, sections: structured.sections, storyBible: structured.storyBible,
+        beatSheet: structured.beatSheet, language: storyInputs.language, signal,
+        requestContext: { childName: cleanName, age: storyInputs.age, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, currentWorld: storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
+      }), 45000);
+      diagnostics[diagnostics.length - 1].critic = critic;
+      logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} minimum=${critic.weakestScore}/10 passed=${critic.passed} scores=${JSON.stringify({ stakes: critic.stakes, pacing: critic.pacing, emotionalPayoff: critic.emotionalPayoff, dialogue: critic.dialogue, originality: critic.originality })}`);
+      if (critic.passed) {
+        return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: critic, language: storyInputs.language };
+      }
+      if (criticRewriteUsed) break;
+      criticRewriteUsed = true;
+      qualityRepair.rewriteScenes = critic.weakestScenes.length ? critic.weakestScenes : [1, 2, 3, 4, 5];
+      feedback = buildTargetedRewriteFeedback(critic);
+      continue;
     }
-    feedback = quality.reasons.join("; ");
+    feedback = [...(quality.reasons || []), ...(!isLocalizedTitleValid(structured.title, storyInputs.language) ? ["The title must be in the requested language."] : [])].join("; ");
   }
 
   // Fail closed after all retries. The surrounding job handler refunds the
   // consumed story credit, so a child never receives a draft below the promise.
-  if (bestDraft) {
-    const { story, structured, quality } = bestDraft;
-    logEvent(`[QUALITY_GATE_FALLBACK] bestScore=${quality.score}/10 child=${cleanName}`);
-    return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: null, language: storyInputs.language };
-  }
-  logEvent(`[QUALITY_GATE_FAILED] bestScore=0/10 child=${cleanName}`);
-  throw new Error("QUALITY_GATE_FAILED");
+  logEvent(`[QUALITY_GATE_FAILED] bestScore=${bestObservedScore}/10 child=${cleanName} diagnostics=${JSON.stringify(diagnostics).slice(0, 2400)}`);
+  throw Object.assign(new Error("QUALITY_GATE_FAILED"), { code: "QUALITY_GATE_FAILED", bestScore: bestObservedScore, diagnostics });
 }
 // =============================================================================
 // Job polling endpoint — client calls this after phone wakes to collect result

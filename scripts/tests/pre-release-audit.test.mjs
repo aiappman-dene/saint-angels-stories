@@ -29,11 +29,11 @@ test("story quality gate is at least the requested 7\/10 and currently enforces 
   assert.match(server, /passed: score >= 8/);
   assert.match(server, /const hardEligible = isStoryOutputSafe\(story\)/);
   assert.match(server, /quality\.score >= 8/);
-  assert.match(server, /let bestDraft = null/);
-  assert.match(server, /QUALITY_GATE_FALLBACK/);
-  assert.doesNotMatch(server, /criticRewriteCount/);
+  assert.match(server, /quality\.passed === true/);
+  assert.match(server, /bestObservedScore = Math\.max\(bestObservedScore, quality\.score\)/);
+  assert.match(server, /if \(critic\.passed\)/);
   assert.match(server, /for \(let attempt = 0; attempt <= RUNTIME_LIMITS\.retryLimit; attempt \+= 1\)/);
-  assert.match(server, /throw new Error\("QUALITY_GATE_FAILED"\)/);
+  assert.match(server, /code: "QUALITY_GATE_FAILED", bestScore: bestObservedScore, diagnostics/);
   assert.ok(!/passed: score >= 7/.test(server), "the active gate must not be weakened implicitly");
 });
 
