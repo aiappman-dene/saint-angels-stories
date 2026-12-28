@@ -334,6 +334,29 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   if (!lockedStoryBible.protagonistWant || !lockedStoryBible.protagonistNeed || !lockedStoryBible.actTwoFlaw || !lockedStoryBible.worldRule || lockedStoryBible.immutableTraits.length < 2 || lockedBeatSheet.length < 6) {
     throw Object.assign(new Error("STORY_PLAN_INVALID"), { code: "STORY_PLAN_INVALID" });
   }
+  if (repair?.repairKind === "length") {
+    const sectionBudgets = repair.sections.map((section, index) => {
+      const words = String(section).trim().split(/\s+/u).filter(Boolean).length;
+      return { scene: index + 1, measuredWords: words, targetWords: 180, additionalWordsNeeded: Math.max(0, 180 - words) };
+    });
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [
+        "Repair ONLY the prose length of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation.",
+        `MEASURED SECTION BUDGETS: ${JSON.stringify(sectionBudgets)}. Each of the five sections must be about 180 words, total about 900. If short, add the indicated amount of real scene development; if long, tighten without removing the solution or ending.`,
+        `Feedback: ${String(inputs.qualityGateFeedback || "").slice(0, 2200)}`,
+        `Locked Story Bible: ${JSON.stringify(lockedStoryBible)}. Locked Beat Sheet: ${JSON.stringify(lockedBeatSheet)}.`,
+        `EXISTING FIVE SCENES: ${JSON.stringify(repair.sections)}`,
+        "Expand the child's observation, purposeful speech, first test, visible result, revised decision and earned payoff. Preserve the exact plot, objects, powers, companion list, doorway and bedtime ending. Never add padding, repeated comfort descriptions, a new sidekick, new powers or a different realm.",
+        "Keep the short accessible sentences and paragraph breaks. Return JSON containing only all five complete sections, each developed to its measured target. The runtime recounts the words and rejects short, padded, unsafe or weak prose.",
+      ].join("\n\n"),
+      config: { systemInstruction: activeContract, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
+    });
+    const expanded = parseBoundedJson(response.text, 50000);
+    const result = normalizeStoryResult({ ...repair, sections: expanded.sections, storyBible: lockedStoryBible, beatSheet: lockedBeatSheet }, fallbackInputs);
+    addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
+    return result;
+  }
   const prompt = [
     "Create one deeply original, professionally written bedtime story for the selected child. Do not reuse any premise, setting, sidekick, object, plot hook, or title from the exclusion history.",
     `MANDATORY OUTPUT LANGUAGE: ${inputs.language}. Write the title, EVERY section, continuitySummary and all narrative descriptions in this language, not English. Preserve proper names exactly. Translate English seed/theme descriptions into natural ${inputs.language}; they are inspiration, never phrases to copy. This language requirement overrides English examples in the system prompt.`,

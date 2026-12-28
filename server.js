@@ -3115,6 +3115,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
     const finalWordCount = countWords(story);
     if (options.length !== "short" && (finalWordCount < 750 || finalWordCount > 1050)) {
       feedback = `The final story is ${finalWordCount} words. Rewrite it as a complete 800-1000 word story with a full emotional arc; do not summarize or pad.`;
+      qualityRepair.repairKind = "length";
+      qualityRepair.sectionWordCounts = structured.sections.map(countWords);
       diagnostics.push({ attempt: attempt + 1, wordCount: finalWordCount, code: "STORY_LENGTH_INVALID" });
       logEvent(`[QUALITY_GATE] attempt=${attempt + 1} words=${finalWordCount} code=STORY_LENGTH_INVALID`);
       continue;

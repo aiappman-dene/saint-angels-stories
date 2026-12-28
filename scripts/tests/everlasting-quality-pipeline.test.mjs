@@ -113,3 +113,28 @@ test('solo random and exhausted-bank seed selection never require an invented cr
     }
   }
 });
+
+test('under-length retries receive measured scene budgets without replanning or changing canon', async t => {
+  const previousProject = process.env.GOOGLE_CLOUD_PROJECT;
+  process.env.GOOGLE_CLOUD_PROJECT = 'test-no-network';
+  t.after(() => previousProject === undefined ? delete process.env.GOOGLE_CLOUD_PROJECT : process.env.GOOGLE_CLOUD_PROJECT = previousProject);
+  const ai = new GoogleGenAI({ apiKey: 'test-no-network' });
+  const prototype = Object.getPrototypeOf(ai.models); const requests = [];
+  const draft = fixture();
+  const intercept = async request => { requests.push(request); return { text: JSON.stringify({ sections: draft.sections }), usageMetadata: { candidatesTokenCount: 0 } }; };
+  t.mock.method(prototype, 'generateContentInternal', intercept); t.mock.method(prototype, 'generateContentWithContinuation', intercept);
+  const result = await generateStory({ runtimeContext: { storyInputs: { ...inputs, qualityRepair: { ...draft, rewriteScenes: [1, 2, 3, 4, 5], repairKind: 'length' }, qualityGateFeedback: '706 words, below the contractual minimum.' } } });
+  assert.equal(requests.length, 1); assert.match(requests[0].contents, /MEASURED SECTION BUDGETS/);
+  assert.match(requests[0].contents, /additionalWordsNeeded/); assert.match(requests[0].contents, /706 words/);
+  assert.match(requests[0].contents, /Never add padding/); assert.equal(requests[0].config.thinkingConfig.thinkingBudget, 0);
+  assert.deepEqual(result.storyBible, draft.storyBible); assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId);
+  assert.equal(result.doorwayDiscovery, draft.doorwayDiscovery); assert.equal(result.heroState.chapterNumber, 1);
+});
+test('the actual length gate supplies counted scenes to the next bounded retry', async () => {
+  const requests = [];
+  const h = harness({ generateGeminiStory: async ({ runtimeContext }) => { requests.push(clone(runtimeContext.storyInputs)); const draft = fixture(); if (requests.length === 1) draft.sections = draft.sections.map(section => section.split(/\s+/u).slice(0, 120).join(' ') + '.'); return draft; } });
+  const result = await h.run(inputs);
+  assert.equal(result.qualityScore, 8); assert.equal(requests.length, 2);
+  assert.equal(requests[1].qualityRepair.repairKind, 'length');
+  assert.deepEqual(requests[1].qualityRepair.sectionWordCounts, [120, 120, 120, 120, 120]);
+});
