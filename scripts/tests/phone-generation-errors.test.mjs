@@ -337,3 +337,65 @@ test('Retry cannot carry a previously submitted story across Firebase accounts',
   await f.notice().children[1].click();
   assert.equal(f.posts.length, 3, 'no second-account POST'); assertVisibleFailure(f, 'story_sign_in_retry');
 });
+
+test('persistent notice visibly appends a fixed language-independent reason code without shifting actions', async () => {
+  const f = fixture({ missingAuth: true });
+  await f.api.handleGenerate(custom);
+  const notice = f.notice();
+  assert.equal(notice.children[0].children[0].textContent, ' [AUTH_MISSING]');
+  assert.deepEqual(notice.children.slice(1).map(el => el.textContent), ['story_retry_action', 'story_dismiss_action']);
+});
+
+test('typed server reason codes are allowlisted and arbitrary error/token/account text is never rendered', async () => {
+  const secret = 'JWT.secret.accountUID.raw-sdk-message';
+  const f = fixture({ post: () => response(403, {
+    reasonCode: 'APP_CHECK_REJECTED',
+    error: secret,
+    token: secret,
+    accountUid: secret,
+  }) });
+  await f.api.handleGenerate(custom);
+  const notice = f.notice();
+  assert.equal(notice.children[0].children[0].textContent, ' [APP_CHECK_REJECTED]');
+  assert.ok(!notice.children[0].textContent.includes(secret));
+  assert.ok(!notice.children[0].children.some(child => child.textContent.includes(secret)));
+});
+
+test('unknown backend reason code falls back to a fixed safe code', async () => {
+  const f = fixture({ post: () => response(403, { reasonCode: 'SDK_PRIVATE_DETAIL', message: 'do not render me' }) });
+  await f.api.handleGenerate(custom);
+  const notice = f.notice();
+  assert.equal(notice.children[0].children[0].textContent, ' [REQUEST_FAILED]');
+  assert.ok(!notice.children[0].textContent.includes('SDK_PRIVATE_DETAIL'));
+  assert.ok(!notice.children[0].textContent.includes('do not render me'));
+});
+
+test('server Auth rejection is distinct from missing local Auth', async () => {
+  const f = fixture({ post: () => response(401, { error: 'Authentication token rejected' }) });
+  await f.api.handleGenerate(custom);
+  assert.equal(f.posts.length, 2, 'one bounded forced-refresh retry');
+  assert.equal(f.notice().children[0].children[0].textContent, ' [AUTH_REJECTED]');
+  assert.equal(storyRequestErrorFromResponse(401, { reasonCode: 'AUTH_TOKEN_FAILED' }).reasonCode, 'AUTH_TOKEN_FAILED');
+  assert.equal(storyRequestErrorFromResponse(403, { reasonCode: 'APP_CHECK_MISSING' }).reasonCode, 'APP_CHECK_MISSING');
+});
+
+test('failed signed-in Auth token acquisition does not falsely report a missing account', async () => {
+  const f = fixture({ idToken: async () => { throw Error('raw SDK detail must not be displayed'); } });
+  await f.api.handleGenerate(custom);
+  assert.equal(f.posts.length, 0);
+  assert.equal(f.notice().children[0].children[0].textContent, ' [AUTH_TOKEN_FAILED]');
+});
+
+test('expired signed-in Auth token acquisition has its own safe reason', async () => {
+  const f = fixture({ idToken: async () => { throw Object.assign(Error('private SDK text'), { code: 'auth/user-token-expired' }); } });
+  await f.api.handleGenerate(custom);
+  assert.equal(f.posts.length, 0);
+  assert.equal(f.notice().children[0].children[0].textContent, ' [AUTH_TOKEN_EXPIRED]');
+});
+
+test('notice itself sanitizes untrusted reason codes before rendering', () => {
+  const f = fixture();
+  f.context.showStoryRequestNotice({ code: 'STORY_REQUEST_FAILED', reasonCode: 'JWT.secret.private-account' });
+  assert.equal(f.notice().children[0].children[0].textContent, ' [REQUEST_FAILED]');
+  assert.ok(!f.notice().children[0].children.some(child => child.textContent.includes('JWT.secret')));
+});

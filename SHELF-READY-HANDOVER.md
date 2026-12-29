@@ -1,20 +1,36 @@
 # Saint Angels Stories — shelf-ready handover
 
-29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This is the **phone-generation authentication and visible-error repair**, preserving the 10p warning-only and proportional-refund release at `37b72762cfb8a911954cc147e5735f4862cb162f`. The exact repair commit and Android build receipts accompany the private USB package.
+29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This is the **private Android Debug App Check trust and exact-error-code repair**, preserving the preceding phone-generation repair at `90b0799172211e6ee8df28a13f0fda16ba68597d` and the 10p warning-only/proportional-refund policy. Exact-source build receipts accompany the private USB package.
 
 ## Current scope and launch status
 
 The requested policy changes are implemented in source. Final integrated verification and exact-source Android packaging are recorded below and in the delivered receipt. Commercial operation still requires an approved future cloud cutover and genuine provider proofs. No claim of live literary quality, Google Play acceptance or four-million-user throughput is made.
 
-The strict £0 live-GCP lock remains. This update does not deploy staging or production, call live Vertex/Play/Firebase/ADC, send SMS, process payments or change backups/PITR. Billing and RTDN remain false. Planned minimum instances remain 0. The previous one-time £3 live authorization was superseded and not exercised.
+The strict £0 live-GCP lock remains. The owner explicitly authorized the dedicated Firebase App Check debug registration and account/credit verification. Those Firebase operations were performed; Cloud Run was not called or deployed, Vertex/Play were not called, no SMS/payment was sent and backups/PITR were not changed. Billing and RTDN remain false; planned minimum instances remain 0. No additional credits were granted.
 
 Existing screens, spacing, layout, CSS and customer icons are preserved. The authorized persistent error notice uses existing toast/button styles; actual navigation dismisses it. Generation-only authentication and error handling are repaired without redesign. Six new message/action keys are translated in all 12 locales. The Android asset copy is synchronized locally.
+
+## Dedicated private Debug trust
+
+A dedicated UUID4 was registered and read back for project `saint-angels-stories`, Android app `1:243378344172:android:976c091cff800095b155c9` / package `com.saintangelsstories.app`. Its real Firebase exchange returned HTTP 200. A real email/password Firebase sign-in also returned HTTP 200; local Firebase Admin verification confirmed both the Auth project/UID and the App Check Android app. Strict header tests cover both tokens. This is not a live phone or story-generation proof.
+
+The requested test-account Auth record is active and matches its Firestore profile. Production profile and ledger still contain 3 bonus test credits; the separate 27 staging credits are unchanged. Only the password provider is linked. No phone identifier is linked to this record/profile, so a separate phone-number Auth UID cannot be identified or assumed. Sign in on the phone with the requested email account to use its existing credits.
+
+Debug and release provider installers are separated at compile time. Only an explicit customerDebug task reads `SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN`; the official Firebase debug SDK receives it through its supported debug-only resource. Customer release uses Play Integrity, does not depend on the debug SDK and ignores that environment variable. Ordinary debug builds without the private token retain Play Integrity. The native bridge reports only fixed provider labels; no token value is displayed in diagnostics.
+
+The Debug APK is an extractable credential: keep it and the USB archive private. Firebase's debug SDK logs its UUID, so CI encrypts both the APK and all native diagnostics with authenticated AES-256-GCM before public GitHub artifact upload. UUID and encryption key are encrypted environment secrets, never committed or included as standalone USB members. Only the private sandbox decrypts the delivered APK. Customer release artifacts remain token/provider-free and use the existing registered upload certificate.
+
+The existing persistent localized error notice now includes an allowlisted exact reason code such as `AUTH_MISSING`, `AUTH_REJECTED`, `APP_CHECK_MISSING` or `APP_CHECK_REJECTED`, without rendering raw SDK/server errors, tokens or account identifiers. Valid tokens do not prevent every possible future 401: expiry, sign-out, revocation and network failure remain actionable retry states.
+
+The final integrated local suite passed **1,446/1,446**, with zero failures, cancellations, skips or TODOs. All 21 operations-emulator cases and two additional accounting/security cases ran on loopback. Locale checks passed 98/98 with 944 keys across 12 locales; Android parity passed 75/75. Full/production audits reported zero vulnerabilities; actionlint, diff checks and 25 native release gates passed. Focused actual-handler tests passed 51/51 and native Firebase-init tests passed 31/31. SDK-dependent Gradle compilation/isolation has its own evidence and is not counted as a default-suite pass.
+
+Read-only inspection of deployed Firestore rules confirmed authenticated owners can read their own `users/{uid}` profile and owned jobs; client billing writes remain forbidden. Those deployed rules are older than the current tested source, not byte-identical. No rules were deployed or changed as part of this debug-only repair.
 
 ## Phone generation repair
 
 The old header builder swallowed failed Auth/App Check acquisition and could send `/generate` without both required headers. The generation catch displayed a transient toast before the loading overlay closed. A zero-credit gate also navigated Home without explaining the failure. These paths explain the silent return; the exact SDK attestation failure on the phone has not been captured.
 
-Generation now waits for Auth persistence/restoration, checks the current account and requires nonempty Firebase ID/App Check tokens before requesting inspiration or generation. Native refresh calls pass their own `forceRefresh` directly to the bridge without a shared mutable flag. One HTTP 401 triggers one forced token refresh and one retry with the identical request body/idempotency key. Failed refresh cannot send another request. No debug attestation provider or security bypass is added.
+Generation waits for Auth persistence/restoration, checks the current account and requires nonempty Firebase ID/App Check tokens before requesting inspiration or generation. Native refresh calls pass their own `forceRefresh` directly to the bridge without a shared mutable flag. One HTTP 401 triggers one forced token refresh and one retry with the identical request body/idempotency key. Failed refresh cannot send another request. Production Auth/App Check enforcement is unchanged; the newly authorized private Debug provider is described above.
 
 Offline attempts display “Offline — connect to internet to generate new stories” before loading or network calls. Auth, App Check, network and timeout failures display a persistent localized alert with Retry and Dismiss after loader/busy cleanup. Security 403s no longer imply a purchase is needed. Uncertain network/timeout/server outcomes retain the captured request and idempotency key for same-session retries. Confirmed rejections or completed stories clear it; changed input and account changes cannot reuse another request.
 
@@ -22,7 +38,7 @@ The previous Debug APK used temporary certificate `FBC5AADC8218724AE645F7B8B35DA
 
 Focused local tests passed: 44 actual-handler/header/poll/error regressions, 29 actual Firebase-init VM tests and three error-localization tests. The existing locale suite passed 98/98 with 944 union keys. Registered Debug signing and the other native release gates passed 25/25 using disposable local certificates. The new full-suite, exact-source CI and package receipts are recorded separately in the private bundle; the historic three-round results below belong to `37b7276`.
 
-The final stable-source `npm test` passed 1,430/1,430 with zero failures, cancellations, skips or TODOs. All 21 current operations-emulator checks and the two additional accounting/security emulator checks executed on loopback. Locale verification passed 98/98, and Android parity passed 75/75 public files. Actionlint, `git diff --check`, and all 25 native release gates passed. Full and production dependency audits each reported zero vulnerabilities.
+The preceding `90b0799` repair's stable-source `npm test` passed 1,430/1,430 with zero failures, cancellations, skips or TODOs. All 21 current operations-emulator checks and the two additional accounting/security emulator checks executed on loopback. Locale verification passed 98/98, and Android parity passed 75/75 public files. Actionlint, `git diff --check`, and all 25 native release gates passed. Full and production dependency audits each reported zero vulnerabilities.
 
 The audit identified newly reported build-time node-tar vulnerabilities in the old `8.0.2` override. Only that override and its locked package resolution were updated to `8.1.6`; other dependency versions were preserved. The full suite and audits were rerun successfully after this patch. No backend deployment, live attestation/story-generation test or additional credit grant was performed.
 

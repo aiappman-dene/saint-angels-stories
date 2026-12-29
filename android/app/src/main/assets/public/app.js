@@ -936,18 +936,21 @@ async function buildAuthenticatedJsonHeaders({ requireAuth = false, requiredAppC
         if (typeof auth.authStateReady === "function") await auth.authStateReady();
       }, "STORY_AUTH_REQUIRED");
       const user = auth.currentUser;
-      if (!user || user.uid !== state.currentUser?.uid) throw createStoryRequestError("STORY_AUTH_REQUIRED");
+      if (!user || user.uid !== state.currentUser?.uid) throw createStoryRequestError("STORY_AUTH_REQUIRED", "AUTH_MISSING");
       let idToken;
       try {
-        idToken = await withStoryTokenTimeout(() => user.getIdToken(forceRefresh), "STORY_AUTH_REQUIRED");
+        idToken = await withStoryTokenTimeout(() => user.getIdToken(forceRefresh), "STORY_AUTH_TOKEN_FAILED");
       } catch (error) {
         if (forceRefresh || navigator.onLine === false) throw error;
-        idToken = await withStoryTokenTimeout(() => user.getIdToken(true), "STORY_AUTH_REQUIRED");
+        idToken = await withStoryTokenTimeout(() => user.getIdToken(true), "STORY_AUTH_TOKEN_FAILED");
       }
-      if (typeof idToken !== "string" || !idToken.trim() || user !== auth.currentUser || user.uid !== state.currentUser?.uid) throw createStoryRequestError("STORY_AUTH_REQUIRED");
+      if (typeof idToken !== "string" || !idToken.trim() || user !== auth.currentUser || user.uid !== state.currentUser?.uid) throw createStoryRequestError("STORY_AUTH_TOKEN_FAILED", "AUTH_TOKEN_FAILED");
       headers.Authorization = `Bearer ${idToken}`;
-    } catch {
-      throw createStoryRequestError(navigator.onLine === false ? "STORY_OFFLINE" : "STORY_AUTH_REQUIRED");
+    } catch (error) {
+      if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
+      if (error?.code === "STORY_AUTH_REQUIRED" || error?.code === "STORY_AUTH_TOKEN_FAILED") throw error;
+      throw createStoryRequestError("STORY_AUTH_TOKEN_FAILED", ["auth/id-token-expired", "auth/user-token-expired"].includes(error?.code)
+        ? "AUTH_TOKEN_EXPIRED" : "AUTH_TOKEN_FAILED");
     }
   } else if (state.currentUser) {
     try {
@@ -960,19 +963,19 @@ async function buildAuthenticatedJsonHeaders({ requireAuth = false, requiredAppC
 
   try {
     const acToken = requiredAppCheck
-      ? await withStoryTokenTimeout(() => getAppCheckToken({ forceRefresh, required: true }), "STORY_APP_CHECK_FAILED")
+      ? await withStoryTokenTimeout(() => getAppCheckToken({ forceRefresh, required: true }), "STORY_APP_CHECK_TOKEN_FAILED")
       : await getAppCheckToken();
-    if (requiredAppCheck && (typeof acToken !== "string" || !acToken.trim())) throw createStoryRequestError("STORY_APP_CHECK_REQUIRED");
+    if (requiredAppCheck && (typeof acToken !== "string" || !acToken.trim())) throw createStoryRequestError("STORY_APP_CHECK_REQUIRED", "APP_CHECK_MISSING");
     if (acToken) headers["X-Firebase-AppCheck"] = acToken;
   } catch (error) {
     if (requiredAppCheck) {
       if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
-      throw createStoryRequestError(error?.code === "STORY_APP_CHECK_REQUIRED" ? error.code : "STORY_APP_CHECK_FAILED");
+      throw createStoryRequestError(error?.code === "STORY_APP_CHECK_REQUIRED" ? error.code : "STORY_APP_CHECK_TOKEN_FAILED", error?.code === "STORY_APP_CHECK_REQUIRED" ? "APP_CHECK_MISSING" : "APP_CHECK_TOKEN_FAILED");
     }
   }
 
   if (requireAuth && (navigator.onLine === false || !auth.currentUser || auth.currentUser.uid !== state.currentUser?.uid)) {
-    throw createStoryRequestError(navigator.onLine === false ? "STORY_OFFLINE" : "STORY_AUTH_REQUIRED");
+    throw createStoryRequestError(navigator.onLine === false ? "STORY_OFFLINE" : "STORY_AUTH_REQUIRED", navigator.onLine === false ? "OFFLINE" : "AUTH_MISSING");
   }
   return headers;
 }
@@ -1942,8 +1945,8 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 195000) {
       },
     });
   } catch (err) {
-    if (err.name === "AbortError") throw new Error("Request timed out");
-    throw err;
+    if (err.name === "AbortError") throw createStoryRequestError("STORY_TIMEOUT", "TIMEOUT");
+    throw createStoryRequestError("STORY_NETWORK_ERROR", "NETWORK_ERROR");
   } finally {
     clearTimeout(id);
   }
@@ -3098,6 +3101,13 @@ function showStoryRequestNotice(error, retry) {
   notice.setAttribute("aria-atomic", "true");
   const message = document.createElement("p");
   message.textContent = t(storyRequestMessageKey(error), error?.rateLimited ? { minutes: error.waitMins || 5 } : undefined);
+  const reasonCode = createStoryRequestError(error?.code, error?.reasonCode).reasonCode || "REQUEST_FAILED";
+  if (reasonCode) {
+    const reason = document.createElement("span");
+    reason.className = "story-request-reason";
+    reason.textContent = ` [${reasonCode}]`;
+    message.appendChild(reason);
+  }
   notice.appendChild(message);
   for (const [key, action] of [["story_retry_action", retry], ["story_dismiss_action", null]]) {
     const button = document.createElement("button");
@@ -3575,7 +3585,8 @@ async function handleGenerate(input, retryRequest = null) {
         initLastError = new Error(`Server error (${initResponse.status})`);
       } catch (fetchErr) {
         // Never retry missing credentials, failed refresh or an offline device.
-        if (fetchErr.code?.startsWith("STORY_") || fetchErr.name === "AbortError") throw fetchErr;
+        if (fetchErr.code?.startsWith("STORY_") && !["STORY_NETWORK_ERROR", "STORY_TIMEOUT"].includes(fetchErr.code)) throw fetchErr;
+        if (fetchErr.name === "AbortError") throw fetchErr;
         if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
         initLastError = fetchErr;
         initResponse = null;

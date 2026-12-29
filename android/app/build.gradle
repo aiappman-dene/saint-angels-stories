@@ -26,7 +26,7 @@ if (keystorePropertiesFile.exists()) {
 }
 def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
 // CI phone-test APKs must not acquire a fresh, unregistered debug certificate.
-// This changes signing only: native Play Integrity remains required in all builds.
+// This changes signing only; provider selection is separately variant-isolated.
 def registeredDebugSigning = (System.getenv('REGISTERED_DEBUG_SIGNING') ?: 'false') == 'true'
 if (registeredDebugSigning && (!isCustomerBuild || !keystorePropertiesFile.exists())) {
     throw new GradleException('Registered debug signing requires the customer variant and android/keystore.properties.')
@@ -130,6 +130,28 @@ android {
     }
 }
 
+// Only an explicit customerDebug-only invocation may read the private token.
+// Generic/combined tasks and every release invocation ignore the environment.
+// Never put this value in defaultConfig, BuildConfig, project properties or logs.
+def isPrivateCustomerDebugBuild = !isReleaseTask && !isAdminBuild &&
+    requestedTasks.any { it.contains('customerdebug') } &&
+    requestedTasks.every { it.contains('customerdebug') || it == 'clean' || it == ':clean' }
+androidComponents {
+    onVariants(selector().withBuildType('debug').withFlavor('edition', 'customer')) { variant ->
+        if (isPrivateCustomerDebugBuild) {
+            def token = System.getenv('SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN')
+            if (token != null && !token.isEmpty()) {
+                if (!(token ==~ /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}/)) {
+                    throw new GradleException('SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN must be a canonical UUIDv4; value withheld.')
+                }
+                // Official SDK 20.1.1 reads this resource only in debuggable apps.
+                variant.resValues.put(variant.makeResValueKey('string', 'firebase_app_check_debug_token'),
+                    new com.android.build.api.variant.ResValue(token, 'Private local customerDebug App Check token; never publish.'))
+            }
+        }
+    }
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
@@ -142,8 +164,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    // Official Firebase SDK; only Play Integrity is packaged, never a debug provider.
+    // Production remains Play Integrity only. Debug SDK/resource never enter release.
     implementation "com.google.firebase:firebase-appcheck-playintegrity:19.0.1"
+    debugImplementation "com.google.firebase:firebase-appcheck-debug:20.1.1"
     implementation "com.android.billingclient:billing:8.3.0"
     // Bundled identification; translation sends no family text to a server.
     implementation "com.google.mlkit:language-id:17.0.6"

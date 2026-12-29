@@ -18,7 +18,7 @@ public final class NativeAppCheckPlugin extends Plugin {
             FirebaseAppCheck.getInstance().getAppCheckToken(forceRefresh)
                 .addOnSuccessListener(token -> resolveToken(call, token))
                 .addOnFailureListener(error -> call.reject(
-                    "Native Play Integrity App Check token acquisition failed.",
+                    "Native Firebase App Check token acquisition failed.",
                     "APP_CHECK_TOKEN_FAILED", error
                 ));
         } catch (Exception error) {
@@ -34,6 +34,7 @@ public final class NativeAppCheckPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("token", token.getToken());
         result.put("expireTimeMillis", token.getExpireTimeMillis());
+        result.put("provider", AppCheckProviderInstaller.getProviderName());
         call.resolve(result);
     }
 }

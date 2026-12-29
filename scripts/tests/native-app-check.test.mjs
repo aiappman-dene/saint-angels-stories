@@ -68,7 +68,8 @@ function load({ platform = 'web', hostname = 'localhost', nativeToken, initError
 
 for (const hostname of ['localhost', '127.0.0.1', 'example.com']) {
   test(`Android ${hostname} uses native tokens before Auth/Firestore`, async () => {
-    const nativeResult = { token: 'native-test-token', expireTimeMillis: Date.now() + 3600000 };
+    const nativeResult = { token: 'native-test-token', expireTimeMillis: Date.now() + 3600000,
+      provider: 'playIntegrity' };
     const loaded = load({ platform: 'android', hostname, nativeToken: () => nativeResult });
     assert.equal(loaded.appCheck.provider.constructor.name, 'CustomProvider');
     assert.equal(loaded.appCheck.isTokenAutoRefreshEnabled, true);
@@ -85,6 +86,30 @@ for (const hostname of ['localhost', '127.0.0.1', 'example.com']) {
     assert.ok(!JSON.stringify([...loaded.storage.values()]).includes(nativeResult.token));
   });
 }
+
+test('Private Android debug provider is read back on the first diagnostic without persisting tokens', async () => {
+  const nativeResult = { token: 'synthetic-debug-app-check-jwt',
+    expireTimeMillis: Date.now() + 3600000, provider: 'debug' };
+  const loaded = load({ platform: 'android', nativeToken: () => nativeResult });
+  const diag = await loaded.api.collectAuthDiagnostics();
+  assert.equal(diag.appCheckProvider, 'debug');
+  assert.equal(diag.appCheckTokenPresent, true);
+  assert.equal(loaded.appCheck.provider.constructor.name, 'CustomProvider');
+  assert.equal(await loaded.api.getAppCheckToken({ forceRefresh: true, required: true }), nativeResult.token);
+  assert.deepEqual(loaded.calls.at(-1), ['nativeToken', true]);
+  assert.ok(!JSON.stringify({ storage: [...loaded.storage], logs: loaded.logs, diag }).includes(nativeResult.token));
+});
+
+test('Foreign native provider label is not trusted or logged; valid JWT still uses native transport', async () => {
+  const foreignLabel = 'synthetic-private-provider-label';
+  const loaded = load({ platform: 'android', nativeToken: () => ({
+    token: 'synthetic-native-jwt', expireTimeMillis: Date.now() + 3600000, provider: foreignLabel,
+  }) });
+  const diag = await loaded.api.collectAuthDiagnostics();
+  assert.equal(diag.appCheckProvider, 'native');
+  assert.equal(diag.appCheckTokenPresent, true);
+  assert.ok(!JSON.stringify({ storage: [...loaded.storage], logs: loaded.logs, diag }).includes(foreignLabel));
+});
 
 for (const hostname of ['localhost', '127.0.0.1']) {
   test(`Browser ${hostname} retains local-development skip`, async () => {
@@ -323,21 +348,25 @@ test('authReady still awaits browserLocalPersistence and persists no App Check t
   assert.ok(!JSON.stringify({ storage: [...loaded.storage], logs: loaded.logs }).includes('private-native-token'));
 });
 
-test('Native wiring uses only official Play Integrity and registers before bridge creation', async () => {
+test('Production native wiring uses only official Play Integrity and registers before bridge creation', async () => {
   const root = new URL('../../', import.meta.url);
   const read = path => readFile(new URL(path, root), 'utf8');
-  const [gradle, manifest, application, plugin, activity] = await Promise.all([
+  const [gradle, manifest, application, releaseInstaller, plugin, activity] = await Promise.all([
     read('android/app/build.gradle'), read('android/app/src/main/AndroidManifest.xml'),
     read('android/app/src/main/java/com/saintangelsstories/app/SaintAngelsApplication.java'),
+    read('android/app/src/release/java/com/saintangelsstories/app/AppCheckProviderInstaller.java'),
     read('android/app/src/main/java/com/saintangelsstories/app/NativeAppCheckPlugin.java'),
     read('android/app/src/main/java/com/saintangelsstories/app/MainActivity.java'),
   ]);
   assert.match(gradle, /implementation "com\.google\.firebase:firebase-appcheck-playintegrity:19\.0\.1"/);
   assert.match(manifest, /android:name="\.SaintAngelsApplication"/);
-  assert.match(application, /installAppCheckProviderFactory\([\s\S]*PlayIntegrityAppCheckProviderFactory\.getInstance\(\)/);
+  assert.match(application, /AppCheckProviderInstaller\.install\(app\)/);
+  assert.match(releaseInstaller, /installAppCheckProviderFactory\([\s\S]*PlayIntegrityAppCheckProviderFactory\.getInstance\(\)/);
   assert.match(plugin, /@CapacitorPlugin\(name = "NativeAppCheck"\)/);
   assert.match(plugin, /getAppCheckToken\(forceRefresh\)/);
   assert.match(plugin, /result\.put\("expireTimeMillis", token\.getExpireTimeMillis\(\)\)/);
   assert.ok(activity.indexOf('registerPlugin(NativeAppCheckPlugin.class)') < activity.indexOf('super.onCreate'));
-  assert.doesNotMatch(gradle + application + plugin + source, /firebase-appcheck-debug|DebugAppCheckProviderFactory|FIREBASE_APPCHECK_DEBUG_TOKEN/);
+  assert.doesNotMatch(application + releaseInstaller + plugin + source,
+    /firebase-appcheck-debug|DebugAppCheckProviderFactory|firebase_app_check_debug_token|FIREBASE_APPCHECK_DEBUG_TOKEN/);
+  assert.doesNotMatch(gradle, /(?:^|\n)\s*(?:implementation|releaseImplementation)\s+["']com\.google\.firebase:firebase-appcheck-debug/m);
 });

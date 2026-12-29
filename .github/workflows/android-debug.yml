@@ -57,12 +57,21 @@ jobs:
       GOOGLE_PLAY_BILLING_ENABLED: "false"
       GOOGLE_PLAY_RTDN_ENABLED: "false"
       REGISTERED_DEBUG_SIGNING: "true"
+      SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN: ${{ secrets.SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN }}
+      PRIVATE_DEBUG_ARTIFACT_KEY: ${{ secrets.PRIVATE_DEBUG_ARTIFACT_KEY }}
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Require private debug trust and artifact protection
+        run: |
+          node <<'NODE'
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(process.env.SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN || '')) throw new Error('Dedicated registered debug UUID4 is required; value withheld');
+          if (!/^[0-9a-f]{64}$/i.test(process.env.PRIVATE_DEBUG_ARTIFACT_KEY || '')) throw new Error('Private artifact encryption key is required; value withheld');
+          NODE
 
       - name: Reject stale reservation on partial rerun
         env:
@@ -75,7 +84,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -156,15 +164,20 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew :app:assembleCustomerDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleCustomerDebug --no-daemon --no-build-cache --no-configuration-cache --stacktrace
+
+      - name: Encrypt private Debug APK before any public artifact upload
+        run: |
+          mkdir -p private-debug-artifacts
+          node scripts/android/private-debug-artifact.mjs encrypt android/app/build/outputs/apk/customer/debug/app-customer-debug.apk private-debug-artifacts/app-customer-debug.apk.enc
 
       # Upload before ANY optional setup/build/emulator step. This downloadable
-      # artifact remains available if opted-in offline readiness fails.
+      # encrypted artifact remains available if opted-in offline readiness fails.
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: saint-angels-stories-debug-apk
-          path: android/app/build/outputs/apk/customer/debug/app-customer-debug.apk
+          path: private-debug-artifacts/app-customer-debug.apk.enc
           if-no-files-found: error
           retention-days: 14
 
@@ -190,7 +203,7 @@ jobs:
         run: |
           mkdir -p ../ui-test-apk
           cp app/build/outputs/apk/customer/debug/app-customer-debug.apk ../ui-test-apk/app-customer-debug.apk
-          ./gradlew :app:assembleCustomerDebugAndroidTest --no-daemon --stacktrace
+          ./gradlew :app:assembleCustomerDebugAndroidTest --no-daemon --no-build-cache --no-configuration-cache --stacktrace
 
       - name: Run only actual native offline checks
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]') }}
@@ -208,14 +221,23 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -accel on
           script: bash scripts/android/run-native-offline-check.sh
 
+      - name: Encrypt private native diagnostics even on failure
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]')) }}
+        run: |
+          mkdir -p private-native-artifacts ui-test-results
+          zip -q -r private-native-artifacts/native-diagnostics.zip ui-test-results
+          if test -f android/app/build/outputs/apk/androidTest/customer/debug/app-customer-debug-androidTest.apk; then
+            zip -q -j private-native-artifacts/native-diagnostics.zip android/app/build/outputs/apk/androidTest/customer/debug/app-customer-debug-androidTest.apk
+          fi
+          node scripts/android/private-debug-artifact.mjs encrypt private-native-artifacts/native-diagnostics.zip private-native-artifacts/native-diagnostics.zip.enc
+          rm -f private-native-artifacts/native-diagnostics.zip
+
       - name: Upload opt-in emulator diagnostics even on failure
         if: ${{ always() && (github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]')) }}
         uses: actions/upload-artifact@v4
         with:
           name: saint-angels-stories-native-offline-test-results
-          path: |
-            ui-test-results/**
-            android/app/build/outputs/apk/androidTest/customer/debug/app-customer-debug-androidTest.apk
+          path: private-native-artifacts/native-diagnostics.zip.enc
           if-no-files-found: warn
           retention-days: 14
 

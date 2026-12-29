@@ -224,10 +224,16 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertRegex(gradle, r"debug \{\s+if \(registeredDebugSigning\) \{\s+signingConfig signingConfigs.release")
         self.assertLess(workflow.index("name: Prepare registered signing identity"), workflow.index("run: ./gradlew"))
         self.assertIn("rm -f android/app/google-services.json android/keystore.properties release.jks", workflow)
-        self.assertNotIn("firebase-appcheck-debug", gradle)
+        self.assertIn('debugImplementation "com.google.firebase:firebase-appcheck-debug:', gradle)
+        self.assertNotRegex(gradle, r'(?m)^\s*implementation\s+["\']com\.google\.firebase:firebase-appcheck-debug')
         application = (ROOT / "android/app/src/main/java/com/saintangelsstories/app/SaintAngelsApplication.java").read_text()
-        self.assertIn("PlayIntegrityAppCheckProviderFactory", application)
+        self.assertIn("AppCheckProviderInstaller.install", application)
         self.assertNotIn("DebugAppCheckProviderFactory", application)
+        release = (ROOT / "android/app/src/release/java/com/saintangelsstories/app/AppCheckProviderInstaller.java").read_text()
+        self.assertIn("PlayIntegrityAppCheckProviderFactory", release)
+        self.assertNotRegex(release, r"DebugAppCheck|debug_token|SAINT_ANGELS_APP_CHECK_DEBUG_TOKEN")
+        self.assertIn("path: private-debug-artifacts/app-customer-debug.apk.enc", workflow)
+        self.assertIn("path: private-native-artifacts/native-diagnostics.zip.enc", workflow)
 
     def test_actual_debug_signing_step_rejects_missing_or_wrong_certificate(self):
         workflow = (ROOT / ".github/workflows/android-debug.yml").read_text()
@@ -357,9 +363,9 @@ class WorkflowContractTests(unittest.TestCase):
     def test_offline_runner_has_no_online_bootstrap_or_auth_mock_and_upload_precedes_test_setup(self):
         workflow = (ROOT / ".github/workflows/android-debug.yml").read_text()
         marker = "contains(github.event.head_commit.message, '[native-offline]')"
-        self.assertEqual(workflow.count(marker), 5)
+        self.assertEqual(workflow.count(marker), 6)
         for step in ["Require free public Linux x86_64 KVM for offline test", "Assemble opt-in instrumentation APK only",
-                     "Run only actual native offline checks", "Upload opt-in emulator diagnostics even on failure"]:
+                     "Run only actual native offline checks", "Encrypt private native diagnostics even on failure", "Upload opt-in emulator diagnostics even on failure"]:
             block = workflow.split(f"      - name: {step}\n", 1)[1].split("      - name:", 1)[0]
             self.assertIn(marker, block)
             self.assertIn("github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true", block)

@@ -79,6 +79,7 @@ const _isNativeAndroid = globalThis.Capacitor?.getPlatform?.() === "android";
 
 let _appCheck = null;
 let _appCheckError = null;
+let _nativeAppCheckProvider = "native";
 const _safeAppCheckErrorCodes = new Set([
   "APP_CHECK_BRIDGE_UNAVAILABLE", "APP_CHECK_SDK_UNAVAILABLE",
   "APP_CHECK_INVALID_TOKEN", "APP_CHECK_TOKEN_FAILED", "APP_CHECK_FAILED",
@@ -91,7 +92,7 @@ function _recordAppCheckError(error) {
   const code = _safeAppCheckErrorCodes.has(error?.code) ? error.code : "APP_CHECK_FAILED";
   _appCheckError = {
     time: new Date().toISOString(),
-    provider: _isNativeAndroid ? "playIntegrity" : "recaptchaEnterprise",
+    provider: _isNativeAndroid ? _nativeAppCheckProvider : "recaptchaEnterprise",
     code,
   };
   _saveClientDiagnostic("dt-last-app-check-diagnostic", _appCheckError);
@@ -109,6 +110,9 @@ async function _getNativeAppCheckToken(forceRefresh = false) {
       });
     }
     const result = await nativeAppCheck.getToken({ forceRefresh });
+    if (result?.provider === "debug" || result?.provider === "playIntegrity") {
+      _nativeAppCheckProvider = result.provider;
+    }
     // Preserve the SDK-issued expiry; never fabricate a token or its TTL.
     if (typeof result?.token !== "string" || !result.token.trim() ||
         !Number.isFinite(result.expireTimeMillis) || result.expireTimeMillis <= Date.now()) {
@@ -147,7 +151,7 @@ if (_isNativeAndroid || !_isLocalhost) {
       provider,
       isTokenAutoRefreshEnabled: _isNativeAndroid,
     });
-    console.log(`[AppCheck] Initialized (${_isNativeAndroid ? "native Play Integrity" : "reCAPTCHA Enterprise"})`);
+    console.log(`[AppCheck] Initialized (${_isNativeAndroid ? "native Firebase" : "reCAPTCHA Enterprise"})`);
   } catch (e) {
     _recordAppCheckError(e);
     console.warn("[AppCheck] initialization failed:", _appCheckError.code);
@@ -224,8 +228,9 @@ export async function collectAuthDiagnostics() {
   const diag = { time: new Date().toISOString(), userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null };
   try {
     diag.appCheck = !!_appCheck;
-    diag.appCheckProvider = _isNativeAndroid ? "playIntegrity" : (_isLocalhost ? "browserLocalhost" : "recaptchaEnterprise");
+    diag.appCheckProvider = _isNativeAndroid ? _nativeAppCheckProvider : (_isLocalhost ? "browserLocalhost" : "recaptchaEnterprise");
     diag.appCheckTokenPresent = !!(await getAppCheckToken());
+    if (_isNativeAndroid) diag.appCheckProvider = _nativeAppCheckProvider;
     if (_appCheckError) diag.appCheckError = _appCheckError.code;
   } catch (e) {
     diag.appCheckError = String(e?.code || "APP_CHECK_FAILED");
