@@ -1,6 +1,12 @@
 // App-owned UI copy. Values are plain text, never executable markup.
 export const RUNTIME_CATALOG = {
   "en-GB": {
+    "story_offline_generate": "Offline — connect to internet to generate new stories",
+    "story_sign_in_retry": "Your sign-in has expired. Sign out, sign in again, then retry.",
+    "story_integrity_retry": "App verification failed. Reopen the app and retry. If it continues, install the latest verified build or contact support.",
+    "story_request_retry": "We could not connect to the story service. Check your internet connection and retry.",
+    "story_retry_action": "Retry",
+    "story_dismiss_action": "Dismiss",
     "restore_purchases": 'Restore Purchases',
     "access_long": "Long (about 10 min read)",
     "access_long_locked": "Long (about 10 min read) — Subscribe to unlock",
@@ -696,6 +702,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "your child"
   },
   "en-US": {
+    "story_offline_generate": "Offline — connect to internet to generate new stories",
+    "story_sign_in_retry": "Your sign-in has expired. Sign out, sign in again, then retry.",
+    "story_integrity_retry": "App verification failed. Reopen the app and retry. If it continues, install the latest verified build or contact support.",
+    "story_request_retry": "We could not connect to the story service. Check your internet connection and retry.",
+    "story_retry_action": "Retry",
+    "story_dismiss_action": "Dismiss",
     "restore_purchases": 'Restore Purchases',
     "access_long": "Long (about 10 min read)",
     "access_long_locked": "Long (about 10 min read) — Subscribe to unlock",
@@ -1391,6 +1403,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "your child"
   },
   "es": {
+    "story_offline_generate": "Sin conexión — conéctate a Internet para crear nuevas historias",
+    "story_sign_in_retry": "Tu sesión ha caducado. Cierra sesión, vuelve a iniciarla e inténtalo de nuevo.",
+    "story_integrity_retry": "No se pudo verificar la aplicación. Ábrela de nuevo y reinténtalo. Si el problema persiste, instala la última versión verificada o contacta con el servicio de asistencia.",
+    "story_request_retry": "No se pudo conectar con el servicio de historias. Comprueba tu conexión a Internet e inténtalo de nuevo.",
+    "story_retry_action": "Reintentar",
+    "story_dismiss_action": "Cerrar",
     "restore_purchases": 'Restaurar compras',
     "access_long": "Larga (unos 10 min de lectura)",
     "access_long_locked": "Larga (unos 10 min de lectura) — Suscríbete para desbloquearla",
@@ -2086,6 +2104,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "tu hijo"
   },
   "fr": {
+    "story_offline_generate": "Hors ligne — connectez-vous à Internet pour créer de nouvelles histoires",
+    "story_sign_in_retry": "Votre session a expiré. Déconnectez-vous, reconnectez-vous, puis réessayez.",
+    "story_integrity_retry": "La vérification de l’application a échoué. Rouvrez l’application et réessayez. Si le problème persiste, installez la dernière version vérifiée ou contactez l’assistance.",
+    "story_request_retry": "Impossible de joindre le service de création d’histoires. Vérifiez votre connexion Internet et réessayez.",
+    "story_retry_action": "Réessayer",
+    "story_dismiss_action": "Fermer",
     "restore_purchases": 'Restaurer les achats',
     "access_long": "Longue (environ 10 min de lecture)",
     "access_long_locked": "Longue (environ 10 min de lecture) — Abonnez-vous pour débloquer",
@@ -2781,6 +2805,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "votre enfant"
   },
   "pt": {
+    "story_offline_generate": "Sem ligação — liga-te à Internet para criar novas histórias",
+    "story_sign_in_retry": "A tua sessão expirou. Termina a sessão, inicia-a novamente e volta a tentar.",
+    "story_integrity_retry": "A verificação da aplicação falhou. Volta a abrir a aplicação e tenta novamente. Se o problema persistir, instala a versão verificada mais recente ou contacta o apoio.",
+    "story_request_retry": "Não foi possível ligar ao serviço de histórias. Verifica a tua ligação à Internet e tenta novamente.",
+    "story_retry_action": "Tentar novamente",
+    "story_dismiss_action": "Fechar",
     "restore_purchases": 'Restaurar compras',
     "access_long": "Longa (cerca de 10 min de leitura)",
     "access_long_locked": "Longa (cerca de 10 min de leitura) — Subscreva para desbloquear",
@@ -3476,6 +3506,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "a sua criança"
   },
   "de": {
+    "story_offline_generate": "Offline — verbinde dich mit dem Internet, um neue Geschichten zu erstellen",
+    "story_sign_in_retry": "Deine Anmeldung ist abgelaufen. Melde dich ab, melde dich erneut an und versuche es noch einmal.",
+    "story_integrity_retry": "Die App konnte nicht verifiziert werden. Öffne sie erneut und versuche es noch einmal. Falls das Problem bleibt, installiere die neueste verifizierte Version oder kontaktiere den Support.",
+    "story_request_retry": "Der Geschichtendienst ist nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.",
+    "story_retry_action": "Erneut versuchen",
+    "story_dismiss_action": "Schließen",
     "restore_purchases": 'Käufe wiederherstellen',
     "access_long": "Lang (etwa 10 Min. Lesezeit)",
     "access_long_locked": "Lang (etwa 10 Min. Lesezeit) — Zum Freischalten abonnieren",
@@ -4171,6 +4207,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "dein Kind"
   },
   "it": {
+    "story_offline_generate": "Non sei online — connettiti a Internet per creare nuove storie",
+    "story_sign_in_retry": "La tua sessione è scaduta. Esci, accedi di nuovo e riprova.",
+    "story_integrity_retry": "La verifica dell’app non è riuscita. Riapri l’app e riprova. Se il problema persiste, installa l’ultima versione verificata o contatta l’assistenza.",
+    "story_request_retry": "Impossibile connettersi al servizio delle storie. Controlla la connessione a Internet e riprova.",
+    "story_retry_action": "Riprova",
+    "story_dismiss_action": "Chiudi",
     "restore_purchases": 'Ripristina acquisti',
     "access_long": "Lungo (circa 10 min di lettura)",
     "access_long_locked": "Lungo (circa 10 min di lettura) — Abbonati per sbloccarlo",
@@ -4866,6 +4908,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "tuo/a figlio/a"
   },
   "ja": {
+    "story_offline_generate": "オフライン — 新しい物語を作るにはインターネットに接続してください",
+    "story_sign_in_retry": "ログインの有効期限が切れました。一度ログアウトして再度ログインし、やり直してください。",
+    "story_integrity_retry": "アプリの認証に失敗しました。アプリを開き直して再度お試しください。問題が続く場合は、最新の検証済みバージョンをインストールするか、サポートにお問い合わせください。",
+    "story_request_retry": "物語サービスに接続できませんでした。インターネット接続を確認して再度お試しください。",
+    "story_retry_action": "再試行",
+    "story_dismiss_action": "閉じる",
     "restore_purchases": '購入を復元',
     "access_long": "長編（読了まで約10分）",
     "access_long_locked": "長編（読了まで約10分）— 購読してロックを解除",
@@ -5561,6 +5609,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "お子さま"
   },
   "zh-CN": {
+    "story_offline_generate": "当前离线 — 请连接互联网以生成新故事",
+    "story_sign_in_retry": "登录已过期。请退出登录后重新登录，然后重试。",
+    "story_integrity_retry": "应用验证失败。请重新打开应用并重试。如果问题仍然存在，请安装最新的已验证版本或联系支持人员。",
+    "story_request_retry": "无法连接故事服务。请检查互联网连接后重试。",
+    "story_retry_action": "重试",
+    "story_dismiss_action": "关闭",
     "restore_purchases": '恢复购买',
     "access_long": "长篇（约需阅读 10 分钟）",
     "access_long_locked": "长篇（约需阅读 10 分钟）— 订阅即可解锁",
@@ -6256,6 +6310,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "你的孩子"
   },
   "ar": {
+    "story_offline_generate": "غير متصل — اتصل بالإنترنت لإنشاء قصص جديدة",
+    "story_sign_in_retry": "انتهت صلاحية تسجيل الدخول. سجّل الخروج ثم سجّل الدخول مجددًا وأعد المحاولة.",
+    "story_integrity_retry": "تعذّر التحقق من التطبيق. أعد فتح التطبيق وحاول مجددًا. إذا استمرت المشكلة، ثبّت أحدث إصدار تم التحقق منه أو تواصل مع الدعم.",
+    "story_request_retry": "تعذّر الاتصال بخدمة القصص. تحقق من اتصالك بالإنترنت وأعد المحاولة.",
+    "story_retry_action": "إعادة المحاولة",
+    "story_dismiss_action": "إغلاق",
     "restore_purchases": 'استعادة المشتريات',
     "access_long": "طويلة (تستغرق قراءتها نحو 10 دقائق)",
     "access_long_locked": "طويلة (تستغرق قراءتها نحو 10 دقائق) — اشترك لفتحها",
@@ -6951,6 +7011,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "طفلك"
   },
   "hi": {
+    "story_offline_generate": "ऑफ़लाइन — नई कहानियाँ बनाने के लिए इंटरनेट से जुड़ें",
+    "story_sign_in_retry": "आपका साइन-इन सत्र समाप्त हो गया है। साइन आउट करें, फिर से साइन इन करें और दोबारा कोशिश करें।",
+    "story_integrity_retry": "ऐप का सत्यापन नहीं हो सका। ऐप दोबारा खोलें और फिर कोशिश करें। समस्या बनी रहे तो नवीनतम सत्यापित संस्करण इंस्टॉल करें या सहायता से संपर्क करें।",
+    "story_request_retry": "कहानी सेवा से जुड़ नहीं पाए। अपना इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+    "story_retry_action": "फिर कोशिश करें",
+    "story_dismiss_action": "बंद करें",
     "restore_purchases": 'खरीदारी पुनर्स्थापित करें',
     "access_long": "लंबी (पढ़ने में लगभग 10 मिनट)",
     "access_long_locked": "लंबी (पढ़ने में लगभग 10 मिनट) — अनलॉक करने के लिए सदस्यता लें",
@@ -7646,6 +7712,12 @@ export const RUNTIME_CATALOG = {
     "your_child": "आपका बच्चा"
   },
   "ur": {
+    "story_offline_generate": "آف لائن — نئی کہانیاں بنانے کے لیے انٹرنیٹ سے جڑیں",
+    "story_sign_in_retry": "آپ کی سائن ان نشست ختم ہو گئی ہے۔ سائن آؤٹ کریں، دوبارہ سائن ان کریں اور پھر کوشش کریں۔",
+    "story_integrity_retry": "ایپ کی تصدیق نہیں ہو سکی۔ ایپ دوبارہ کھولیں اور پھر کوشش کریں۔ مسئلہ برقرار رہے تو تازہ ترین تصدیق شدہ ورژن انسٹال کریں یا معاونت سے رابطہ کریں۔",
+    "story_request_retry": "کہانیوں کی سروس سے رابطہ نہیں ہو سکا۔ اپنا انٹرنیٹ کنکشن چیک کریں اور پھر کوشش کریں۔",
+    "story_retry_action": "دوبارہ کوشش کریں",
+    "story_dismiss_action": "بند کریں",
     "restore_purchases": 'خریداری بحال کریں',
     "access_long": "طویل (پڑھنے میں تقریباً 10 منٹ)",
     "access_long_locked": "طویل (پڑھنے میں تقریباً 10 منٹ) — کھولنے کے لیے سبسکرائب کریں",

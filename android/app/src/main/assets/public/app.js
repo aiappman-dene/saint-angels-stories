@@ -45,6 +45,7 @@ import { readAccessibilityPreferences, writeAccessibilityPreferences, normalizeA
 import { normalizeContentLanguage, storedStoryLanguage, isEnglishContent } from './modules/story-locale.js';
 import { createStoryViewGuard } from './modules/story-reader.js';
 import { showToast } from './modules/toast.js';
+import { createStoryRequestError, withStoryTokenTimeout, storyRequestErrorFromResponse, storyRequestMessageKey } from './modules/story-request-errors.js';
 import { updateStreakDisplay, recordStreakForChild, showMilestoneCelebration, todayKey, dayDiff, configure as configureStreaks } from './modules/streaks.js?v=20261209f';
 import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFromLibrary, reReadFromLibrary, formatSavedDate, getSavedStoryTitle, translateStoryForReading, configure as configureLibrary } from './modules/library.js?v=20261209f';
 import { signup, login, logout as authLogout, resetPassword, sendPhoneCode, verifyPhoneCode, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
@@ -924,10 +925,31 @@ function $(id) {
   return document.getElementById(id);
 }
 
-async function buildAuthenticatedJsonHeaders() {
+async function buildAuthenticatedJsonHeaders({ requireAuth = false, requiredAppCheck = false, forceRefresh = false } = {}) {
   const headers = { "Content-Type": "application/json" };
 
-  if (state.currentUser) {
+  if (requireAuth) {
+    if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
+    try {
+      await withStoryTokenTimeout(async () => {
+        await authReady;
+        if (typeof auth.authStateReady === "function") await auth.authStateReady();
+      }, "STORY_AUTH_REQUIRED");
+      const user = auth.currentUser;
+      if (!user || user.uid !== state.currentUser?.uid) throw createStoryRequestError("STORY_AUTH_REQUIRED");
+      let idToken;
+      try {
+        idToken = await withStoryTokenTimeout(() => user.getIdToken(forceRefresh), "STORY_AUTH_REQUIRED");
+      } catch (error) {
+        if (forceRefresh || navigator.onLine === false) throw error;
+        idToken = await withStoryTokenTimeout(() => user.getIdToken(true), "STORY_AUTH_REQUIRED");
+      }
+      if (typeof idToken !== "string" || !idToken.trim() || user !== auth.currentUser || user.uid !== state.currentUser?.uid) throw createStoryRequestError("STORY_AUTH_REQUIRED");
+      headers.Authorization = `Bearer ${idToken}`;
+    } catch {
+      throw createStoryRequestError(navigator.onLine === false ? "STORY_OFFLINE" : "STORY_AUTH_REQUIRED");
+    }
+  } else if (state.currentUser) {
     try {
       const idToken = await state.currentUser.getIdToken();
       if (idToken) headers.Authorization = `Bearer ${idToken}`;
@@ -937,10 +959,21 @@ async function buildAuthenticatedJsonHeaders() {
   }
 
   try {
-    const acToken = await getAppCheckToken();
+    const acToken = requiredAppCheck
+      ? await withStoryTokenTimeout(() => getAppCheckToken({ forceRefresh, required: true }), "STORY_APP_CHECK_FAILED")
+      : await getAppCheckToken();
+    if (requiredAppCheck && (typeof acToken !== "string" || !acToken.trim())) throw createStoryRequestError("STORY_APP_CHECK_REQUIRED");
     if (acToken) headers["X-Firebase-AppCheck"] = acToken;
-  } catch {}
+  } catch (error) {
+    if (requiredAppCheck) {
+      if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
+      throw createStoryRequestError(error?.code === "STORY_APP_CHECK_REQUIRED" ? error.code : "STORY_APP_CHECK_FAILED");
+    }
+  }
 
+  if (requireAuth && (navigator.onLine === false || !auth.currentUser || auth.currentUser.uid !== state.currentUser?.uid)) {
+    throw createStoryRequestError(navigator.onLine === false ? "STORY_OFFLINE" : "STORY_AUTH_REQUIRED");
+  }
   return headers;
 }
 
@@ -1924,14 +1957,15 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.curren
   const start = Date.now();
   let delay = 800;
   while (Date.now() - start < maxWaitMs) {
+    if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
     await new Promise((r) => setTimeout(r, delay));
     if (ownerUid !== (state.currentUser?.uid || null)) throw Object.assign(new Error("Story account changed"), { storyStale: true });
     delay = 1500;
     try {
-      const headers = await buildAuthenticatedJsonHeaders();
+      const headers = await buildAuthenticatedJsonHeaders({ requireAuth: true, requiredAppCheck: true });
       const res = await fetch(`${API_BASE}/api/job/${jobId}`, { headers });
       if (res.status === 401 || res.status === 403) {
-        throw Object.assign(new Error("AI story generation unavailable"), { terminal: true });
+        throw Object.assign(storyRequestErrorFromResponse(res.status, await res.json().catch(() => ({}))), { terminal: true });
       }
       const data = await res.json();
       if (data.status === "done") return data;
@@ -1940,7 +1974,7 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.curren
       }
       // status === "pending" — keep polling
     } catch (err) {
-      if (err.storyStale || err.terminal) throw err;
+      if (err.storyStale || err.terminal || err.code?.startsWith("STORY_")) throw err;
       // Network blip — keep trying
     }
   }
@@ -2258,6 +2292,7 @@ function navigateTo(page) {
   if (["privacy", "terms", "trust"].includes(page) && (typeof window.requireParentalGate !== "function" || window.requireParentalGate("open legal information") !== true)) {
     return;
   }
+  dismissStoryRequestNotice();
   // Trust & Safety page navigation
   if (page === 'trust') {
     window.location.href = '/trust.html';
@@ -3006,6 +3041,7 @@ function displayStory(title, text, context = {}) {
 
 // Re-entry guard: prevents double-clicks from consuming two stories
 let generationInProgress = false;
+let pendingStoryRequest = null;
 // Expose to story-cache.js so background fill pauses during user generation
 window._dtGenerationInProgress = () => generationInProgress;
 window._sasStoryContext = () => ({ language: getCurrentLanguage(), uid: state.currentUser?.uid || null });
@@ -3041,11 +3077,76 @@ function applyModeUI(mode) {
   if (mode === "therapeutic") document.body.classList.add("mode-feelings");
 }
 
-async function handleGenerate(input) {
+function dismissStoryRequestNotice() {
+  document.getElementById("storyRequestNotice")?.remove();
+}
+
+function showStoryRequestNotice(error, retry) {
+  dismissStoryRequestNotice();
+  let container = document.getElementById("toastContainer");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "toastContainer";
+    document.body.appendChild(container);
+  }
+  const notice = document.createElement("div");
+  notice.id = "storyRequestNotice";
+  notice.className = "toast toast-error toast-visible";
+  notice.style.pointerEvents = "auto";
+  notice.setAttribute("role", "alert");
+  notice.setAttribute("aria-live", "assertive");
+  notice.setAttribute("aria-atomic", "true");
+  const message = document.createElement("p");
+  message.textContent = t(storyRequestMessageKey(error), error?.rateLimited ? { minutes: error.waitMins || 5 } : undefined);
+  notice.appendChild(message);
+  for (const [key, action] of [["story_retry_action", retry], ["story_dismiss_action", null]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary";
+    button.textContent = t(key);
+    button.addEventListener("click", () => {
+      dismissStoryRequestNotice();
+      if (action) return action();
+    });
+    notice.appendChild(button);
+  }
+  container.appendChild(notice);
+}
+
+async function handleGenerate(input, retryRequest = null) {
   const startTime = Date.now();
-  const requestToken = { ...storyLocaleGuard.capture(), displayRevision: storyDisplayRevision };
+  if (isGenerating && startTime - lastGenerationTime <= 120000) return;
+  const currentToken = { ...storyLocaleGuard.capture(), displayRevision: storyDisplayRevision };
+  const requestToken = retryRequest?.token || currentToken;
+  if (retryRequest && requestToken.language === currentToken.language
+      && (requestToken.uid === currentToken.uid || (!requestToken.uid && !retryRequest.body))) {
+    // Signing back into the same account invalidates the old view epoch, not
+    // the parent's intended story. Never carry a retry into another account.
+    Object.assign(requestToken, currentToken);
+  }
   const everlastingChild = input?.everlastingStory === true ? state.cachedChildren.find(child => child.id === input.childId) : null;
   const everlastingAccessibility = { dyslexia: isDyslexiaModeEnabled(), neurodivergent: isNeuroModeEnabled() };
+
+  // Capture the intended input once; explicit retries must not rebuild random
+  // inspiration, continuation or an edited form under an already-used key.
+  const inputSnapshot = typeof input === "string" ? input : JSON.parse(JSON.stringify(input || {}));
+  const childSnapshot = JSON.parse(JSON.stringify(getSelectedChild() || {}));
+  const fingerprint = JSON.stringify({ input: inputSnapshot, childId: childSnapshot.id, uid: requestToken.uid,
+    language: requestToken.language, createIdea: $("createIdea")?.value || "", createLength: $("createLength")?.value || "medium" });
+  if (!retryRequest && pendingStoryRequest && pendingStoryRequest.fingerprint !== fingerprint) {
+    pendingStoryRequest = null;
+    try { localStorage.removeItem("dt-active-story-idempotency"); } catch {}
+  }
+  const intendedRequest = retryRequest || pendingStoryRequest || {
+    input: inputSnapshot,
+    token: requestToken,
+    fingerprint,
+    child: childSnapshot,
+    createIdea: $("createIdea")?.value || "",
+    createLength: $("createLength")?.value || "medium",
+  };
+  let requestFailure = null;
+  const retryIntendedRequest = () => handleGenerate(intendedRequest.input, intendedRequest);
 
   let mode = typeof input === "string" ? input : input?.mode;
   let idea = input?.idea || "";
@@ -3069,6 +3170,17 @@ async function handleGenerate(input) {
   }
 
   if (isGenerating) return;
+
+  if (navigator.onLine === false) {
+    generationInProgress = false;
+    setGeneratingState(false);
+    showStoryRequestNotice(createStoryRequestError("STORY_OFFLINE"), retryIntendedRequest);
+    return;
+  }
+  if (!storyLocaleGuard.isCurrent(requestToken)) {
+    showStoryRequestNotice(createStoryRequestError("STORY_AUTH_REQUIRED"), retryIntendedRequest);
+    return;
+  }
 
   const now = Date.now();
   if (now - lastGenerationTime < COOLDOWN_MS) {
@@ -3107,24 +3219,27 @@ async function handleGenerate(input) {
   generationInProgress = true;
   _generationStartedAt = Date.now();
 
+  // No inspiration/preload or generation POST without an actual Firebase user
+  // and both required tokens. Read-route defaults remain backward compatible.
+  let generationHeaders = await buildAuthenticatedJsonHeaders({ requireAuth: true, requiredAppCheck: true });
+
   // ---- Trial gate: block only if we KNOW credits are exhausted ----
   // teddyCount === null means credit state hasn't loaded yet (e.g. no Firebase
   // locally, or fetch still in flight). Let the server be the authority rather
   // than blocking the user pre-emptively. Only block when teddyCount is
   // definitively 0 and the user is not premium.
-  if (teddyCount === 0 && !state.cachedIsPremium && input?.everlastingStory !== true) {
-    generationInProgress = false;
-    navigateTo("home"); // paywall is on the home page
-    return;
+  if (teddyCount === 0 && !state.cachedIsPremium && input?.everlastingStory !== true && !intendedRequest.body) {
+    throw createStoryRequestError("STORY_CREDITS_REQUIRED");
   }
 
   // Build the request payload based on mode
-  let payload;
-  let buttonId;
+  let payload = intendedRequest.payload;
+  let buttonId = intendedRequest.buttonId;
+  if (!payload) {
 
   // Hero quick-card mode: one-tap personalised hero story.
   if (mode === "hero") {
-    const child = getSelectedChild();
+    const child = intendedRequest.child;
     if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
@@ -3159,7 +3274,7 @@ async function handleGenerate(input) {
   // Support new custom/therapeutic modes from Custom Story screen
   else if (mode === "custom" || mode === "therapeutic") {
     // { mode: "custom", idea } or { mode: "therapeutic", situation }
-    const child = getSelectedChild();
+    const child = intendedRequest.child;
     if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
@@ -3233,7 +3348,7 @@ async function handleGenerate(input) {
     }
   } else if (mode === "family-magic") {
     // ---- Family Magic: personalised story with family warmth woven in ----
-    const child = getSelectedChild();
+    const child = intendedRequest.child;
     if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
@@ -3260,7 +3375,7 @@ async function handleGenerate(input) {
     buttonId = null;
   } else if (mode === "sleepy" || mode === "medium-surprise" || mode === "long-surprise") {
     // ---- Surprise Me: random idea, child from profile ----
-    const child = input?.everlastingStory === true ? everlastingChild || {} : getSelectedChild();
+    const child = input?.everlastingStory === true ? everlastingChild || {} : intendedRequest.child;
     if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
@@ -3320,13 +3435,13 @@ async function handleGenerate(input) {
     buttonId = mode === "long-surprise" ? "surpriseLongBtn" : null;
   } else if (mode === "create") {
     // ---- My Idea: parent's idea, child from profile ----
-    const child = getSelectedChild();
+    const child = intendedRequest.child;
     if (!child.name || child.name === t("child_fallback_name")) {
       showToast(t("alert_add_child"), "error");
       generationInProgress = false;
       return;
     }
-    const rawIdea = ($("createIdea")?.value || "").trim();
+    const rawIdea = intendedRequest.createIdea.trim();
     if (!rawIdea) {
       showToast(t("alert_add_idea"), "error");
       generationInProgress = false;
@@ -3338,7 +3453,7 @@ async function handleGenerate(input) {
       generationInProgress = false;
       return;
     }
-    const storyLength = $("createLength")?.value || "medium";
+    const storyLength = intendedRequest.createLength;
     const baseInterests = child.interests?.length
       ? child.interests.join(", ")
       : rawIdea;
@@ -3365,10 +3480,7 @@ async function handleGenerate(input) {
   }
 
   // Save theme for continuity hint on next session
-  try {
-    const theme = payload.customIdea || payload.dayBeats || payload.interests || mode;
-    if (theme && theme !== mode) localStorage.setItem("dt-lastTheme", String(theme).slice(0, 60));
-  } catch {}
+  // Commit continuity hints only after a successful story.
 
   // Phase 4: inject adaptive intelligence fields — device local time for bedtime-aware pacing
   payload.bedtimeHour = new Date().getHours();
@@ -3382,12 +3494,13 @@ async function handleGenerate(input) {
     dyslexiaMode: payload.dyslexiaFriendly,
     neurodivergentMode: payload.neurodivergentFriendly,
   };
-  const activeChildForRequest = everlastingChild || getSelectedChild();
+  const activeChildForRequest = everlastingChild || intendedRequest.child;
   payload.includeClassicTales = state.includeClassicTales !== false
     && activeChildForRequest?.includeClassicTales !== false;
   if (activeChildForRequest?.id && input?.everlastingStory !== true) payload.childId = activeChildForRequest.id;
   if (input?.everlastingStory === true) payload.includeClassicTales = false;
   payload.everlastingStory = Boolean(payload.everlastingStory || payload.seriesContext || _seriesContextOverride || mode === "hero");
+  }
   if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
   // ---- Shared AI generation flow ----
@@ -3401,10 +3514,8 @@ async function handleGenerate(input) {
 
   try {
     // Block if not enough teddies (frontend UX, backend is source of truth)
-    if (teddyCount !== null && teddyCount === 0 && input?.everlastingStory !== true) {
-      showToast(t("stories_complete"), "info");
-      generationInProgress = false;
-      return;
+    if (teddyCount !== null && teddyCount === 0 && input?.everlastingStory !== true && !intendedRequest.body) {
+      throw createStoryRequestError("STORY_CREDITS_REQUIRED");
     }
     // All modes hit the AI pipeline when online.
     // Network failures fail closed after the bounded retry policy.
@@ -3414,78 +3525,82 @@ async function handleGenerate(input) {
     // Auto-retry: transient server errors (5xx, network blip, cold-start 503)
     // are retried up to 2 times with a short delay before ever reaching the
     // bounded retry. This makes transient single-server hiccups invisible to users.
+    if (!intendedRequest.body) {
     payload.safetyPreferences = state.storySensitivity;
     if (input?.everlastingStory === true) {
       payload.safetyPreferences = { gentleOnly: state.storySensitivity?.gentleOnly === true, avoidTopics: [...new Set((Array.isArray(state.storySensitivity?.avoidTopics) ? state.storySensitivity.avoidTopics : []).map(topic => String(topic).slice(0,40)))].slice(0,12) };
       payload = { ...buildEverlastingApiPayload({ request: payload, child: { ...everlastingChild, name: payload.name }, language: requestToken.language, accessibilityPreferences: everlastingAccessibility }), bedtimeHour: payload.bedtimeHour, safetyPreferences: payload.safetyPreferences };
     }
-    let idempotencyKey = null;
-    try {
-      idempotencyKey = localStorage.getItem("dt-active-story-idempotency") || crypto.randomUUID();
-      localStorage.setItem("dt-active-story-idempotency", idempotencyKey);
-    } catch {
-      idempotencyKey = crypto.randomUUID();
+    payload.idempotencyKey = crypto.randomUUID();
+    intendedRequest.payload = payload;
+    intendedRequest.buttonId = buttonId;
+    intendedRequest.body = JSON.stringify(payload);
     }
-    payload.idempotencyKey = idempotencyKey;
+    pendingStoryRequest = intendedRequest;
+    const idempotencyKey = payload.idempotencyKey;
+    try { localStorage.setItem("dt-active-story-idempotency", idempotencyKey); } catch {}
     let initResponse;
     let initLastError;
+    let refreshedAfter401 = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, 2500));
+      if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
+      if (!storyLocaleGuard.isCurrent(requestToken)) throw Object.assign(createStoryRequestError("STORY_AUTH_REQUIRED"), { storyStale: true });
       try {
         initResponse = await fetchWithTimeout(`${API_BASE}/generate`, {
           method: "POST",
-          headers: await buildAuthenticatedJsonHeaders(),
-          body: JSON.stringify(payload),
+          headers: generationHeaders,
+          body: intendedRequest.body,
         }, 195000);
+        if (initResponse.status === 401) {
+          const rejection = storyRequestErrorFromResponse(401, await initResponse.json().catch(() => ({})));
+          if (refreshedAfter401) throw rejection;
+          refreshedAfter401 = true;
+          // Refresh is bounded and must succeed before the sole 401 retry.
+          try {
+            generationHeaders = await buildAuthenticatedJsonHeaders({ requireAuth: true, requiredAppCheck: true, forceRefresh: true });
+          } catch (refreshError) {
+            refreshError.confirmedRejection = true;
+            throw refreshError;
+          }
+          if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
+          if (!storyLocaleGuard.isCurrent(requestToken)) throw createStoryRequestError("STORY_AUTH_REQUIRED");
+          initResponse = await fetchWithTimeout(`${API_BASE}/generate`, {
+            method: "POST", headers: generationHeaders, body: intendedRequest.body,
+          }, 195000);
+          if (initResponse.status === 401) throw storyRequestErrorFromResponse(401, await initResponse.json().catch(() => ({})));
+        }
         // Only retry on 5xx (server problems). 4xx are definitive — stop immediately.
         if (initResponse.status < 500) break;
         initLastError = new Error(`Server error (${initResponse.status})`);
       } catch (fetchErr) {
+        // Never retry missing credentials, failed refresh or an offline device.
+        if (fetchErr.code?.startsWith("STORY_") || fetchErr.name === "AbortError") throw fetchErr;
+        if (navigator.onLine === false) throw createStoryRequestError("STORY_OFFLINE");
         initLastError = fetchErr;
-        if (fetchErr.name === "AbortError") throw fetchErr;
+        initResponse = null;
       }
     }
 
     if (!initResponse) throw initLastError || new Error("Story server unreachable");
 
     if (!initResponse.ok) {
-      if (initResponse.status < 500) localStorage.removeItem("dt-active-story-idempotency");
       const errorData = await initResponse.json().catch(() => ({}));
       if (errorData?.unsafe) {
+        pendingStoryRequest = null;
+        intendedRequest.body = null;
+        try { localStorage.removeItem("dt-active-story-idempotency"); } catch {}
         if (button) { button.disabled = false; button.textContent = originalText; }
         generationInProgress = false;
         showSafetyMessage();
         return;
       }
-      if (initResponse.status === 402 && errorData?.teddies === 0) {
-        // Teddy currency block
+      const rejection = storyRequestErrorFromResponse(initResponse.status, errorData);
+      if (rejection.code === "STORY_CREDITS_REQUIRED") {
         teddyCount = 0;
         updateTeddyCounterUI();
-        showToast(t("stories_complete"), "info");
-        if (button) { button.disabled = false; button.textContent = originalText; }
-        generationInProgress = false;
-        return;
       }
-      if (initResponse.status === 403) {
-        // Paywall: server says this user has no paid credit. Show the upsell
-        // and STOP. Do not throw to the outer catch — that path serves a free
-        // procedural story locally, which would be a free backdoor around the
-        // Stripe-confirmed payment requirement.
-        if (button) { button.disabled = false; button.textContent = originalText; }
-        generationInProgress = false;
-        const child = getSelectedChild();
-        showUpsell(child?.name);
-        if (errorData?.error) showToast(errorData.error, "info");
-        return;
-      }
-      if (initResponse.status === 429) {
-        const waitMins = Math.ceil((errorData.retryAfter || 300) / 60);
-        throw Object.assign(
-          new Error(errorData.error || `Too many requests. Please wait ${waitMins} minutes.`),
-          { rateLimited: true, waitMins }
-        );
-      }
-      throw new Error(errorData.error || `Server error (${initResponse.status})`);
+      throw rejection;
     }
 
     const initData = await initResponse.json();
@@ -3503,7 +3618,6 @@ async function handleGenerate(input) {
     const data = await pollJob(jobId, 5 * 60 * 1000, requestToken.uid);
     if (localStorage.getItem("dt-pending-job") !== jobId) return;
     localStorage.removeItem("dt-pending-job");
-    localStorage.removeItem("dt-active-story-idempotency");
 
     if (data?.fallback) {
       throw new Error("AI story generation unavailable");
@@ -3550,33 +3664,29 @@ async function handleGenerate(input) {
       recordStoryUsed();
     }
 
+    try {
+      localStorage.removeItem("dt-active-story-idempotency");
+      const theme = payload.customIdea || payload.dayBeats || payload.interests || mode;
+      if (theme && theme !== mode) localStorage.setItem("dt-lastTheme", String(theme).slice(0, 60));
+    } catch {}
+    pendingStoryRequest = null;
     if (input?._clearContinuationOnSuccess) clearContinuationFromFirestore();
 
     // Navigation is handled by displayStory → enterReadingMode()
 
+    dismissStoryRequestNotice();
     enterReadingMode();
   } catch (error) {
-    localStorage.removeItem("dt-pending-job");
-    localStorage.removeItem("dt-active-story-idempotency");
+    try { localStorage.removeItem("dt-pending-job"); } catch {}
+    if (error.confirmedRejection) {
+      pendingStoryRequest = null;
+      intendedRequest.body = null;
+      try { localStorage.removeItem("dt-active-story-idempotency"); } catch {}
+    }
     if (error.storyStale || !storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
-    if (error?.name === "AbortError") {
-      if (button) { button.disabled = false; button.textContent = originalText; }
-      generationInProgress = false;
-      return;
-    }
-
-    // Rate limit — calm message, stop without falling back to a free local story
-    if (error?.rateLimited) {
-      const waitMins = error.waitMins || 5;
-      showToast(t("story_rate_limit", { minutes: waitMins }), "info", 8000);
-      if (button) { button.disabled = false; button.textContent = originalText; }
-      generationInProgress = false;
-      return;
-    }
-
     console.warn("AI generation failed; no local story fallback is available.", error);
-    showToast(t("story_server_retry"), "info", 7000);
+    requestFailure = error;
     return;
   } finally {
     if (button) {
@@ -3587,7 +3697,7 @@ async function handleGenerate(input) {
   }
   } catch (err) {
     console.error("Generation failed:", err);
-    showToast(t("story_generation_error"), "error");
+    requestFailure = err;
   } finally {
     const elapsed = Date.now() - startTime;
     const minDuration = 700;
@@ -3604,6 +3714,11 @@ async function handleGenerate(input) {
     // top guard. Always clear it here so the UI can never permanently jam.
     generationInProgress = false;
     try { localStorage.removeItem("dt-pending-job"); } catch {}
+    if (requestFailure) {
+      // Failures are actionable only after the overlay and busy guards clear.
+      lastGenerationTime = 0;
+      showStoryRequestNotice(requestFailure, retryIntendedRequest);
+    }
   }
 }
 

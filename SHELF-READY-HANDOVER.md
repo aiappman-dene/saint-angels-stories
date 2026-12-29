@@ -1,6 +1,6 @@
 # Saint Angels Stories — shelf-ready handover
 
-29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This is the **10p warning-only and proportional-refund release**, not the delivered 5.5p release at `13e52ac84efd16b001856fcc91dbbaefb7faabfc`. The exact new commit and Android build receipts accompany the private USB package.
+29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This is the **phone-generation authentication and visible-error repair**, preserving the 10p warning-only and proportional-refund release at `37b72762cfb8a911954cc147e5735f4862cb162f`. The exact repair commit and Android build receipts accompany the private USB package.
 
 ## Current scope and launch status
 
@@ -8,7 +8,23 @@ The requested policy changes are implemented in source. Final integrated verific
 
 The strict £0 live-GCP lock remains. This update does not deploy staging or production, call live Vertex/Play/Firebase/ADC, send SMS, process payments or change backups/PITR. Billing and RTDN remain false. Planned minimum instances remain 0. The previous one-time £3 live authorization was superseded and not exercised.
 
-Existing screens, spacing, layout, CSS, navigation and customer icons are preserved. Public changes only align the existing refund disclosure across 12 languages and its English fallback. The Android asset copy is synchronized locally.
+Existing screens, spacing, layout, CSS and customer icons are preserved. The authorized persistent error notice uses existing toast/button styles; actual navigation dismisses it. Generation-only authentication and error handling are repaired without redesign. Six new message/action keys are translated in all 12 locales. The Android asset copy is synchronized locally.
+
+## Phone generation repair
+
+The old header builder swallowed failed Auth/App Check acquisition and could send `/generate` without both required headers. The generation catch displayed a transient toast before the loading overlay closed. A zero-credit gate also navigated Home without explaining the failure. These paths explain the silent return; the exact SDK attestation failure on the phone has not been captured.
+
+Generation now waits for Auth persistence/restoration, checks the current account and requires nonempty Firebase ID/App Check tokens before requesting inspiration or generation. Native refresh calls pass their own `forceRefresh` directly to the bridge without a shared mutable flag. One HTTP 401 triggers one forced token refresh and one retry with the identical request body/idempotency key. Failed refresh cannot send another request. No debug attestation provider or security bypass is added.
+
+Offline attempts display “Offline — connect to internet to generate new stories” before loading or network calls. Auth, App Check, network and timeout failures display a persistent localized alert with Retry and Dismiss after loader/busy cleanup. Security 403s no longer imply a purchase is needed. Uncertain network/timeout/server outcomes retain the captured request and idempotency key for same-session retries. Confirmed rejections or completed stories clear it; changed input and account changes cannot reuse another request.
+
+The previous Debug APK used temporary certificate `FBC5AADC8218724AE645F7B8B35DAA57CFCC432C067FF9A1641640D42FDD8D0B`, unlike the registered upload certificate. Downloadable Debug CI builds now require and validate the existing upload key. Ordinary local debug builds remain unchanged. Native Play Integrity still decides whether a device/build can attest; matching the certificate is not proof that a sideloaded APK is accepted.
+
+Focused local tests passed: 44 actual-handler/header/poll/error regressions, 29 actual Firebase-init VM tests and three error-localization tests. The existing locale suite passed 98/98 with 944 union keys. Registered Debug signing and the other native release gates passed 25/25 using disposable local certificates. The new full-suite, exact-source CI and package receipts are recorded separately in the private bundle; the historic three-round results below belong to `37b7276`.
+
+The final stable-source `npm test` passed 1,430/1,430 with zero failures, cancellations, skips or TODOs. All 21 current operations-emulator checks and the two additional accounting/security emulator checks executed on loopback. Locale verification passed 98/98, and Android parity passed 75/75 public files. Actionlint, `git diff --check`, and all 25 native release gates passed. Full and production dependency audits each reported zero vulnerabilities.
+
+The audit identified newly reported build-time node-tar vulnerabilities in the old `8.0.2` override. Only that override and its locked package resolution were updated to `8.1.6`; other dependency versions were preserved. The full suite and audits were rerun successfully after this patch. No backend deployment, live attestation/story-generation test or additional credit grant was performed.
 
 ## 10p and £3 are warning targets
 
@@ -66,7 +82,7 @@ Pending Google refund review is a separate provider process. Its leased outbox s
 
 Official contracts reviewed 29 December 2026: [Orders](https://developers.google.com/android-publisher/api-ref/rest/v3/orders), [ProductPurchase](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products), [Voided Purchases](https://developers.google.com/android-publisher/voided-purchases).
 
-## Final executed verification
+## Previous warning-policy release verification
 
 The final stable `npm test` suite passed **1,368/1,368 in each of three rounds**. Failures, cancellations, skips and TODOs were zero. All 19 original operations-emulator checks plus two new financial transaction checks ran in every round. The actual Firestore emulator proved concurrent cumulative partial/full refunds and deterministic historic starter-credit allocation without unrelated-credit clawback.
 

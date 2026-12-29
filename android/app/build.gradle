@@ -25,6 +25,12 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+// CI phone-test APKs must not acquire a fresh, unregistered debug certificate.
+// This changes signing only: native Play Integrity remains required in all builds.
+def registeredDebugSigning = (System.getenv('REGISTERED_DEBUG_SIGNING') ?: 'false') == 'true'
+if (registeredDebugSigning && (!isCustomerBuild || !keystorePropertiesFile.exists())) {
+    throw new GradleException('Registered debug signing requires the customer variant and android/keystore.properties.')
+}
 if (isReleaseTask && !isCustomerBuild) {
     throw new GradleException('Release builds must explicitly target the customer variant (for example :app:bundleCustomerRelease).')
 }
@@ -101,6 +107,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (registeredDebugSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
         release {
             minifyEnabled true
             shrinkResources true

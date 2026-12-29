@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Real subprocess tests; no network/GitHub mutation, mocks, skips or production keys."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -213,6 +215,48 @@ class SigningTests(unittest.TestCase):
 
 
 class WorkflowContractTests(unittest.TestCase):
+    def test_downloadable_debug_uses_registered_identity_without_integrity_bypass(self):
+        workflow = (ROOT / ".github/workflows/android-debug.yml").read_text()
+        gradle = (ROOT / "android/app/build.gradle").read_text()
+        self.assertIn('REGISTERED_DEBUG_SIGNING: "true"', workflow)
+        self.assertIn("System.getenv('REGISTERED_DEBUG_SIGNING') ?: 'false'", gradle)
+        self.assertIn("registeredDebugSigning && (!isCustomerBuild || !keystorePropertiesFile.exists())", gradle)
+        self.assertRegex(gradle, r"debug \{\s+if \(registeredDebugSigning\) \{\s+signingConfig signingConfigs.release")
+        self.assertLess(workflow.index("name: Prepare registered signing identity"), workflow.index("run: ./gradlew"))
+        self.assertIn("rm -f android/app/google-services.json android/keystore.properties release.jks", workflow)
+        self.assertNotIn("firebase-appcheck-debug", gradle)
+        application = (ROOT / "android/app/src/main/java/com/saintangelsstories/app/SaintAngelsApplication.java").read_text()
+        self.assertIn("PlayIntegrityAppCheckProviderFactory", application)
+        self.assertNotIn("DebugAppCheckProviderFactory", application)
+
+    def test_actual_debug_signing_step_rejects_missing_or_wrong_certificate(self):
+        workflow = (ROOT / ".github/workflows/android-debug.yml").read_text()
+        block = workflow.split("      - name: Prepare registered signing identity for the private Debug APK\n", 1)[1].split("      - name:", 1)[0]
+        code = "\n".join(line[10:] for line in block.split("        run: |\n", 1)[1].splitlines() if line.startswith("          "))
+        with tempfile.TemporaryDirectory(prefix="debug-signing-local-fixture-") as temporary:
+            root = Path(temporary)
+            (root / "android").mkdir()
+            (root / "scripts/android").mkdir(parents=True)
+            shutil.copy2(CERTIFICATE, root / "scripts/android/validate-signing-certificate.py")
+            password = "LOCAL-FIXTURE-ONLY-not-an-app-secret"
+            key = root / "fixture.p12"
+            environment = {"KEYSTORE_PASSWORD": password, "KEY_PASSWORD": password, "KEY_ALIAS": "local-fixture"}
+            run(["keytool", "-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-storepass:env", "KEYSTORE_PASSWORD",
+                 "-keypass:env", "KEY_PASSWORD", "-alias", "local-fixture", "-keyalg", "EC", "-groupname", "secp256r1",
+                 "-dname", "CN=LOCAL DEBUG FIXTURE, O=Never production", "-validity", "365"], env=environment)
+            certificate = root / "fixture.pem"
+            run(["keytool", "-exportcert", "-rfc", "-keystore", key, "-storepass:env", "KEYSTORE_PASSWORD",
+                 "-alias", "local-fixture", "-file", certificate], env=environment)
+            fingerprint = run(["openssl", "x509", "-in", certificate, "-noout", "-sha256", "-fingerprint"]).stdout.strip().split("=", 1)[1]
+            environment.update({"KEYSTORE_BASE64": base64.b64encode(key.read_bytes()).decode(), "PLAY_UPLOAD_CERT_SHA256": fingerprint})
+            for overrides, expected in (({}, 0), ({"PLAY_UPLOAD_CERT_SHA256": "A" * 64}, 1), ({"KEYSTORE_BASE64": ""}, 1)):
+                result = run(["bash", "-c", code], cwd=root, env={**environment, **overrides}, check=False)
+                self.assertEqual(result.returncode == 0, expected == 0, result.stderr)
+                self.assertNotIn(password, result.stdout + result.stderr)
+                self.assertNotIn(environment["KEYSTORE_BASE64"], result.stdout + result.stderr)
+            self.assertEqual((root / "release.jks").read_bytes(), key.read_bytes())
+            self.assertEqual((root / "android/keystore.properties").stat().st_mode & 0o777, 0o600)
+
     def test_shared_allocator_permission_scope_rerun_gate_and_billing_defaults(self):
         for workflow in ("android-release.yml", "build-android-aab.yml", "android-debug.yml"):
             text = (ROOT / ".github/workflows" / workflow).read_text()
@@ -312,6 +356,13 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_offline_runner_has_no_online_bootstrap_or_auth_mock_and_upload_precedes_test_setup(self):
         workflow = (ROOT / ".github/workflows/android-debug.yml").read_text()
+        marker = "contains(github.event.head_commit.message, '[native-offline]')"
+        self.assertEqual(workflow.count(marker), 5)
+        for step in ["Require free public Linux x86_64 KVM for offline test", "Assemble opt-in instrumentation APK only",
+                     "Run only actual native offline checks", "Upload opt-in emulator diagnostics even on failure"]:
+            block = workflow.split(f"      - name: {step}\n", 1)[1].split("      - name:", 1)[0]
+            self.assertIn(marker, block)
+            self.assertIn("github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true", block)
         self.assertIn("runs-on: ubuntu-latest", workflow)
         self.assertIn("arch: x86_64", workflow)
         self.assertIn("target: default", workflow)

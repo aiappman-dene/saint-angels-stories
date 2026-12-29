@@ -68,7 +68,8 @@ test('generation transport default includes a bounded margin beyond the complete
   await context.run('https://local.invalid/generate');
   assert.ok(delays[0] > RUNTIME_LIMITS.maxGenerationSeconds * 1000);
   assert.ok(delays[0] <= 200000);
-  assert.match(app, /body: JSON\.stringify\(payload\),\s*\}, 195000\)/);
+  assert.match(app, /intendedRequest\.body = JSON\.stringify\(payload\)/);
+  assert.match(app, /body: intendedRequest\.body,\s*\}, 195000\)/);
   assert.doesNotMatch(app, /`Monthly: \$\{monthlyStoriesRemaining\}/);
   assert.match(app, /const APP_VERSION = String\(window.SAINT_ANGELS_APP_VERSION/);
 });

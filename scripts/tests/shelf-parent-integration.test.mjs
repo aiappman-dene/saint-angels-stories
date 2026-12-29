@@ -80,7 +80,7 @@ test('actual generation and critic share the job deadline and polling sends Auth
   assert.equal((pipeline.match(/deadlineAt, providerDeadlineAt: providerDeadline/g) || []).length, 2);
   assert.match(server, /app.get\("\/api\/job\/:jobId", corsMiddleware, requireAppCheck, requireAiAuth/);
   const poll = app.slice(app.indexOf('async function pollJob('), app.indexOf('// When the phone wakes'));
-  assert.match(poll, /await buildAuthenticatedJsonHeaders\(\)/);
+  assert.match(poll, /await buildAuthenticatedJsonHeaders\(\{ requireAuth: true, requiredAppCheck: true \}\)/);
   assert.match(server, /await recordFailedRtdnEvent\(/);
   assert.doesNotMatch(server, /collection\("rtdnFailedEvents"\)\.doc\(parsed/);
 });

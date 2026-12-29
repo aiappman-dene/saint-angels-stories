@@ -48,13 +48,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: platform-security
     # Keep automatic/default builds within the existing 30-minute budget.
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true && 60 || 30 }}
+    # A [native-offline] commit opts in the same push build; no duplicate APK build.
+    timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]')) && 60 || 30 }}
     env:
       ANDROID_VERSION_CODE: ${{ needs.allocate-version.outputs.version_code }}
       ANDROID_VERSION_NAME: ${{ needs.allocate-version.outputs.version_name }}
       OTA_ENABLED: "false"
       GOOGLE_PLAY_BILLING_ENABLED: "false"
       GOOGLE_PLAY_RTDN_ENABLED: "false"
+      REGISTERED_DEBUG_SIGNING: "true"
 
     steps:
       - name: Check out source
@@ -122,6 +124,30 @@ jobs:
           fs.writeFileSync(file, `${stamped}\nwindow.SAINT_ANGELS_APP_VERSION = ${JSON.stringify(process.env.ANDROID_VERSION_NAME)};\n`);
           NODE
 
+      - name: Prepare registered signing identity for the private Debug APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          PLAY_UPLOAD_CERT_SHA256: ${{ secrets.PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD PLAY_UPLOAD_CERT_SHA256; do
+            test -n "${!name}" || { echo "$name is required for registered debug signing" >&2; exit 1; }
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.jks
+          test -s release.jks
+          cat > android/keystore.properties <<EOF
+          storeFile=../release.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+          python3 scripts/android/validate-signing-certificate.py --keystore release.jks
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
@@ -143,7 +169,7 @@ jobs:
           retention-days: 14
 
       - name: Require free public Linux x86_64 KVM for offline test
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]') }}
         env:
           REPOSITORY_IS_PRIVATE: ${{ github.event.repository.private }}
         run: |
@@ -159,7 +185,7 @@ jobs:
           ls -l /dev/kvm > ui-test-results/host-kvm.txt
 
       - name: Assemble opt-in instrumentation APK only
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]') }}
         working-directory: android
         run: |
           mkdir -p ../ui-test-apk
@@ -167,7 +193,7 @@ jobs:
           ./gradlew :app:assembleCustomerDebugAndroidTest --no-daemon --stacktrace
 
       - name: Run only actual native offline checks
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]') }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           # AOSP default image supports adb root/su, unlike Google Play images.
@@ -183,7 +209,7 @@ jobs:
           script: bash scripts/android/run-native-offline-check.sh
 
       - name: Upload opt-in emulator diagnostics even on failure
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true || github.event_name == 'push' && contains(github.event.head_commit.message, '[native-offline]')) }}
         uses: actions/upload-artifact@v4
         with:
           name: saint-angels-stories-native-offline-test-results
@@ -195,4 +221,4 @@ jobs:
 
       - name: Remove generated native Firebase configuration
         if: always()
-        run: rm -f android/app/google-services.json
+        run: rm -f android/app/google-services.json android/keystore.properties release.jks

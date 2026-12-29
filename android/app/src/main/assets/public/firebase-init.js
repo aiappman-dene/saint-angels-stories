@@ -79,45 +79,68 @@ const _isNativeAndroid = globalThis.Capacitor?.getPlatform?.() === "android";
 
 let _appCheck = null;
 let _appCheckError = null;
+const _safeAppCheckErrorCodes = new Set([
+  "APP_CHECK_BRIDGE_UNAVAILABLE", "APP_CHECK_SDK_UNAVAILABLE",
+  "APP_CHECK_INVALID_TOKEN", "APP_CHECK_TOKEN_FAILED", "APP_CHECK_FAILED",
+  "appCheck/already-initialized", "appCheck/use-before-activation",
+  "appCheck/fetch-network-error", "appCheck/fetch-parse-error",
+  "appCheck/fetch-status-error", "appCheck/recaptcha-error", "appCheck/throttled",
+]);
 function _recordAppCheckError(error) {
-  // Do not persist JWTs, native exception messages, or attestation payloads.
+  // An SDK/native code is untrusted too: persist only known, fixed labels.
+  const code = _safeAppCheckErrorCodes.has(error?.code) ? error.code : "APP_CHECK_FAILED";
   _appCheckError = {
     time: new Date().toISOString(),
     provider: _isNativeAndroid ? "playIntegrity" : "recaptchaEnterprise",
-    code: String(error?.code || "APP_CHECK_FAILED"),
+    code,
   };
   _saveClientDiagnostic("dt-last-app-check-diagnostic", _appCheckError);
+  return code;
+}
+
+async function _getNativeAppCheckToken(forceRefresh = false) {
+  try {
+    // Look up the bridge on each call: it may register after early WebView boot.
+    // The already-initialized CustomProvider can then recover without reinitializing.
+    const nativeAppCheck = globalThis.Capacitor?.Plugins?.NativeAppCheck;
+    if (typeof nativeAppCheck?.getToken !== "function") {
+      throw Object.assign(new Error("Native App Check bridge is unavailable"), {
+        code: "APP_CHECK_BRIDGE_UNAVAILABLE",
+      });
+    }
+    const result = await nativeAppCheck.getToken({ forceRefresh });
+    // Preserve the SDK-issued expiry; never fabricate a token or its TTL.
+    if (typeof result?.token !== "string" || !result.token.trim() ||
+        !Number.isFinite(result.expireTimeMillis) || result.expireTimeMillis <= Date.now()) {
+      throw Object.assign(new Error("Native App Check returned an invalid token"), {
+        code: "APP_CHECK_INVALID_TOKEN",
+      });
+    }
+    _appCheckError = null;
+    return { token: result.token, expireTimeMillis: result.expireTimeMillis };
+  } catch (error) {
+    const code = _recordAppCheckError(error);
+    // Firebase may log provider failures. Never give it a raw native exception.
+    throw Object.assign(new Error("Native App Check token unavailable"), { code });
+  }
+}
+
+function _requiredAppCheckError(code) {
+  return Object.assign(new Error(code === "STORY_APP_CHECK_REQUIRED"
+    ? "App Check is required to generate a story."
+    : "App Check verification failed. Please try again."), {
+    name: "StoryAppCheckError",
+    code,
+  });
 }
 
 if (_isNativeAndroid || !_isLocalhost) {
   try {
     const provider = _isNativeAndroid
       ? new CustomProvider({
-          async getToken() {
-            try {
-              // Registered in MainActivity; the Application installs Play Integrity
-              // before the WebView starts. Never fall back to browser/debug attestation.
-              const nativeAppCheck = globalThis.Capacitor?.Plugins?.NativeAppCheck;
-              if (typeof nativeAppCheck?.getToken !== "function") {
-                throw Object.assign(new Error("Native App Check bridge is unavailable"), {
-                  code: "APP_CHECK_BRIDGE_UNAVAILABLE",
-                });
-              }
-              const result = await nativeAppCheck.getToken({ forceRefresh: false });
-              // Preserve the SDK-issued expiry; do not fabricate a token or its TTL.
-              if (typeof result?.token !== "string" || !result.token ||
-                  !Number.isFinite(result.expireTimeMillis) || result.expireTimeMillis <= Date.now()) {
-                throw Object.assign(new Error("Native App Check returned an invalid token"), {
-                  code: "APP_CHECK_INVALID_TOKEN",
-                });
-              }
-              _appCheckError = null;
-              return { token: result.token, expireTimeMillis: result.expireTimeMillis };
-            } catch (error) {
-              _recordAppCheckError(error);
-              throw error;
-            }
-          },
+          // CustomProvider receives no refresh argument from the web SDK.
+          // Service/auto-refresh calls use the native SDK cache normally.
+          getToken: () => _getNativeAppCheckToken(false),
         })
       : new ReCaptchaEnterpriseProvider("6Lfqv-opAAAAAIzaSyAoNxcJTiqah_Ig_1THapgWIYY3Y-nPWj8");
     _appCheck = initializeAppCheck(_app, {
@@ -158,17 +181,40 @@ export const authReady = setPersistence(auth, browserLocalPersistence)
     console.warn('[Firebase] persistence unavailable (non-fatal):', e?.message || e);
   });
 
-export async function getAppCheckToken() {
-  // Keep the existing nullable API. A missing token is NOT permission to access
-  // protected resources: the server continues to enforce REQUIRE_APP_CHECK=true.
-  if (!_appCheck) return null;
+export async function getAppCheckToken(options = {}) {
+  // Preserve no-argument nullable callers and accept the old SDK-style boolean.
+  const { forceRefresh = false, required = false } = typeof options === "boolean"
+    ? { forceRefresh: options } : (options || {});
+  if (!_appCheck) {
+    if (required) throw _requiredAppCheckError("STORY_APP_CHECK_REQUIRED");
+    return null;
+  }
 
   try {
-    const result = await _getAppCheckTokenInternal(_appCheck);
+    if (!_isNativeAndroid && typeof _getAppCheckTokenInternal !== "function") {
+      throw Object.assign(new Error("App Check SDK is unavailable"), {
+        code: "APP_CHECK_SDK_UNAVAILABLE",
+      });
+    }
+    // Direct native requests retain their own refresh flag. A shared mutable flag
+    // on CustomProvider would race with concurrent requests/SDK auto-refresh.
+    const result = _isNativeAndroid
+      ? await _getNativeAppCheckToken(forceRefresh === true)
+      : await _getAppCheckTokenInternal(_appCheck, forceRefresh === true);
+    if (typeof result?.token !== "string" || !result.token.trim()) {
+      throw Object.assign(new Error("App Check returned an invalid token"), {
+        code: "APP_CHECK_INVALID_TOKEN",
+      });
+    }
     _appCheckError = null;
     return result.token;
   } catch (e) {
-    _recordAppCheckError(e);
+    const code = _recordAppCheckError(e);
+    if (required) {
+      throw _requiredAppCheckError(code === "APP_CHECK_BRIDGE_UNAVAILABLE" ||
+        code === "APP_CHECK_SDK_UNAVAILABLE" || code === "appCheck/use-before-activation"
+        ? "STORY_APP_CHECK_REQUIRED" : "STORY_APP_CHECK_FAILED");
+    }
     return null;
   }
 }
