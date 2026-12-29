@@ -58,8 +58,10 @@ public class NativeOfflineBootTest {
         assertTrue("Known phase only", phase.equals("cold-start") || phase.equals("process-restart"));
         String device = (Build.FINGERPRINT + " " + Build.MODEL + " " + Build.PRODUCT)
                 .toLowerCase(Locale.ROOT);
-        assertTrue("Disposable emulator required", device.contains("generic")
-                || device.contains("sdk_gphone") || device.contains("emulator"));
+        // AOSP image names change (including sdk_phone64); require the genuine
+        // emulator property instead of treating a product-name substring as proof.
+        String qemu = shell("getprop ro.kernel.qemu").trim();
+        assertEquals("Disposable QEMU emulator required; build=" + device, "1", qemu);
         Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals("com.saintangelsstories.app", target.getPackageName());
         assertEquals("Actual native Firebase application initialized from packaged resources",
@@ -72,6 +74,7 @@ public class NativeOfflineBootTest {
                 targetBuildConfig.getField("GOOGLE_PLAY_BILLING_ENABLED").getBoolean(null));
         evidence = new File(target.getExternalFilesDir(null), "offline-evidence/" + phase);
         assertTrue("Evidence directory", evidence.isDirectory() || evidence.mkdirs());
+        write("emulator-identity.txt", "ro.kernel.qemu=" + qemu + "\n" + device);
         requireFirewall("before-launch");
         verifyAssetsAndResources(target);
         try {

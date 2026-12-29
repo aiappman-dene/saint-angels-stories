@@ -82,6 +82,9 @@ test('clean debug builds require matching existing native Firebase registration 
   assert.match(workflow, /Remove generated native Firebase configuration\n        if: always\(\)/);
   assert.match(native, /FirebaseApp\.getInstance\(\)\.getOptions\(\)\.getProjectId\(\)/);
   assert.match(native, /FirebaseApp\.getInstance\(\)\.getOptions\(\)\.getApplicationId\(\)/);
+  assert.match(native, /shell\("getprop ro\.kernel\.qemu"\)\.trim\(\)/);
+  assert.match(native, /assertEquals\("Disposable QEMU emulator required; build=" \+ device, "1", qemu\)/);
+  assert.doesNotMatch(native, /device\.contains\(/);
 });
 
 test('clean-checkout Android assets include all tracked licensed font faces and no blanket public ignore', () => {
