@@ -84,10 +84,10 @@ test('disabled OTA cannot authenticate, prepare gcloud, or upload a bundle', () 
   for (const step of uploadSteps) assert.match(step.body, /if: env\.OTA_ENABLED == 'true' &&/);
 });
 
-test('both release toolchains use Java 21 as required by the generated Capacitor module', () => {
+test('both release toolchains use Java 21 as required by the installed Capacitor module', () => {
   assert.match(release, /java-version: "21"/);
   assert.match(backup, /java-version: "21"/);
-  assert.match(readFileSync(new URL('android/capacitor-cordova-android-plugins/build.gradle', root), 'utf8'), /JavaVersion\.VERSION_21/);
+  assert.match(readFileSync(new URL('node_modules/@capacitor/android/capacitor/build.gradle', root), 'utf8'), /JavaVersion\.VERSION_21/);
 });
 
 test('OIDC token minting uses IAM Credentials, the exact worker audience and email without broad impersonation', () => {

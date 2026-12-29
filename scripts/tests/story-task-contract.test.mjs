@@ -1,18 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import {
-  STORY_TASK_QUEUE_CONFIG,
   createStoryTaskPayload,
   normalizeIdempotencyKey,
   taskNameFor,
 } from "../../services/story-task-contract.js";
 
+function queueConfig(environment) {
+  const moduleUrl = new URL("../../services/story-task-contract.js", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e",
+    `import { STORY_TASK_QUEUE_CONFIG } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(STORY_TASK_QUEUE_CONFIG));`], {
+    encoding: "utf8",
+    env: { ...process.env, NODE_ENV: "production", APP_ENV: "production", SERVICE_ROLE: "worker", ...environment },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
 test("staging queue contract is bounded and has a DLQ", () => {
-  assert.equal(STORY_TASK_QUEUE_CONFIG.environment, "staging");
-  assert.equal(STORY_TASK_QUEUE_CONFIG.queueId, "story-generation-staging");
-  assert.equal(STORY_TASK_QUEUE_CONFIG.deadLetterQueueId, "story-generation-staging-dlq");
-  assert.equal(STORY_TASK_QUEUE_CONFIG.maxAttempts, 5);
-  assert.equal(STORY_TASK_QUEUE_CONFIG.maxConcurrentDispatches, 100);
+  const config = queueConfig({ APP_ENV: "staging" });
+  assert.equal(config.environment, "staging");
+  assert.equal(config.queueId, "story-generation-staging");
+  assert.equal(config.deadLetterQueueId, "story-generation-staging-dlq");
+  assert.equal(config.maxAttempts, 5);
+  assert.equal(config.maxConcurrentDispatches, 100);
+});
+
+test("production queue contract never inherits staging and explicit staging role takes precedence", () => {
+  const production = queueConfig({ APP_ENV: "production" });
+  assert.equal(production.environment, "production");
+  assert.equal(production.queueId, "story-generation-production");
+  assert.equal(production.deadLetterQueueId, "story-generation-production-dlq");
+  const staging = queueConfig({ APP_ENV: "production", SERVICE_ROLE: "staging" });
+  assert.equal(staging.environment, "staging");
+  assert.equal(staging.queueId, "story-generation-staging");
+  assert.equal(staging.deadLetterQueueId, "story-generation-staging-dlq");
 });
 
 test("idempotency keys are normalized and duplicate task names are deterministic", () => {
