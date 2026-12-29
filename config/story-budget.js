@@ -7,7 +7,7 @@
 export const STORY_BUDGET_ENV = Object.freeze({
   GEMINI_MODEL: "gemini-3.5-flash",
   GEMINI_HELPER_MODEL: "gemini-3.5-flash-lite",
-  AI_STORY_MAX_GBP: "0.01",
+  AI_STORY_MAX_GBP: "0.055",
   AI_GBP_PER_USD: "0.85",
   AI_PRICE_VALID_UNTIL: "2027-01-26",
 });
@@ -26,7 +26,7 @@ export const STORY_CALL_LIMITS = Object.freeze({
   polish: Object.freeze({ maxOutputTokens: 4096 }),
 });
 export const STORY_INPUT_TOKEN_CEILING = 32768;
-export const STORY_MAX_GBP = 0.01;
+export const STORY_MAX_GBP = 0.055;
 export const MONTHLY_STORY_TARGET_GBP = 30 * STORY_MAX_GBP;
 export const MONTHLY_STORY_MAX_NANO_GBP = Math.round(MONTHLY_STORY_TARGET_GBP * 1e9);
 export function storyModelConfig(model) {

@@ -287,7 +287,8 @@ test('EMULATED security rules execute owner isolation, canonical immutability, t
     });
     await t.test('default deny locks jobs, entitlements, finance, recovery, terminal and all future metadata', async () => {
       const paths = ['jobs/private-job', 'jobs_staging/private-job', 'storyTerminalArchive/record', 'storyTerminalArchives/record', 'storyRecovery/record',
-        'googlePlayEntitlements/record', 'googlePlayPurchaseTokens/record', 'financialLedger/record', 'creditRefunds/record', 'storyCreditIntents/record',
+        'googlePlayEntitlements/record', 'googlePlayPurchaseTokens/record', 'googlePlayOrders/record', 'googlePlayReconciliation/record',
+        'googlePlayRtdnRetries/record', 'googlePlayProviderActions/record', 'googlePlayVoidedCursors/record', 'financialLedger/record', 'creditRefunds/record', 'storyCreditIntents/record',
         'storyIdempotency/record', 'accountDeletions/other-user', 'generationLocks/record', 'userRateLimits/record', 'stripeEvents/record',
         'guestOneoffClaims/record', `${rootPath}/billing/ledger`, `${rootPath}/billing/subscription`,
         `${rootPath}/stagingBilling/subscription`, `${rootPath}/entitlements/record`, 'futureAuthority/record'];

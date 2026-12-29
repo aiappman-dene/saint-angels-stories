@@ -17,8 +17,8 @@
       "size": 675
     },
     "app.js": {
-      "sha256": "a24b3d2b78e2bef80211f0e00e98269a6654b9c078aa0abbda051b8cbbb31fb9",
-      "size": 175311
+      "sha256": "cf6631c95ee46bcba105b8bcba501043bc1cdd21859611715aa62cf776c660ce",
+      "size": 175343
     },
     "assets/bedroom-hero.svg": {
       "sha256": "c6a9a1b289b4658c85e64e53d1687b05bf561d10cab30e049fd738eccb7653b1",
@@ -121,8 +121,8 @@
       "size": 64115
     },
     "index.html": {
-      "sha256": "328168b7a5a429c7a79ebdf675037a425c6ed1c10739fe523d6c39d8d75678a7",
-      "size": 75556
+      "sha256": "f7a0d5478a8010d214bf701c86984e7fe5755b89088d175cab1c2e9cf6aa98c8",
+      "size": 77796
     },
     "manifest.json": {
       "sha256": "55b02d20a64bea8b7963900f5b89bde4972ef0ba54ae4bf9f89fbd527535f8c7",
@@ -137,20 +137,24 @@
       "size": 1811
     },
     "modules/auth.js": {
-      "sha256": "e503c9fb0b26b4bb59a6b49f3d38ce7513c1593838c56c02f8da5a325d4de9d3",
-      "size": 12787
+      "sha256": "e2cb43776ec5ba18225e62a9ff6805401764dcb352ddaf82862b6c3ace2d38df",
+      "size": 12817
     },
     "modules/children.js": {
       "sha256": "5b84d8f559758cf76aefa18fd35422b36e6b675ffa03bd459e30e149658226fd",
       "size": 27189
+    },
+    "modules/commercial-legal-catalog.js": {
+      "sha256": "6dc61521e4dbb8b54b708016560443f88be7b212c8bab0277d9e1ed06e533238",
+      "size": 100725
     },
     "modules/everlasting-engine.js": {
       "sha256": "5a4114ba6c334bb6c75a0c556b2c6f50a433aa0db00ce342264cb4dd1c068650",
       "size": 15223
     },
     "modules/i18n.js": {
-      "sha256": "cfdfc62ac39fa5b8f4ea319d3547c121ed759676dba82faa09117c0b7a703ce7",
-      "size": 149097
+      "sha256": "0bc2d8e4fd89669f0b48d189b99be6bc22b0033eae835f539e533e2e2bb448d2",
+      "size": 149242
     },
     "modules/library.js": {
       "sha256": "641bc79aa418accb0b165b0c472441cf4a9770a838cef5eeb357131c5a7ceadb",
@@ -225,8 +229,8 @@
       "size": 2626
     },
     "privacy.html": {
-      "sha256": "252cd31583288e8bb004edcaa6d9e75376927c745945ac664309a7f6dd7819c1",
-      "size": 18275
+      "sha256": "168c6cde4eece808b7c09eb265f9f2dff94cb8e2cec6bf3a6d3262c89e1ed249",
+      "size": 19440
     },
     "runtime-config.js": {
       "sha256": "46025ff4ee84c394236d4e11592bd18d6c66d95bf0c644ceb84bf8dc59763c47",
@@ -265,8 +269,8 @@
       "size": 7624
     },
     "terms.html": {
-      "sha256": "40115df042388f2e967a0964fb338627a5d9257c907911adf44ea8c7fb822fe9",
-      "size": 3033
+      "sha256": "12b636af1e1d5c10fcafaea8e4583220a0a926df454598501215cc682083f123",
+      "size": 3602
     },
     "trust.html": {
       "sha256": "c49f603e634d7b6f2005b44a5112b307654e6b80eefeb9ae26f8a08fdf87e4ba",

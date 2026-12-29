@@ -167,6 +167,7 @@ const importPublic = name => import(pathToFileURL(resolve(publicDir, name)).href
 const i18n = await importPublic('modules/i18n.js');
 const { UI_STRINGS, SUPPORTED_LANGUAGES, t, getCurrentLanguage, setCurrentLanguage, applyUILanguage, getLanguageLabel } = i18n;
 const { RUNTIME_CATALOG } = await importPublic('modules/runtime-catalog.js');
+const { COMMERCIAL_LEGAL_CATALOG } = await importPublic('modules/commercial-legal-catalog.js');
 const { SETTINGS_EXTRA_STRINGS, UI_LANGUAGE_NAMES } = await importPublic('modules/settings-i18n.js');
 const staticI18n = await importPublic('static-localization.js');
 const facade = (await importPublic('i18n.js')).i18n;
@@ -198,7 +199,7 @@ vm.runInNewContext(source.slice(usStart >= 0 ? usStart : usAssignment, usEnd), {
 check('12 supported locales and independent UK/US materialized catalogs', () => {
   assert.deepEqual([...SUPPORTED_LANGUAGES], LOCALES);
   assert.notEqual(UI_STRINGS['en-US'], UI_STRINGS['en-GB']);
-  for (const [name, catalog] of [['runtime', RUNTIME_CATALOG], ['settings extra', SETTINGS_EXTRA_STRINGS], ['language names', UI_LANGUAGE_NAMES]])
+  for (const [name, catalog] of [['runtime', RUNTIME_CATALOG], ['commercial legal', COMMERCIAL_LEGAL_CATALOG], ['settings extra', SETTINGS_EXTRA_STRINGS], ['language names', UI_LANGUAGE_NAMES]])
     assert.deepEqual(Object.keys(catalog).sort(), [...LOCALES].sort(), `${name}: locale set`);
 });
 const allKeys = [...new Set(Object.values(UI_STRINGS).flatMap(Object.keys))].sort();
@@ -220,12 +221,13 @@ const intentionalSharedEnglishKeys = new Set([
   'password_placeholder',
 ]);
 for (const locale of LOCALES) {
-  check(`${locale}: actual merged catalog parity (base + settings + runtime)`, () => {
+  check(`${locale}: actual merged catalog parity (base + settings + runtime + commercial legal)`, () => {
     const missing = allKeys.filter(key => !own(UI_STRINGS[locale] || {}, key));
     assert.deepEqual(missing, [], `${locale} missing keys: ${missing.join(', ')}`);
     const expected = { ...base[locale], ...settings[locale], ...SETTINGS_EXTRA_STRINGS[locale] };
     LOCALES.forEach((code, index) => { expected[`language_${code}`] = UI_LANGUAGE_NAMES[locale][index]; });
     Object.assign(expected, RUNTIME_CATALOG[locale]);
+    Object.assign(expected, COMMERCIAL_LEGAL_CATALOG[locale]);
     assert.deepEqual({ ...UI_STRINGS[locale] }, expected, `${locale}: exported catalog differs from actual layers`);
   });
   check(`${locale}: every runtime source message has its own entry`, () => {

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { GoogleAuth } from "google-auth-library";
 import { GOOGLE_PLAY_SKUS, assertBillingEnvironment, billingEnvironment, billingRecoveryShard } from "./google-play-billing.js";
-import { executeGooglePlayProviderAction } from "./billing-recovery.js";
+import { executeGooglePlayProviderAction, recordFailedRtdnEvent, executeGooglePlayRtdnEvent } from "./billing-recovery.js";
 
 const PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher";
 const PLAY_ROOT = "https://androidpublisher.googleapis.com/androidpublisher/v3";
@@ -55,6 +55,8 @@ export function createGooglePlayClient({ fetchImpl = globalThis.fetch, auth = nu
     getProduct: (pkg, productId, token, options = {}) => request(`/applications/${encodeURIComponent(pkg)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}`, options),
     acknowledgeSubscription: (pkg, productId, token, options = {}) => request(`/applications/${encodeURIComponent(pkg)}/purchases/subscriptions/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}:acknowledge`, { ...options, method: "POST", body: "{}" }),
     consumeProduct: (pkg, productId, token, options = {}) => request(`/applications/${encodeURIComponent(pkg)}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(token)}:consume`, { ...options, method: "POST", body: "{}" }),
+    listVoidedPurchases: (pkg, params = {}, options = {}) => request(`/applications/${encodeURIComponent(pkg)}/purchases/voidedpurchases?${new URLSearchParams({ ...params, type: "1", includeQuantityBasedPartialRefund: "true" })}`, options),
+    reviewRefund: (pkg, orderId, body, options = {}) => request(`/applications/${encodeURIComponent(pkg)}/orders/${encodeURIComponent(orderId)}:reviewrefund`, { ...options, method: "POST", body: JSON.stringify(body) }),
     cancelSubscription: (pkg, token, options = {}) => request(`/applications/${encodeURIComponent(pkg)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}:cancel`, { ...options, method: "POST", body: JSON.stringify({ cancellationContext: { cancellationType: "USER_REQUESTED_STOP_RENEWALS" } }) }),
   };
 }
@@ -117,9 +119,26 @@ function refs(db, uid, token, eventKey, environment) {
     eventRef: db.collection("googlePlayEntitlements").doc(eventKey),
   };
 }
+// A subscription token can span renewals. The order, not the token alone,
+// is the durable financial barrier. These collections are denied by client Rules.
+export function googlePlayOrderKey(environment, packageName, orderId) {
+  return purchaseTokenHash(JSON.stringify([billingEnvironment(environment), packageName, orderId]));
+}
+export function googlePlayOrderRef(db, environment, packageName, orderId) {
+  return db.collection("googlePlayOrders").doc(googlePlayOrderKey(environment, packageName, orderId));
+}
+export function assertGooglePlayOrder(order, { uid, environment, packageName, productId, orderId }) {
+  if (!order) return;
+  assertBillingEnvironment(order, environment);
+  if (order.packageName !== packageName || order.orderId !== orderId) throw new Error("GOOGLE_PLAY_ORDER_MISMATCH");
+  if (order.productId && order.productId !== productId) throw new Error("GOOGLE_PLAY_PRODUCT_MISMATCH");
+  if (order.uid && uid && order.uid !== uid) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
+}
+const blockedOrder = order => order && ["revoked", "expired", "partial_review", "unresolved_void"].includes(order.state);
+
 function providerActionKey(token, kind) { return `${purchaseTokenHash(token)}-${kind}`; }
 export function assertOwner(tokenData, uid, packageName, productId) {
-  if (tokenData && tokenData.uid !== uid) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
+  if (tokenData?.uid != null && tokenData.uid !== uid) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
   if (tokenData?.packageName && tokenData.packageName !== packageName) throw new Error("GOOGLE_PLAY_PACKAGE_MISMATCH");
   if (tokenData?.productId && tokenData.productId !== productId) throw new Error("GOOGLE_PLAY_PRODUCT_MISMATCH");
 }
@@ -144,12 +163,13 @@ async function grantPurchase({ db, uid, token, packageName, details, fieldValue,
   const actionKind = kind === "subscription" ? "acknowledge" : "consume";
   const actionKey = providerActionKey(token, actionKind);
   const actionRef = db.collection("googlePlayProviderActions").doc(actionKey);
+  const orderRef = details.orderId ? googlePlayOrderRef(db, environment, packageName, details.orderId) : null;
   const linkedRef = details.linkedToken && details.linkedToken !== token
     ? db.collection("googlePlayPurchaseTokens").doc(purchaseTokenHash(details.linkedToken)) : null;
   return db.runTransaction(async tx => {
     if (transactionGuard) await transactionGuard(tx);
-    const [userSnap, ledgerSnap, tokenSnap, eventSnap, actionSnap, linkedSnap, deletionSnap] = await Promise.all([
-      tx.get(userRef), tx.get(ledgerRef), tx.get(tokenRef), tx.get(eventRef), tx.get(actionRef), linkedRef ? tx.get(linkedRef) : null, tx.get(db.collection("accountDeletions").doc(uid)),
+    const [userSnap, ledgerSnap, tokenSnap, eventSnap, actionSnap, linkedSnap, deletionSnap, orderSnap] = await Promise.all([
+      tx.get(userRef), tx.get(ledgerRef), tx.get(tokenRef), tx.get(eventRef), tx.get(actionRef), linkedRef ? tx.get(linkedRef) : null, tx.get(db.collection("accountDeletions").doc(uid)), orderRef ? tx.get(orderRef) : null,
     ]);
     if (deletionSnap.exists) throw new Error("ACCOUNT_DELETING");
     for (const snap of [userSnap, ledgerSnap, tokenSnap, eventSnap, actionSnap, linkedSnap]) {
@@ -158,7 +178,11 @@ async function grantPurchase({ db, uid, token, packageName, details, fieldValue,
     const user = userSnap.exists ? userSnap.data() : {};
     const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
     const tokenData = tokenSnap.exists ? tokenSnap.data() : null;
+    if (tokenData?.accountDeleted || orderSnap?.data()?.accountDeleted) throw new Error("GOOGLE_PLAY_PURCHASE_REVOKED");
     assertOwner(tokenData, uid, packageName, details.productId);
+    const order = orderSnap?.data();
+    assertGooglePlayOrder(order, { uid, environment, packageName, productId: details.productId, orderId: details.orderId });
+    if (blockedOrder(order) || tokenData?.revoked || tokenData?.refundReviewRequired || tokenData?.refundOrderUnknown) throw new Error("GOOGLE_PLAY_PURCHASE_REVOKED");
     assertBinding(details, tokenData, uid, expectedAccountId);
     if (linkedSnap?.exists) assertOwner(linkedSnap.data(), uid, packageName, details.productId);
     if (tokenData?.supersededBy) throw new Error("GOOGLE_PLAY_PURCHASE_TOKEN_STALE");
@@ -191,6 +215,11 @@ async function grantPurchase({ db, uid, token, packageName, details, fieldValue,
       if (details.state === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD") grant = false;
       // Preserve spent balances when upgrading the old expiry-keyed ledger.
       if (user.subscriptionOrderId === details.orderId && eventSnap.data()?.action !== "grant_deferred" && (!currentHash || currentHash === tokenHash || currentHash === linkedHash)) grant = false;
+      const suspended = ledger.monthlyCreditState === "suspended" && currentOrder === details.orderId
+        && (currentHash === tokenHash || currentHash === linkedHash);
+      const restored = suspended ? Math.max(0, Math.min(30, Number(ledger.monthlySuspendedRemaining) || 0)) : current.monthlyRemaining;
+      // No grant on same-cycle recovery: restore only its parked unused balance.
+      if (suspended) { grant = false; current.monthlyRemaining = restored; }
       if (linkedRef) tx.set(linkedRef, {
         uid, environment, tokenHash: linkedHash, packageName, productId: details.productId,
         purchaseType: "subscription", supersededBy: tokenHash, updatedAt: Date.now(),
@@ -205,6 +234,9 @@ async function grantPurchase({ db, uid, token, packageName, details, fieldValue,
       }, { merge: true });
       tx.set(ledgerRef, {
         uid, environment, monthlyRemaining: grant ? 30 : current.monthlyRemaining, bonusCredits: current.bonusCredits,
+        monthlyCreditState: "active", monthlySuspendedRemaining: 0,
+        monthlyCreditOrderId: grant ? details.orderId : ledger.monthlyCreditOrderId || currentOrder || details.orderId,
+        monthlyCreditTokenHash: tokenHash,
         billingCycleEnd: details.expiryTime, subscriptionOrderId: details.orderId,
         googlePlayPurchaseTokenHash: tokenHash, updatedAt: Date.now(),
       }, { merge: true });
@@ -228,6 +260,10 @@ async function grantPurchase({ db, uid, token, packageName, details, fieldValue,
     };
     if (!eventSnap.exists) tx.create(eventRef, event);
     else if (eventSnap.data()?.action === "grant_deferred" && details.state !== "SUBSCRIPTION_STATE_IN_GRACE_PERIOD") tx.set(eventRef, event, { merge: true });
+    if (orderRef) tx.set(orderRef, {
+      uid, environment, packageName, productId: details.productId, orderId: details.orderId,
+      tokenHash, purchaseType: kind, state: "paid", updatedAt: Date.now(),
+    }, { merge: true });
     tx.set(tokenRef, {
       uid, environment, tokenHash, packageName, productId: details.productId, purchaseType: kind,
       testPurchase: details.testPurchase,
@@ -240,7 +276,7 @@ async function grantPurchase({ db, uid, token, packageName, details, fieldValue,
       // expose the outbox to client Firestore access or logs.
       tx.set(actionRef, {
         uid, environment, recoveryShard: billingRecoveryShard(actionKey), tokenHash, purchaseToken: token, packageName, productId: details.productId,
-        kind: actionKind, grantEventKey: key, state: "pending",
+        kind: actionKind, orderId: details.orderId, grantEventKey: key, state: "pending",
         ...(!actionSnap.exists ? { attempts: 0, nextAttemptAt: 0, recoveryAt: 0, leaseUntil: 0, createdAt: Date.now() } : {}), updatedAt: Date.now(),
       }, { merge: true });
     }
@@ -301,34 +337,141 @@ export async function verifyAndGrantPurchase({ db, uid, productId, purchaseToken
   return { kind, productId, purchaseToken, ...balance, ...action };
 }
 
+export async function reconcileGooglePlayVoidedPurchase({ db, classified, packageName, uid = null, environment = billingEnvironment(), transactionGuard = null, now = Date.now() }) {
+  environment = billingEnvironment(environment);
+  if (!classified || typeof classified.purchaseToken !== "string" || !classified.purchaseToken || classified.purchaseToken.length > 4096
+    || (classified.orderId != null && (typeof classified.orderId !== "string" || classified.orderId.length > 512))
+    || ![1, 2].includes(classified.productType) || ![1, 2].includes(classified.refundType)) throw new Error("GOOGLE_PLAY_VOID_INVALID");
+  const tokenHash = purchaseTokenHash(classified.purchaseToken);
+  const productId = classified.productType === 1 ? GOOGLE_PLAY_SKUS.subscription : GOOGLE_PLAY_SKUS.topup;
+  if (!classified.orderId) {
+    // No arbitrary current-cycle clawback when the provider order is absent.
+    // Quarantine the token so stale restore cannot turn missing data into grant.
+    const tokenRef = db.collection("googlePlayPurchaseTokens").doc(tokenHash);
+    const auditRef = db.collection("googlePlayReconciliation").doc(purchaseTokenHash(JSON.stringify([environment, packageName, tokenHash, "void_order_unknown"])));
+    await db.runTransaction(async tx => {
+      if (transactionGuard) await transactionGuard(tx);
+      const [tokenSnap, audit] = await Promise.all([tx.get(tokenRef), tx.get(auditRef)]);
+      const token = tokenSnap.data();
+      if (token) { assertBillingEnvironment(token, environment); if (token.packageName && token.packageName !== packageName) throw new Error("GOOGLE_PLAY_PACKAGE_MISMATCH"); if (token.productId && token.productId !== productId) throw new Error("GOOGLE_PLAY_PRODUCT_MISMATCH"); }
+      if (uid && token?.uid && uid !== token.uid) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
+      const owner = token?.uid || uid;
+      if (owner && (await tx.get(db.collection("accountDeletions").doc(owner))).exists) throw new Error("ACCOUNT_DELETING");
+      if (audit.exists || token?.accountDeleted) return;
+      tx.set(tokenRef, { uid: owner || null, environment, tokenHash, packageName, productId, refundOrderUnknown: true, updatedAt: now }, { merge: true });
+      tx.create(auditRef, { uid: owner || null, environment, tokenHash, packageName, productId, kind: "voided", state: "review_required", reason: "order_unresolved", revokedCredits: 0, createdAt: now });
+    });
+    return { kind: "voided", granted: false, state: "review_required", reason: "order_unresolved", revokedCredits: 0, reconciliationRequired: true };
+  }
+  const orderRef = googlePlayOrderRef(db, environment, packageName, classified.orderId);
+  // Message IDs, timestamps and provider prose do not affect financial identity.
+  const auditKey = purchaseTokenHash(JSON.stringify([environment, packageName, classified.orderId, classified.refundType, "confirmed_void"]));
+  const auditRef = db.collection("googlePlayReconciliation").doc(auditKey);
+  const tokenRef = db.collection("googlePlayPurchaseTokens").doc(tokenHash);
+  return db.runTransaction(async tx => {
+    if (transactionGuard) await transactionGuard(tx);
+    const [auditSnap, tokenSnap, orderSnap] = await Promise.all([tx.get(auditRef), tx.get(tokenRef), tx.get(orderRef)]);
+    const token = tokenSnap.data(), order = orderSnap.data();
+    if (token?.accountDeleted || order?.accountDeleted) return { kind: "voided", granted: false, revokedCredits: 0, state: "canceled", reason: "account_deleted" };
+    if (token) { assertBillingEnvironment(token, environment); if (uid) assertOwner(token, uid, packageName, productId); }
+    uid = token?.uid || order?.uid || uid;
+    if (uid && (typeof uid !== "string" || uid.includes("/"))) throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
+    if (token?.packageName && token.packageName !== packageName) throw new Error("GOOGLE_PLAY_PACKAGE_MISMATCH");
+    if (token?.productId && token.productId !== productId) throw new Error("GOOGLE_PLAY_PRODUCT_MISMATCH");
+    assertGooglePlayOrder(order, { uid, environment, packageName, productId, orderId: classified.orderId });
+    const binding = uid ? googlePlayBillingRefs(db, uid, environment) : null;
+    const actionRef = db.collection("googlePlayProviderActions").doc(providerActionKey(classified.purchaseToken, classified.productType === 1 ? "acknowledge" : "consume"));
+    const [deletion, userSnap, ledgerSnap, actionSnap] = await Promise.all([
+      uid ? tx.get(db.collection("accountDeletions").doc(uid)) : null,
+      binding ? tx.get(binding.userRef) : null, binding ? tx.get(binding.ledgerRef) : null, tx.get(actionRef),
+    ]);
+    if (deletion?.exists) throw new Error("ACCOUNT_DELETING");
+    for (const snap of [auditSnap, userSnap, ledgerSnap, actionSnap]) if (snap?.exists) assertBillingEnvironment(snap.data(), environment);
+    if (actionSnap.exists) assertOwner(actionSnap.data(), uid, packageName, productId);
+    if (auditSnap.exists) return { kind: "voided", granted: false, duplicate: true, revokedCredits: 0, state: auditSnap.data().state };
+    const user = userSnap?.data() || {}, ledger = ledgerSnap?.data() || {};
+    const currentHash = ledger.monthlyCreditTokenHash || ledger.googlePlayPurchaseTokenHash || user.googlePlayPurchaseTokenHash;
+    const currentOrder = ledger.monthlyCreditOrderId || ledger.subscriptionOrderId || user.subscriptionOrderId;
+    const matches = classified.productType === 1 && currentHash === tokenHash && currentOrder === classified.orderId;
+    const full = classified.refundType === 1;
+    const amount = matches && full ? balanceFrom(user, ledger).monthlyRemaining + (ledger.monthlyCreditState === "suspended" ? Math.max(0, Number(ledger.monthlySuspendedRemaining) || 0) : 0) : 0;
+    if (matches && full) {
+      tx.set(binding.userRef, { environment, isSubscribed: false, isPremium: false, monthlyRemaining: 0, storiesRemaining: 0, subscriptionState: "SUBSCRIPTION_STATE_REVOKED", updatedAt: now }, { merge: true });
+      tx.set(binding.ledgerRef, { uid, environment, monthlyRemaining: 0, monthlySuspendedRemaining: 0, monthlyCreditState: "revoked", updatedAt: now }, { merge: true });
+    }
+    // Unknown/pooled consumable provenance is never subtracted from other packs.
+    const state = full ? "revoked" : "partial_review";
+    tx.set(orderRef, { uid: uid || null, environment, packageName, productId, orderId: classified.orderId, tokenHash,
+      purchaseType: classified.productType === 1 ? "subscription" : "topup", state: order?.state === "revoked" ? "revoked" : state, revokedAt: now, updatedAt: now }, { merge: true });
+    tx.set(tokenRef, { ...(token || {}), uid: uid || null, environment, packageName, productId, tokenHash,
+      ...(classified.productType === 2 ? (full ? { revoked: true } : { refundReviewRequired: true }) : {}), lastVoidedOrderId: classified.orderId, updatedAt: now }, { merge: true });
+    const actionOrder = actionSnap.data()?.orderId;
+    if (actionSnap.exists && !["complete", "canceled"].includes(actionSnap.data().state) && (actionOrder === classified.orderId || (!actionOrder && (classified.productType === 2 || token?.lastSuccessfulOrderId === classified.orderId)))) {
+      tx.set(actionRef, { state: "canceled", reason: "confirmed_void", purchaseToken: null, leaseId: null, leaseUntil: 0, recoveryAt: 0, updatedAt: now }, { merge: true });
+    }
+    tx.create(auditRef, { uid: uid || null, environment, tokenHash, packageName, productId, kind: "voided", action: classified.voidedReason === 7 ? "chargeback" : "refund",
+      orderId: classified.orderId, refundType: classified.refundType, state, revokedCredits: amount, currentCycleMatched: matches,
+      ...(classified.productType === 2 ? { consumableClawback: "provenance_unresolved" } : {}), createdAt: now });
+    return { kind: "voided", granted: false, revokedCredits: amount, state, reconciliationRequired: !full || classified.productType === 2 || !uid,
+      financialPolicyPending: classified.productType === 2 };
+  });
+}
+
 async function recordReconciliation({ db, classified, packageName, uid = null, environment, transactionGuard = null }) {
   const tokenHash = classified.purchaseToken ? purchaseTokenHash(classified.purchaseToken) : null;
-  const key = purchaseTokenHash(JSON.stringify({ environment, packageName, ...classified }));
+  const key = purchaseTokenHash(JSON.stringify([environment, packageName, tokenHash, classified.orderId || null, classified.action]));
   await db.runTransaction(async tx => {
     if (transactionGuard) await transactionGuard(tx);
     const ref = db.collection("googlePlayReconciliation").doc(key);
-    const [snap, token] = await Promise.all([tx.get(ref), tokenHash ? tx.get(db.collection("googlePlayPurchaseTokens").doc(tokenHash)) : null]);
-    if (token?.exists) {
-      assertBillingEnvironment(token.data(), environment);
-      if (uid && token.data().uid !== uid) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
-      if (token.data().packageName && token.data().packageName !== packageName) throw new Error("GOOGLE_PLAY_PACKAGE_MISMATCH");
-      uid = token.data().uid || uid;
-    }
-    const deletion = uid ? await tx.get(db.collection("accountDeletions").doc(uid)) : null;
+    const [snap, deletion] = await Promise.all([tx.get(ref), uid ? tx.get(db.collection("accountDeletions").doc(uid)) : null]);
     if (deletion?.exists) throw new Error("ACCOUNT_DELETING");
-    if (!snap.exists) tx.create(ref, {
-      uid, environment, tokenHash, packageName, kind: classified.kind, action: classified.action,
-      orderId: classified.orderId || null, refundType: classified.refundType || null,
-      state: "policy_review_required", createdAt: Date.now(),
-    });
+    if (!snap.exists) tx.create(ref, { uid, environment, tokenHash, packageName, kind: classified.kind, action: classified.action,
+      orderId: classified.orderId || null, state: "policy_review_required", createdAt: Date.now() });
   });
   return { kind: classified.kind, granted: false, reconciliationRequired: true, financialPolicyPending: true };
 }
 
-export async function processRtdnPurchase({ db, packageName, classified, playApi, fieldValue, environment = billingEnvironment(), transactionGuard = null, signal = null }) {
+async function processRefundReview({ db, classified, packageName, environment, playApi, transactionGuard, signal }) {
+  const orderRef = googlePlayOrderRef(db, environment, packageName, classified.orderId);
+  const auditRef = db.collection("googlePlayReconciliation").doc(purchaseTokenHash(JSON.stringify([environment, packageName, classified.orderId, classified.pendingRefundToken, "review"])));
+  const fence = () => db.runTransaction(async tx => {
+    if (transactionGuard) await transactionGuard(tx);
+    const [orderSnap, audit] = await Promise.all([tx.get(orderRef), tx.get(auditRef)]);
+    const order = orderSnap.data();
+    if (order?.accountDeleted) throw new Error("ACCOUNT_DELETING");
+    if (!order?.uid) throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
+    assertGooglePlayOrder(order, { uid: order.uid, environment, packageName, productId: order.productId, orderId: classified.orderId });
+    if (classified.obfuscatedAccountId && classified.obfuscatedAccountId !== googlePlayAccountId(order.uid)) throw new Error("GOOGLE_PLAY_ACCOUNT_BINDING_MISMATCH");
+    if ((await tx.get(db.collection("accountDeletions").doc(order.uid))).exists) throw new Error("ACCOUNT_DELETING");
+    if (!audit.exists) tx.create(auditRef, { uid: order.uid, environment, packageName, orderId: classified.orderId, kind: "refund_review", state: "review_pending", refundPreference: "NEUTRAL", sampleContentProvided: false, createdAt: Date.now() });
+    return audit.data()?.state === "review_submitted";
+  });
+  if (await fence()) return { kind: "refund_review", granted: false, reviewSubmitted: true, duplicate: true };
+  if (signal?.aborted) throw new Error("GOOGLE_PLAY_PROVIDER_ABORTED");
+  await playApi.reviewRefund(packageName, classified.orderId, { pendingRefundToken: classified.pendingRefundToken, sampleContentProvided: false, refundPreference: "NEUTRAL" }, { signal });
+  await db.runTransaction(async tx => {
+    if (transactionGuard) await transactionGuard(tx);
+    const [audit, order] = await Promise.all([tx.get(auditRef), tx.get(orderRef)]);
+    if (!order.data()?.uid) throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
+    assertGooglePlayOrder(order.data(), { uid: order.data().uid, environment, packageName, productId: order.data().productId, orderId: classified.orderId });
+    if (order.data().accountDeleted) throw new Error("ACCOUNT_DELETING");
+    if ((await tx.get(db.collection("accountDeletions").doc(order.data().uid))).exists) throw new Error("ACCOUNT_DELETING");
+    if (audit.exists) tx.set(auditRef, { state: "review_submitted", updatedAt: Date.now() }, { merge: true });
+  });
+  return { kind: "refund_review", granted: false, reviewSubmitted: true };
+}
+
+export async function processRtdnPurchase({ db, packageName, classified, playApi, fieldValue, environment = billingEnvironment(), transactionGuard = null, signal = null, reviewLease = false }) {
   environment = billingEnvironment(environment);
   if (classified?.kind === "test") return { kind: "test", granted: false, accepted: true };
-  if (["voided", "refund_review"].includes(classified?.kind)) return recordReconciliation({ db, classified, packageName, environment, transactionGuard });
+  if (classified?.kind === "voided") return reconcileGooglePlayVoidedPurchase({ db, classified, packageName, environment, transactionGuard });
+  if (classified?.kind === "refund_review") {
+    if (reviewLease) return processRefundReview({ db, classified, packageName, environment, playApi, transactionGuard, signal });
+    const eventId = purchaseTokenHash(JSON.stringify([packageName, classified.orderId, classified.pendingRefundToken, "review"]));
+    const recorded = await recordFailedRtdnEvent({ db, eventId, classified, packageName, environment });
+    const result = await executeGooglePlayRtdnEvent({ db, eventKey: recorded.eventKey, playApi, fieldValue, environment });
+    return { kind: "refund_review", granted: false, reviewSubmitted: result.state === "complete", state: result.state };
+  }
   if (!["subscription", "topup"].includes(classified?.kind) || classified.action === "unknown") return { kind: classified?.kind || "unknown", granted: false, ignored: true };
   if (!classified.purchaseToken) throw new Error("RTDN_PURCHASE_TOKEN_MISSING");
   const tokenRef = db.collection("googlePlayPurchaseTokens").doc(purchaseTokenHash(classified.purchaseToken));
@@ -366,8 +509,15 @@ export async function processRtdnPurchase({ db, packageName, classified, playApi
       if (currentTokenSnap.data()?.supersededBy || currentHash !== purchaseTokenHash(classified.purchaseToken)) return false;
       const currentOrder = ledger.subscriptionOrderId || user.subscriptionOrderId;
       if (currentOrder && currentOrder !== details.orderId) return false;
+      const suspended = ["SUBSCRIPTION_STATE_ON_HOLD", "SUBSCRIPTION_STATE_PAUSED"].includes(details.state);
+      const parked = ledger.monthlyCreditState === "suspended" ? Math.max(0, Number(ledger.monthlySuspendedRemaining) || 0) : balanceFrom(user, ledger).monthlyRemaining;
+      const cycleRef = currentOrder ? googlePlayOrderRef(db, environment, packageName, currentOrder) : null;
+      const cycle = cycleRef ? await tx.get(cycleRef) : null;
+      if (cycle?.exists) assertGooglePlayOrder(cycle.data(), { uid, environment, packageName, productId: details.productId, orderId: currentOrder });
+      if (cycle?.data()?.state === "revoked") return false;
       tx.set(userRef, { environment, isSubscribed: false, isPremium: false, monthlyRemaining: 0, storiesRemaining: 0, subscriptionState: details.state, subscriptionExpiryTime: details.expiryTime, updatedAt: Date.now() }, { merge: true });
-      tx.set(ledgerRef, { uid, environment, monthlyRemaining: 0, updatedAt: Date.now() }, { merge: true });
+      tx.set(ledgerRef, { uid, environment, monthlyRemaining: 0, monthlyCreditState: suspended ? "suspended" : "expired", monthlySuspendedRemaining: suspended ? parked : 0, updatedAt: Date.now() }, { merge: true });
+      if (!suspended && cycleRef) tx.set(cycleRef, { uid, environment, packageName, productId: details.productId, orderId: currentOrder, tokenHash: currentHash, state: "expired", updatedAt: Date.now() }, { merge: true });
       if (details.state === "SUBSCRIPTION_STATE_EXPIRED") tx.set(db.collection("users").doc(uid)
         .collection(environment === "staging" ? "stagingBilling" : "billing").doc("subscription"), {
         uid, environment, tokenHash: purchaseTokenHash(classified.purchaseToken), purchaseToken: null,

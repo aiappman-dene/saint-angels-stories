@@ -128,7 +128,7 @@ test('legacy foreign environment remains untouched; staging requires explicit au
   assert.equal(result.migrated, 1); assert.equal(f.retry().environment, 'staging'); assertOriginal(f);
 });
 
-for (const kind of ['voided', 'refund_review']) test(`legacy ${kind} is durable review_required; financial policy is not silently resolved`, async () => {
+for (const kind of ['voided']) test(`legacy ${kind} is durable review_required; financial policy is not silently resolved`, async () => {
   const f = legacy({ kind }); await migrateLegacy(f);
   assert.equal(f.retry().state, 'review_required'); assert.equal(f.retry().reason, 'financial_policy_pending');
   assert.equal(f.source().recoveryMigration.status, 'review_required'); assert.equal(f.retry().recoveryAt, 0);
@@ -417,4 +417,11 @@ test('legacy Firestore map key reordering preserves the original server event ID
   const original = structuredClone(f.source());
   const result = await migrateLegacy(f); assert.equal(result.migrated, 1); assert.equal(f.retry().eventId, f.eventId);
   const { recoveryMigration, ...retained } = f.source(); assert.deepEqual(retained, original);
+});
+
+
+test('legacy pending review with invented purchaseToken remains quarantined; current schema uses pendingRefundToken and order registry', async () => {
+  const f = legacy({ kind: 'refund_review' }); await migrateLegacy(f);
+  assert.equal(f.retry(), undefined); assert.equal(f.source().recoveryMigration.status, 'review_required');
+  assert.equal(f.source().recoveryMigration.reason, 'legacy_payload_invalid_or_unsupported'); assertOriginal(f);
 });

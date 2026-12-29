@@ -131,7 +131,7 @@ import { OAuth2Client } from "google-auth-library";
 // Cost protection & runtime safety
 import { budgetGuard }  from "./middleware/budget-guard.js";
 import { createStoryBudget, createJobCostReservation } from "./services/story-cost-budget.js";
-import { STORY_GEMINI_MODEL } from "./services/story-quality-passes.js";
+import { STORY_GEMINI_MODEL, STORY_HELPER_MODEL } from "./services/story-quality-passes.js";
 import { requestTimeout }          from "./middleware/request-timeout.js";
 import { queueGuard, acquireGenerationSlot }              from "./middleware/queue-guard.js";
 import { getCachedProfile, setCachedProfile, invalidateProfile } from "./cache/profile-cache.js";
@@ -171,12 +171,13 @@ import { recoveryShardFor, queryRecentJobs } from "./services/job-shards.js";
 import { createStoryRecoveryExecutor } from "./services/story-recovery.js";
 import { runInternalRecovery } from "./services/internal-operations.js";
 import { recoverGooglePlayBilling, recordFailedRtdnEvent, classifyBillingProviderError } from "./services/billing-recovery.js";
+import { recoverCommercialVoidedPurchases } from "./services/commercial-billing-maintenance.js";
 import { configureFirestoreClient } from "./services/firestore-client.js";
 import { cancelGooglePlayAccountSubscriptions } from "./services/account-subscriptions.js";
 import { SecurityContractError, assertSafeJson, assertDocumentId, assertUid, assertOwnedChild, validateGenerationBoundary,
   validateThreadControlRequest, internalOidcRequirements, assertVerifiedInternalClaims, securityAlertRecord } from "./services/security-contracts.js";
 import { parseRtdnEnvelope, classifyRtdnEvent } from "./services/google-play-billing.js";
-import { createGooglePlayClient, verifyAndGrantPurchase, processRtdnPurchase } from "./services/google-play-entitlements.js";
+import { createGooglePlayClient, verifyAndGrantPurchase, processRtdnPurchase, googlePlayOrderRef } from "./services/google-play-entitlements.js";
 import { registerProfileLocalizationRoutes } from "./services/profile-localization.js";
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality, requestedStoryCompanions } from "./services/localized-story-quality.js";
@@ -305,6 +306,10 @@ app.post("/internal/recovery/run", express.json({ limit: "2kb" }), async (req, r
       config: { migrateLegacy: true }, jobsCollection: JOBS_COLLECTION });
     const result = await runInternalRecovery({ input: req.body, db, environment: RUNTIME_ENVIRONMENT, storyRecovery,
       billingRecovery: options => recoverGooglePlayBilling({ ...options, playApi: googlePlayApi, fieldValue: FieldValue,
+        enabled: process.env.GOOGLE_PLAY_BILLING_ENABLED === "true",
+        rtdnEnabled: process.env.GOOGLE_PLAY_RTDN_ENABLED === "true" }),
+      voidedRecovery: options => recoverCommercialVoidedPurchases({ ...options, playApi: googlePlayApi,
+        packageName: process.env.GOOGLE_PLAY_PACKAGE_NAME || "com.saintangelsstories.app",
         enabled: process.env.GOOGLE_PLAY_BILLING_ENABLED === "true",
         rtdnEnabled: process.env.GOOGLE_PLAY_RTDN_ENABLED === "true" }) });
     return res.status(result.retryable ? 503 : 200).json(result);
@@ -538,12 +543,36 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
       }
     }
     const snap = await tx.get(ref);
-    const current = snap.exists ? snap.data() : (userData || {});
+    if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
+    const current = snap.data();
     if (childId) assertOwnedChild(current, childId);
     const ledgerSnap = await tx.get(ledgerRef);
-    const buckets = readBillingBuckets(current, ledgerSnap.exists ? ledgerSnap.data() : {});
+    const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
+    if (ledger.environment !== undefined && ledger.environment !== RUNTIME_ENVIRONMENT) throw new Error("BILLING_ENVIRONMENT_MISMATCH");
+    if (ledger.uid && ledger.uid !== uid) throw new Error("BILLING_OWNER_MISMATCH");
+    const buckets = readBillingBuckets(current, ledger);
+    const consumedCycle = ledger.monthlyCreditOrderId ?? ledger.subscriptionOrderId ?? current.subscriptionOrderId
+      ?? ledger.billingCycleStart ?? current.subscriptionStartDate ?? null;
+    const consumedTokenHash = ledger.monthlyCreditTokenHash ?? ledger.googlePlayPurchaseTokenHash ?? current.googlePlayPurchaseTokenHash ?? null;
+    const packageName = (typeof process !== "undefined" && process.env.GOOGLE_PLAY_PACKAGE_NAME) || "com.saintangelsstories.app";
+    const providerLinked = !!consumedTokenHash || ledger.monthlyCreditOrderId != null;
+    if (providerLinked && !ledgerSnap.exists) throw new Error("BILLING_LEDGER_MISSING");
+    // Read the durable paid-cycle fence before ANY writes, including independent
+    // buckets. A concurrent confirmed void must invalidate this transaction.
+    const orderSnap = typeof consumedCycle === "string" && consumedCycle.length
+      ? await tx.get(googlePlayOrderRef(db, RUNTIME_ENVIRONMENT, packageName, consumedCycle)) : null;
+    const order = orderSnap?.exists ? orderSnap.data() : null;
+    if (order) {
+      if ((order.environment === undefined ? "production" : order.environment) !== RUNTIME_ENVIRONMENT) throw new Error("GOOGLE_PLAY_ENVIRONMENT_MISMATCH");
+      if (order.packageName !== packageName || (order.orderId !== consumedCycle && !(order.accountDeleted && order.orderId == null))) throw new Error("GOOGLE_PLAY_ORDER_MISMATCH");
+      if (order.uid !== uid && !(order.accountDeleted && order.uid == null)) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
+      if (!order.accountDeleted && (!consumedTokenHash || order.tokenHash !== consumedTokenHash)) throw new Error("GOOGLE_PLAY_TOKEN_MISMATCH");
+    }
+    const monthlyBlocked = ["suspended", "revoked", "expired"].includes(ledger.monthlyCreditState)
+      || order?.accountDeleted || ["revoked", "expired", "partial_review", "unresolved_void"].includes(order?.state)
+      || (providerLinked && (!ledgerSnap.exists || !order));
     let consumed = null;
-    if (buckets.monthlyRemaining > 0) {
+    if (!monthlyBlocked && buckets.monthlyRemaining > 0) {
       tx.set(ledgerRef, { uid, monthlyRemaining: buckets.monthlyRemaining - 1, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { monthlyRemaining: buckets.monthlyRemaining - 1, storiesRemaining: buckets.monthlyRemaining - 1 }, { merge: true });
       consumed = "monthlyRemaining";
@@ -565,9 +594,11 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
     } else {
       return { ok: false, message: "🌙 Tonight's stories are complete. Continue the magic with 10 more stories, or rest until tomorrow." };
     }
-    const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
-    const consumedCycle = ledger.subscriptionOrderId ?? ledger.billingCycleStart ?? current.subscriptionStartDate ?? null;
-    tx.create(intentRef, { uid, jobId, idempotencyKey, requestFingerprint, consumed, consumedCycle, status: "consumed", environment: RUNTIME_ENVIRONMENT, recoveryShard: recoveryShardFor(jobId), createdAt: Date.now() });
+    tx.create(intentRef, { uid, jobId, idempotencyKey, requestFingerprint, consumed,
+      consumedCycle: consumed === "monthlyRemaining" ? consumedCycle : null,
+      consumedTokenHash: consumed === "monthlyRemaining" ? consumedTokenHash : null,
+      packageName: consumed === "monthlyRemaining" && providerLinked ? packageName : null,
+      status: "consumed", environment: RUNTIME_ENVIRONMENT, recoveryShard: recoveryShardFor(jobId), createdAt: Date.now() });
     if (idemRef) tx.create(idemRef, { uid, jobId, idempotencyKey, requestFingerprint, consumed, createdAt: Date.now() });
     return { ok: true, consumed, jobId };
   });
@@ -582,22 +613,30 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
   const paidRef = billingProfileRef(db, uid);
   const billingRef = billingLedgerRef(db, uid);
   const ledgerRef = jobId ? db.collection("creditRefunds").doc(jobId) : null;
-  await db.runTransaction(async (tx) => {
+  const disposition = await db.runTransaction(async (tx) => {
     if ((await tx.get(db.collection("accountDeletions").doc(uid))).exists) return;
     const intentRef = jobId ? db.collection("storyCreditIntents").doc(jobId) : null;
     const intent = intentRef ? await tx.get(intentRef) : null;
-    if (intent?.exists && (intent.data().environment || "production") !== RUNTIME_ENVIRONMENT) throw new Error("JOB_ENVIRONMENT_MISMATCH");
+    if (intent?.exists && (intent.data().environment === undefined ? "production" : intent.data().environment) !== RUNTIME_ENVIRONMENT) throw new Error("JOB_ENVIRONMENT_MISMATCH");
+    const intentData = intent?.exists ? intent.data() : {};
+    if (intent?.exists && (intentData.uid !== uid || intentData.consumed !== consumed)) throw new Error("CREDIT_INTENT_OWNER_MISMATCH");
+    if (intentData.status === "completed") throw new Error("JOB_FINALIZATION_PENDING");
     const job = jobId ? await tx.get(db.collection(JOBS_COLLECTION).doc(jobId)) : null;
     if (job?.exists) {
       const data = job.data();
-      if ((data.environment || "production") !== RUNTIME_ENVIRONMENT) throw new Error("JOB_ENVIRONMENT_MISMATCH");
+      if ((data.environment === undefined ? "production" : data.environment) !== RUNTIME_ENVIRONMENT) throw new Error("JOB_ENVIRONMENT_MISMATCH");
+      if (data.uid !== uid || (data.consumed && data.consumed !== consumed)) throw new Error("CREDIT_INTENT_OWNER_MISMATCH");
       if (data.status === "done" || data.acceptedResult) throw new Error("JOB_FINALIZATION_PENDING");
       if (expectedWorkerId && (data.status !== "running" || data.workerId !== expectedWorkerId || Number(data.leaseUntil || 0) <= Date.now())) throw new Error("JOB_LEASE_LOST");
       if (data.status === "running" && Number(data.leaseUntil || 0) > Date.now() && data.workerId !== expectedWorkerId) throw new Error("JOB_LEASE_LOST");
     }
     if (ledgerRef) {
       const existing = await tx.get(ledgerRef);
-      if (existing.exists) return;
+      if (existing.exists) {
+        if (existing.data().uid !== uid || existing.data().consumed !== consumed) throw new Error("REFUND_OWNER_MISMATCH");
+        return existing.data().disposition === "suppressed" ? "suppressed"
+          : Number.isFinite(existing.data().refundedAt) ? "refunded" : undefined;
+      }
     }
     const userSnap = await tx.get(userRef);
     const ledgerSnap = await tx.get(billingRef);
@@ -605,24 +644,64 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
     const user = userSnap.data();
     const ledger = ledgerSnap.exists ? ledgerSnap.data() : {};
     const paidUser = RUNTIME_ENVIRONMENT === "production" ? user : {};
+    if (ledger.environment !== undefined && ledger.environment !== RUNTIME_ENVIRONMENT) throw new Error("BILLING_ENVIRONMENT_MISMATCH");
+    if (ledger.uid && ledger.uid !== uid) throw new Error("BILLING_OWNER_MISMATCH");
+    const monthly = consumed === "monthlyRemaining" || consumed === "storiesRemaining";
+    const consumedCycle = intentData.consumedCycle ?? null;
+    const currentCycle = typeof consumedCycle === "number"
+      ? ledger.billingCycleStart ?? paidUser.subscriptionStartDate ?? null
+      : ledger.monthlyCreditOrderId ?? ledger.subscriptionOrderId ?? paidUser.subscriptionOrderId
+        ?? ledger.billingCycleStart ?? paidUser.subscriptionStartDate ?? null;
+    const changedCycle = consumedCycle != null && currentCycle != null && consumedCycle !== currentCycle;
+    const packageName = (typeof process !== "undefined" && process.env.GOOGLE_PLAY_PACKAGE_NAME) || "com.saintangelsstories.app";
+    if (monthly && intentData.packageName && intentData.packageName !== packageName) throw new Error("GOOGLE_PLAY_PACKAGE_MISMATCH");
+    // Never turn a legacy timestamp into a provider order or infer an old token
+    // from the new cycle. Only the consumed source can identify the old receipt.
+    const tokenHash = intentData.consumedTokenHash ?? (!changedCycle
+      ? ledger.monthlyCreditTokenHash ?? ledger.googlePlayPurchaseTokenHash ?? paidUser.googlePlayPurchaseTokenHash ?? null : null);
+    const orderSnap = monthly && typeof consumedCycle === "string" && consumedCycle.length
+      ? await tx.get(googlePlayOrderRef(db, RUNTIME_ENVIRONMENT, packageName, consumedCycle)) : null;
+    const order = orderSnap?.exists ? orderSnap.data() : null;
+    if (order) {
+      if ((order.environment === undefined ? "production" : order.environment) !== RUNTIME_ENVIRONMENT) throw new Error("GOOGLE_PLAY_ENVIRONMENT_MISMATCH");
+      if (order.packageName !== packageName || (order.orderId !== consumedCycle && !(order.accountDeleted && order.orderId == null))) throw new Error("GOOGLE_PLAY_ORDER_MISMATCH");
+      if (order.uid !== uid && !(order.accountDeleted && order.uid == null)) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
+      if (!tokenHash || order.tokenHash !== tokenHash) throw new Error("GOOGLE_PLAY_TOKEN_MISMATCH");
+    }
+    const confirmed = monthly && (order?.accountDeleted || ["revoked", "expired"].includes(order?.state)
+      || (consumedCycle != null && currentCycle != null && consumedCycle === currentCycle && ["revoked", "expired"].includes(ledger.monthlyCreditState)));
+    if (confirmed) {
+      if (!ledgerRef) throw new Error("REFUND_JOB_ID_REQUIRED");
+      const reason = order?.accountDeleted ? "account_deleted" : ["revoked", "expired"].includes(order?.state) ? order.state : ledger.monthlyCreditState;
+      tx.create(ledgerRef, { uid, consumed, environment: RUNTIME_ENVIRONMENT, disposition: "suppressed",
+        reason, consumedCycle, consumedTokenHash: tokenHash, creditRestored: false, disposedAt: Date.now() });
+      if (intent?.exists) tx.update(intentRef, { status: "refund_suppressed", refundDisposition: "suppressed", refundReason: reason, disposedAt: Date.now() });
+      return "suppressed";
+    }
+    if (monthly && ["partial_review", "unresolved_void"].includes(order?.state)) throw new Error("REFUND_REVIEW_REQUIRED");
+    if (monthly && (intentData.consumedTokenHash || intentData.packageName) && typeof consumedCycle === "string" && !order) throw new Error("REFUND_ORDER_UNRESOLVED");
+    if (monthly && consumedCycle == null && (tokenHash || ledger.monthlyCreditOrderId != null)) throw new Error("REFUND_CYCLE_UNRESOLVED");
+    if (monthly && !changedCycle && ["revoked", "expired"].includes(ledger.monthlyCreditState)) throw new Error("REFUND_CYCLE_UNRESOLVED");
+    if (!ledgerSnap.exists && (monthly || RUNTIME_ENVIRONMENT === "staging")) throw new Error("BILLING_LEDGER_MISSING");
     if (consumed === "oneOff" && RUNTIME_ENVIRONMENT === "production") tx.set(userRef, { oneOffAvailable: true }, { merge: true });
     else if (consumed === "stagingTestCredits" && STAGING_TEST_CREDITS_ENABLED) {
       const restored = Math.max(0, Number(ledger.stagingTestCredits ?? paidUser.stagingTestCredits ?? 0)) + 1;
-      tx.set(billingRef, { uid, stagingTestCredits: restored, updatedAt: Date.now() }, { merge: true });
+      if (ledgerSnap.exists) tx.set(billingRef, { uid, stagingTestCredits: restored, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { stagingTestCredits: restored }, { merge: true });
     }
     else if (consumed === "starterCredits") {
       const restored = Math.max(0, Number(ledger.starterCredits ?? paidUser.starterCredits ?? 0)) + 1;
-      tx.set(billingRef, { uid, starterCredits: restored, updatedAt: Date.now() }, { merge: true });
+      if (ledgerSnap.exists) tx.set(billingRef, { uid, starterCredits: restored, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { starterCredits: restored }, { merge: true });
     }
     else if (consumed === "monthlyRemaining" || consumed === "storiesRemaining") {
       const currentMonthly = Math.max(0, Number(ledger.monthlyRemaining ?? paidUser.monthlyRemaining ?? paidUser.storiesRemaining ?? 0));
-      const currentCycle = ledger.subscriptionOrderId ?? ledger.billingCycleStart ?? paidUser.subscriptionStartDate ?? null;
-      const consumedCycle = intent?.exists ? intent.data().consumedCycle : null;
-      const changedCycle = consumedCycle != null && currentCycle != null && consumedCycle !== currentCycle;
-      if (!changedCycle && currentMonthly < 30) {
-        const restoredMonthly = currentMonthly + 1;
+      if (!changedCycle && ledger.monthlyCreditState === "suspended") {
+        const parked = Math.max(0, Math.min(30, Number(ledger.monthlySuspendedRemaining) || 0));
+        if (parked >= 30) throw new Error("REFUND_SUSPENDED_CAP_REVIEW_REQUIRED");
+        tx.set(billingRef, { uid, monthlySuspendedRemaining: Math.min(30, parked + 1), updatedAt: Date.now() }, { merge: true });
+      } else if (!changedCycle && currentMonthly < 30) {
+        const restoredMonthly = Math.min(30, currentMonthly + 1);
         tx.set(billingRef, { uid, monthlyRemaining: restoredMonthly, updatedAt: Date.now() }, { merge: true });
         tx.set(paidRef, { monthlyRemaining: restoredMonthly, storiesRemaining: restoredMonthly }, { merge: true });
       } else {
@@ -634,13 +713,16 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
       }
     } else {
       const restored = Math.max(0, Number(ledger.bonusCredits ?? paidUser.bonusCredits ?? paidUser.extraStoryCredits ?? 0)) + 1;
-      tx.set(billingRef, { uid, bonusCredits: restored, updatedAt: Date.now() }, { merge: true });
+      if (ledgerSnap.exists) tx.set(billingRef, { uid, bonusCredits: restored, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { bonusCredits: restored, extraStoryCredits: restored }, { merge: true });
     }
     if (ledgerRef) tx.create(ledgerRef, { uid, consumed, refundedAt: Date.now() });
     if (intent?.exists) tx.update(intentRef, { status: "refunded", refundedAt: Date.now() });
+    return "refunded";
   });
-  logEvent(`[REFUND] ${consumed} refunded for ${uid}`);
+  if (disposition === "refunded") logEvent(`[REFUND] ${consumed} refunded for ${uid}`);
+  else if (disposition === "suppressed") logEvent("refund", { jobId });
+  return disposition;
 }
 
 
@@ -1186,13 +1268,14 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
               return res.status(202).json({ jobId, dispatchPending: true });
             }
             let refunded = false;
+            let refundDisposition = null;
             try {
-              await refundStory(uid, consumption.consumed, db, jobId);
-              refunded = true;
+              refundDisposition = await refundStory(uid, consumption.consumed, db, jobId);
+              refunded = refundDisposition === "refunded";
             } catch (refundError) {
               logEvent("refund.pending", { jobId, errorCode: "REFUND_RETRY_REQUIRED" });
             }
-            await failJob(jobId, "queue_unavailable", db, { refunded });
+            await failJob(jobId, "queue_unavailable", db, { refunded, refundDisposition });
             await releaseGenerationLock(uid, jobId, db);
             if (persistentRateReserved) await releasePersistentUserRateReservation(uid, db);
             if (inMemoryRateReserved) releaseRateLimitReservation(uid);
@@ -2232,12 +2315,13 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
         const data = claimed.data;
         uid = data.uid;
         logEvent("refund.pending", { jobId });
-        await refundStory(data.uid, data.consumed, db, jobId).catch(error => {
+        const refundDisposition = await refundStory(data.uid, data.consumed, db, jobId).catch(error => {
           logEvent("refund.pending", { jobId, errorCode: "REFUND_RETRY_REQUIRED" });
           throw error;
         });
-        await failJob(jobId, data.error || "story_failed", db, { refunded: true });
-        return true;
+        await failJob(jobId, data.error || "story_failed", db, { refunded: refundDisposition === "refunded",
+          refundDisposition: data.consumed ? refundDisposition : "no_debit" });
+        return !data.consumed || ["refunded", "suppressed"].includes(refundDisposition);
       }
       return ["terminal", "missing", "deleted"].includes(claimed?.reason);
     }
@@ -2290,11 +2374,12 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
     if (accepted || recoveryOnly) return false;
     if (!uid) return false;
     let refunded = false;
-    try { await refundStory(uid, consumed, db, jobId, { expectedWorkerId: INSTANCE_ID }); refunded = true; }
+    let refundDisposition = null;
+    try { refundDisposition = await refundStory(uid, consumed, db, jobId, { expectedWorkerId: INSTANCE_ID }); refunded = refundDisposition === "refunded"; }
     catch (refundErr) { logEvent("refund.pending", { jobId, errorCode: "REFUND_RETRY_REQUIRED" });
       if (refundErr.message === "JOB_LEASE_LOST" || refundErr.message === "JOB_FINALIZATION_PENDING") return false;
     }
-    await failJob(jobId, "story_failed", db, { refunded, expectedWorkerId: INSTANCE_ID, failureCode: safeBudgetFailure });
+    await failJob(jobId, "story_failed", db, { refunded, refundDisposition: consumed ? refundDisposition : "no_debit", expectedWorkerId: INSTANCE_ID, failureCode: safeBudgetFailure });
     return false;
   } finally {
     if (heartbeat) clearInterval(heartbeat);
@@ -2356,12 +2441,15 @@ async function dispatchRecoveredPendingJob(jobId, db, { deadlineAt = Date.now() 
   }
 }
 
-async function failJob(jobId, errorMsg, db, { refunded = false, expectedWorkerId = null, failureCode = null } = {}) {
-  const update = { status: refunded ? "failed" : "refundPending", error: errorMsg || null, completedAt: Date.now(), leaseUntil: null, refundLeaseUntil: null };
+async function failJob(jobId, errorMsg, db, { refunded = false, refundDisposition = null, expectedWorkerId = null, failureCode = null } = {}) {
+  const suppressed = refundDisposition === "suppressed";
+  const noDebit = refundDisposition === "no_debit";
+  const update = { status: refunded || suppressed || noDebit ? "failed" : "refundPending", error: errorMsg || null, completedAt: Date.now(), leaseUntil: null, refundLeaseUntil: null };
   // Fixed server-selected diagnostics remain private; polling keeps its existing
   // localized story_failed contract rather than exposing provider text.
   if (failureCode) update.failureCode = failureCode;
-  if (refunded) update.refundedAt = Date.now();
+  if (suppressed || noDebit) Object.assign(update, { refundDisposition, creditRestored: false, disposedAt: Date.now(), refundedAt: null });
+  else if (refunded) update.refundedAt = Date.now();
   else update.refundAttemptAt = Date.now();
   if (db) {
     await db.runTransaction(async tx => {
@@ -2591,7 +2679,7 @@ const publicPolicyFiles = {
   "/trust": "trust.html", "/trust.html": "trust.html",
 };
 for (const asset of ["static-localization.js", "modules/i18n.js", "modules/settings-i18n.js", "modules/runtime-catalog.js",
-  "style.css", "styles/tokens.css", "styles/base.css", "styles/components.css", "admin.css", "admin.js", "runtime-config.js"]) {
+  "modules/commercial-legal-catalog.js", "style.css", "styles/tokens.css", "styles/base.css", "styles/components.css", "styles/app-rebuild.css", "admin.css", "admin.js", "runtime-config.js"]) {
   publicPolicyFiles["/" + asset] = asset;
 }
 for (const [route, asset] of Object.entries(publicPolicyFiles)) {
@@ -2892,6 +2980,34 @@ app.post("/api/children/:childId/everlasting", corsMiddleware, express.json({ li
   }
 });
 
+// Remove identifying purchase data but preserve private anti-replay barriers.
+// A redeemed or revoked purchase must not become redeemable after deletion.
+async function retireGooglePlayFraudRecords(db, uid, collectionName) {
+  if (!["googlePlayPurchaseTokens", "googlePlayOrders"].includes(collectionName)) throw new Error("INVALID_FRAUD_COLLECTION");
+  let records;
+  do {
+    records = await db.collection(collectionName).where("uid", "==", uid).limit(100).get();
+    for (const record of records.docs) {
+      await db.runTransaction(async tx => {
+        const [deletion, current] = await Promise.all([
+          tx.get(db.collection("accountDeletions").doc(uid)), tx.get(record.ref),
+        ]);
+        if (!deletion.exists) throw new Error("ACCOUNT_DELETION_REQUIRED");
+        if (!current.exists || current.data().uid !== uid) return;
+        const data = current.data();
+        const environment = data.environment === undefined ? "production" : data.environment;
+        if (!["production", "staging"].includes(environment)) throw new Error("GOOGLE_PLAY_ENVIRONMENT_MISMATCH");
+        tx.set(record.ref, {
+          uid: null, environment, accountDeleted: true, retiredAt: Date.now(),
+          ...(typeof data.tokenHash === "string" && /^[a-f0-9]{64}$/.test(data.tokenHash) ? { tokenHash: data.tokenHash } : {}),
+          ...(typeof data.packageName === "string" ? { packageName: data.packageName } : {}),
+          ...(typeof data.productId === "string" ? { productId: data.productId } : {}),
+        });
+      });
+    }
+  } while (records.size === 100);
+}
+
 app.delete("/api/account", corsMiddleware, requireAppCheck, requireAiAuth, async (req, res) => {
   const uid = req.authUser?.uid;
   if (!uid) return res.status(401).json({ error: "Not authenticated." });
@@ -2968,7 +3084,8 @@ app.delete("/api/account", corsMiddleware, requireAppCheck, requireAiAuth, async
       await deleteOwnedRecords("storyIdempotency");
       await deleteOwnedRecords("creditRefunds");
       await deleteOwnedRecords("financialLedger");
-      await deleteOwnedRecords("googlePlayPurchaseTokens");
+      await retireGooglePlayFraudRecords(db, uid, "googlePlayPurchaseTokens");
+      await retireGooglePlayFraudRecords(db, uid, "googlePlayOrders");
       await deleteOwnedRecords("googlePlayEntitlements");
       await deleteOwnedRecords("googlePlayProviderActions");
       await deleteOwnedRecords("googlePlayReconciliation");
@@ -3273,10 +3390,10 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const deadlineAt = options.deadlineAt || Date.now() + RUNTIME_LIMITS.maxGenerationSeconds * 1000;
   const providerDeadline = deadlineAt - (RUNTIME_LIMITS.finalizationReserveSeconds || 20) * 1000;
   const costBudget = options.costBudget || createStoryBudget({ state: options.storyCostState, reserve: options.costReservation, logger: record => console.log(JSON.stringify({ ...record, jobId: options.jobId || null })) });
-  // Check before planning or any other provider work. Published Flash output
-  // caps alone currently exceed the requested ceiling: reject without spend,
-  // rather than quietly shortening stories or weakening safety/quality gates.
+  // Check the complete conservative envelope before any provider/memory work;
+  // writer-only affordability does not prove the complete chain affordable.
   costBudget.preflightWriter(STORY_GEMINI_MODEL);
+  costBudget.preflightPipeline(STORY_GEMINI_MODEL, STORY_HELPER_MODEL);
   const remainingBudget = (cap) => { const remaining = providerDeadline - Date.now(); if (remaining <= 0) throw new Error("SERVER_TIMEOUT"); return Math.min(cap, remaining); };
   storyInputs = { ...storyInputs, language: normalizeContentLanguage(storyInputs.language || options.cleanDialect) };
   const cleanName = options.cleanName || storyInputs.name || "Little Star";

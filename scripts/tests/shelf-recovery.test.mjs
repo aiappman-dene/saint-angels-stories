@@ -8,6 +8,7 @@ import { once } from "node:events";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { googlePlayOrderRef } from "../../services/google-play-entitlements.js";
 import { createStoryRecoveryExecutor, recoveryShardFor, RECOVERY_SHARD_COUNT, runStoryRecovery } from "../../services/story-recovery.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -85,7 +86,9 @@ function actualRefund(db, environment = "production") {
   const start = source.indexOf(`async function ${name}(`), end = source.indexOf("\n}", start);
   assert.ok(start >= 0 && end > start);
   const context = vm.createContext({ Date: { now: () => NOW }, JOBS_COLLECTION: "jobs", RUNTIME_ENVIRONMENT: environment,
-    STAGING_TEST_CREDITS_ENABLED: false, billingLedgerRef: (database, uid) => database.doc(`users/${uid}/billing/ledger`),
+    STAGING_TEST_CREDITS_ENABLED: false, googlePlayOrderRef,
+    process: { env: { GOOGLE_PLAY_PACKAGE_NAME: "com.saintangelsstories.app" } },
+    billingLedgerRef: (database, uid) => database.doc(`users/${uid}/billing/ledger`),
     billingProfileRef: (database, uid) => database.doc(environment === "production" ? `users/${uid}` : `users/${uid}/billing/stagingProfile`),
     logEvent: () => {}, FieldValue: { increment: () => { throw Error("unexpected synthetic increment"); } } });
   return vm.runInContext(`(${source.slice(start, end + 2)})`, context);
@@ -131,6 +134,123 @@ test("stale job refunds exactly once using actual parent refundStory and durable
   assert.equal(db.records.get(`storyTerminalFailures/production_${id}`).replayPolicy, "fresh_authorized_request_and_new_debit_required");
   assert.equal((await h.executor.replayTerminal({ jobId: id })).replayed, false);
   assert.equal(db.records.get(`storyCreditIntents/${id}`).status, "refunded");
+});
+
+function commercialSeed(id, { state = "revoked", oldCycle = false, consumed = "monthlyRemaining", orphan = false, accountDeleted = false } = {}) {
+  const data = seed(id, { consumed }), uid = data[`jobs/${id}`].uid;
+  const packageName = "com.saintangelsstories.app", consumedCycle = `GPA.SYNTHETIC.${id}..0`, tokenHash = `synthetic-hash-${id}`;
+  const currentCycle = oldCycle ? `${consumedCycle}-renewal` : consumedCycle;
+  const buckets = { starterCredits: 2, bonusCredits: 3, extraStoryCredits: 3,
+    monthlyRemaining: oldCycle ? 9 : 0, storiesRemaining: oldCycle ? 9 : 0 };
+  data[`users/${uid}`] = { ...buckets };
+  data[`users/${uid}/billing/ledger`] = { uid, environment: "production", ...buckets,
+    monthlyCreditOrderId: currentCycle, monthlyCreditTokenHash: tokenHash, monthlyCreditState: oldCycle ? "active" : state };
+  Object.assign(data[`storyCreditIntents/${id}`], { consumedCycle, consumedTokenHash: tokenHash, packageName });
+  const orderPath = googlePlayOrderRef(memoryDb(), "production", packageName, consumedCycle).path;
+  data[orderPath] = { uid: accountDeleted ? null : uid, environment: "production", packageName,
+    orderId: accountDeleted ? null : consumedCycle, tokenHash, state, ...(accountDeleted ? { accountDeleted: true } : {}) };
+  if (orphan) { delete data[`jobs/${id}`]; data[`storyCreditIntents/${id}`].status = "consumed"; }
+  return { data, uid, orderPath };
+}
+
+function assertSuppressedRecovery(db, id, disposedAt = NOW) {
+  const marker = db.records.get(`creditRefunds/${id}`), intent = db.records.get(`storyCreditIntents/${id}`);
+  const archive = db.records.get(`storyTerminalFailures/production_${id}`), terminal = db.records.get(`jobs/${id}`) || intent;
+  assert.equal(marker.disposition, "suppressed"); assert.equal(marker.creditRestored, false);
+  assert.equal(Object.hasOwn(marker, "refundedAt"), false); assert.equal(marker.disposedAt, disposedAt);
+  for (const d of [terminal, intent, archive]) {
+    assert.equal(d.status || d.state, "refund_suppressed"); assert.equal(d.refundDisposition, "suppressed");
+    assert.equal(d.disposedAt, disposedAt); assert.ok(d.refundedAt == null, "suppression must never claim credit restoration");
+  }
+  assert.equal(terminal.recoveryArchived, true); assert.equal(terminal.recoveryOwner, null);
+  assert.equal(terminal.recoveryLeaseUntil, null); assert.equal(terminal.refundLeaseUntil, null);
+  assert.equal(terminal.nextRecoveryAt, null);
+  assert.equal(archive.replayPolicy, "fresh_authorized_request_and_new_debit_required");
+}
+
+for (const state of ["revoked", "expired"]) for (const oldCycle of [false, true]) {
+  test(`actual ${state} ${oldCycle ? "old-cycle" : "current-cycle"} order suppression archives without a refund timestamp or replay`, async () => {
+    const id = `suppress-${state}-${oldCycle}`, { data, uid } = commercialSeed(id, { state, oldCycle });
+    const db = memoryDb(data), beforeProfile = clone(db.records.get(`users/${uid}`)), beforeLedger = clone(db.records.get(`users/${uid}/billing/ledger`));
+    let released = 0;
+    const h = harness(db, { releaseGenerationLock: async (owner, jobId, database) => {
+      assert.equal(owner, uid); assert.equal(jobId, id); assert.equal(database, db); released++;
+    } });
+    const result = await runId(h, id);
+    assert.equal(result.suppressed, 1); assert.equal(result.refunded, 0); assert.equal(result.archived, 0); assert.equal(result.retryable, false);
+    assertSuppressedRecovery(db, id);
+    for (const p of [`jobs/${id}`, `storyCreditIntents/${id}`, `storyTerminalFailures/production_${id}`]) {
+      assert.equal(Object.hasOwn(db.records.get(p), "refundedAt"), false);
+    }
+    assert.deepEqual(db.records.get(`users/${uid}`), beforeProfile); assert.deepEqual(db.records.get(`users/${uid}/billing/ledger`), beforeLedger);
+    const second = await runId(h, id); assert.equal(second.suppressed, 0); assert.equal(second.refunded, 0);
+    assert.equal(h.calls.refunds, 1); assert.equal(h.calls.finalizes, 0); assert.equal(released, 1);
+    assert.equal((await h.executor.replayTerminal({ jobId: id })).replayed, false);
+    assertSuppressedRecovery(db, id);
+  });
+}
+
+test("old-cycle private order account-deletion tombstone suppresses rather than restoring into a new renewal", async () => {
+  const id = "suppress-order-tombstone", { data, uid } = commercialSeed(id, { oldCycle: true, accountDeleted: true });
+  const db = memoryDb(data), before = clone(db.records.get(`users/${uid}/billing/ledger`)), h = harness(db);
+  assert.equal((await runId(h, id)).suppressed, 1); assertSuppressedRecovery(db, id);
+  assert.equal(db.records.get(`creditRefunds/${id}`).reason, "account_deleted");
+  assert.deepEqual(db.records.get(`users/${uid}/billing/ledger`), before);
+  assert.equal(db.records.has(`accountDeletions/${uid}`), false, "private receipt tombstone is not a profile deletion");
+});
+
+test("orphan intent suppression is terminal and releases its generation lock", async () => {
+  const id = "suppress-orphan", { data } = commercialSeed(id, { orphan: true });
+  const db = memoryDb(data); let released = 0;
+  const h = harness(db, { releaseGenerationLock: async () => { released++; } });
+  const result = await runId(h, id); assert.equal(result.suppressed, 1); assert.equal(result.refunded, 0); assert.equal(result.retryable, false);
+  assertSuppressedRecovery(db, id); await runId(h, id);
+  assert.equal(h.calls.refunds, 1); assert.equal(released, 1); assert.equal(db.records.has(`jobs/${id}`), false);
+});
+
+test("existing suppressed marker is authoritative even when the actual refundStory return value is discarded; stale false timestamps are cleared", async () => {
+  const id = "suppress-existing", { data } = commercialSeed(id);
+  data[`creditRefunds/${id}`] = { uid: `user-${id}`, consumed: "monthlyRemaining", disposition: "suppressed", creditRestored: false, reason: "revoked", disposedAt: NOW - 123 };
+  data[`jobs/${id}`].refundedAt = NOW - 10; data[`storyCreditIntents/${id}`].refundedAt = NOW - 10;
+  data[`storyTerminalFailures/production_${id}`] = { state: "refunded", refundedAt: NOW - 10 };
+  const db = memoryDb(data), refund = actualRefund(db);
+  const h = harness(db, { refundStory: async (...args) => { await refund(...args); } });
+  const result = await runId(h, id); assert.equal(result.suppressed, 1); assert.equal(result.refunded, 0); assert.equal(result.retryable, false);
+  assertSuppressedRecovery(db, id, NOW - 123);
+  for (const p of [`jobs/${id}`, `storyCreditIntents/${id}`, `storyTerminalFailures/production_${id}`]) assert.equal(db.records.get(p).refundedAt, null);
+});
+
+test("legacy restored marker remains a refund and an unconfirmed marker cannot falsely claim restoration", async () => {
+  for (const confirmed of [true, false]) {
+    const id = `legacy-marker-${confirmed}`, data = seed(id);
+    data[`creditRefunds/${id}`] = { uid: `user-${id}`, consumed: "starterCredits", ...(confirmed ? { refundedAt: NOW - 123 } : {}) };
+    const db = memoryDb(data), h = harness(db), result = await runId(h, id);
+    assert.equal(result.refunded, confirmed ? 1 : 0); assert.equal(result.suppressed, 0); assert.equal(result.retryable, !confirmed);
+    assert.equal(db.records.get(`jobs/${id}`).refundedAt, confirmed ? NOW - 123 : undefined);
+    assert.equal(db.records.get(`users/user-${id}`).starterCredits, 0);
+  }
+});
+
+test("independent starter and bonus credits restore despite a revoked monthly order; partial review is retryable, not suppression", async () => {
+  for (const consumed of ["starterCredits", "bonusCredits", "monthlyRemaining"]) {
+    const id = `independent-${consumed}`, { data, uid, orderPath } = commercialSeed(id, { consumed });
+    if (consumed === "monthlyRemaining") {
+      data[orderPath].state = "partial_review"; data[`users/${uid}/billing/ledger`].monthlyCreditState = "active";
+    }
+    const db = memoryDb(data), h = harness(db), result = await runId(h, id);
+    assert.equal(result.suppressed, 0); assert.equal(result.refunded, consumed === "monthlyRemaining" ? 0 : 1);
+    if (consumed === "monthlyRemaining") {
+      assert.equal(result.retryable, true); assert.equal(db.records.has(`creditRefunds/${id}`), false);
+      assert.equal(db.records.get(`jobs/${id}`).status, "refundPending"); assert.equal(db.records.get(`jobs/${id}`).refundedAt, undefined);
+      assert.equal(db.records.get(`storyTerminalFailures/production_${id}`).state, "refund_pending");
+    } else {
+      assert.equal(result.retryable, false); assert.equal(db.records.get(`creditRefunds/${id}`).refundedAt, NOW);
+      assert.equal(db.records.get(`storyCreditIntents/${id}`).status, "refunded");
+      assert.equal(db.records.get(`users/${uid}/billing/ledger`)[consumed], consumed === "starterCredits" ? 3 : 4);
+      assert.equal(db.records.get(`users/${uid}/billing/ledger`).monthlyRemaining, 0);
+      await runId(h, id); assert.equal(h.calls.refunds, 1);
+    }
+  }
 });
 
 test("accepted checkpoint finalizes once, with zero refund and no generation callback", async () => {

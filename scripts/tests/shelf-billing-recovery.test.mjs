@@ -444,7 +444,7 @@ test("staging subscription RTDN renewal and expiry never overwrite production pa
 
 test("voided review resolves the token owner and never recreates deleted or cross-environment financial records", async () => {
   const f = receipt();
-  const classified = { kind: "voided", action: "voided", purchaseToken: f.token, orderId: "GPA.VOID" };
+  const classified = { kind: "voided", action: "voided", purchaseToken: f.token, orderId: "GPA.VOID", productType: 2, refundType: 1 };
   const notify = environment => processRtdnPurchase({ db: f.db, packageName: pkg, classified, playApi: f.playApi, fieldValue: inc, environment });
   await assert.rejects(notify("staging"), /ENVIRONMENT_MISMATCH/);
   assert.equal([...f.db.data.keys()].filter(k => k.startsWith("googlePlayReconciliation/")).length, 0);
@@ -484,7 +484,7 @@ test("512 mixed subscription/top-up tokens: direct+RTDN duplicates race outbox r
   };
   const api = {
     getSubscription: async (_pkg, token) => { const r = rows.get(token); return subRaw(`GPA.MIXED.${r.i}..0`, undefined, undefined, r.done); },
-    getProduct: async (_pkg, _product, token) => productRaw(rows.get(token).done),
+    getProduct: async (_pkg, _product, token) => ({ ...productRaw(rows.get(token).done), orderId: `GPA.MIXED.PRODUCT.${rows.get(token).i}` }),
     acknowledgeSubscription: async (_pkg, _product, token) => mutate(token),
     consumeProduct: async (_pkg, _product, token) => mutate(token),
   };

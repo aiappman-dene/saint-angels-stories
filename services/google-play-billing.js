@@ -64,8 +64,15 @@ export function classifyRtdnEvent(notification) {
     };
   }
   if (notification?.testNotification) return { kind: "test", action: "test" };
-  if (notification?.voidedPurchaseNotification) return { kind: "voided", action: "voided", ...notification.voidedPurchaseNotification };
-  if (notification?.pendingRefundReviewNotification) return { kind: "refund_review", action: "review_required", ...notification.pendingRefundReviewNotification };
+  if (notification?.voidedPurchaseNotification) {
+    const value = notification.voidedPurchaseNotification;
+    return { kind: "voided", action: "voided", ...Object.fromEntries(["purchaseToken", "orderId", "productType", "refundType"].filter(k => value[k] !== undefined).map(k => [k, value[k]])) };
+  }
+  if (notification?.pendingRefundReviewNotification) {
+    const value = notification.pendingRefundReviewNotification;
+    return { kind: "refund_review", action: "review_required", ...Object.fromEntries(["pendingRefundToken", "orderId", "refundReason", "obfuscatedAccountId"].filter(k => value[k] !== undefined).map(k => [k, value[k]])),
+      ...(notification.eventTimeMillis ? { notificationTimeMillis: notification.eventTimeMillis } : {}) };
+  }
   return { kind: "unknown", action: "unknown" };
 }
 

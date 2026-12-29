@@ -2255,7 +2255,7 @@ window.wizardFinish = wizardFinish;
 const ALL_PAGES = ["authScreen", "pageLanguage", "pageIntro", "pageWizard", "pageHome", "pageChildren", "pageCreate", "pageLibrary", "pageSettings", "pagePrivacy", "pageTerms"];
 
 function navigateTo(page) {
-  if (["privacy", "terms", "trust"].includes(page) && window.requireParentalGate && !window.requireParentalGate("open legal information")) {
+  if (["privacy", "terms", "trust"].includes(page) && (typeof window.requireParentalGate !== "function" || window.requireParentalGate("open legal information") !== true)) {
     return;
   }
   // Trust & Safety page navigation

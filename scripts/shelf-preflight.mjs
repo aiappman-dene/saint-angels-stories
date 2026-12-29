@@ -21,15 +21,16 @@ export function preflight({ config, apply = false, commerce = false, strict = fa
     if (tracked.split('\n').filter(line => line && line !== generated).length) throw new Error('SHELF_SOURCE_DIRTY: use a clean checkout; owner config/proof files must live outside the repository');
   }
   if (commerce) { validateCommerce(config); for (const name of ['staging', 'production']) verifyProof(config.environments[name].proofFile, { commit: config.approvedCommit, environment: name }); }
-  return { dryRun: !apply, applyNotBeforeUtc: '2027-01-26T00:00:00.000Z', cloudOperationsExecuted: false, environments: ['staging', 'production'], recoveryShards: 64, schedulerJobsPerEnvironment: 129, backupsAndPitr: 'preserved; no deletion or settings operation', capacityGuarantee: false, commerceRequested: commerce };
+  return { dryRun: !apply, applyNotBeforeUtc: '2027-01-26T00:00:00.000Z', cloudOperationsExecuted: false, environments: ['staging', 'production'], recoveryShards: 64, schedulerJobsPerEnvironment: schedulerJobs(config, 'staging').length, backupsAndPitr: 'preserved; no deletion or settings operation', capacityGuarantee: false, commerceRequested: commerce };
 }
 export function renderPlan(config, output) {
   fs.mkdirSync(output, { recursive: true });
   const plan = {};
   for (const environment of ['staging', 'production']) {
     for (const role of ['api', 'worker']) fs.writeFileSync(path.join(output, `${environment}-${role}-env.json`), JSON.stringify(serviceEnvironment(config, environment, role), null, 2) + '\n');
-    fs.writeFileSync(path.join(output, `${environment}-scheduler.json`), JSON.stringify(schedulerJobs(config, environment), null, 2) + '\n');
-    plan[environment] = { serviceCommands: gcloudPlan(config, environment, output), queue: config.environments[environment].queueBounds, queueIds: storyQueueIds(environment, config.environments[environment].queueShardCount ?? 1), terminalHandling: 'application durable terminal archive + authenticated replay; no Cloud Tasks DLQ', schedulerJobs: 129 };
+    const jobs = schedulerJobs(config, environment);
+    fs.writeFileSync(path.join(output, `${environment}-scheduler.json`), JSON.stringify(jobs, null, 2) + '\n');
+    plan[environment] = { serviceCommands: gcloudPlan(config, environment, output), queue: config.environments[environment].queueBounds, queueIds: storyQueueIds(environment, config.environments[environment].queueShardCount ?? 1), terminalHandling: 'application durable terminal archive + authenticated replay; no Cloud Tasks DLQ', schedulerJobs: jobs.length };
   }
   fs.writeFileSync(path.join(output, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
   return plan;

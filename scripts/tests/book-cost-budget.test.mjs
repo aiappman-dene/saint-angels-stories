@@ -27,8 +27,8 @@ test.beforeEach(t => {
 });
 
 const NOW = Date.parse('2026-12-29T00:00:00Z');
-const LIMIT = 10_000_000;
-const MONTHLY_LIMIT = 300_000_000;
+const LIMIT = 55_000_000;
+const MONTHLY_LIMIT = 1_650_000_000;
 const FLASH = 'gemini-3.5-flash';
 const HELPER = 'gemini-3.5-flash-lite';
 const env = overrides => ({ ...STORY_BUDGET_ENV, GOOGLE_CLOUD_LOCATION: 'global', ...overrides });
@@ -75,7 +75,7 @@ function blockedPipeline(t) {
   t.mock.method(sdkModels, 'generateContentWithContinuation', async () => { calls.sdk++; throw new Error('SDK_MUST_NOT_RUN'); });
   // Explicit bindings also let this test use the harness while its default
   // budget wiring is being updated. The per-run costBudget remains REAL.
-  const pipeline = createPipelineContext({ STORY_GEMINI_MODEL, createStoryBudget,
+  const pipeline = createPipelineContext({ STORY_GEMINI_MODEL, STORY_HELPER_MODEL, createStoryBudget,
     generateGeminiStory: async options => { calls.generation++; return generateStory(options); },
     getRecentUsedSeeds: async () => { calls.memory++; return []; },
     getChildStoryMemory: async () => { calls.memory++; return null; },
@@ -85,8 +85,8 @@ function blockedPipeline(t) {
 }
 
 test('reviewed caps and combined thinking/output model settings are explicit', () => {
-  assert.equal(STORY_MAX_GBP, 0.01);
-  assert.equal(STORY_BUDGET_ENV.AI_STORY_MAX_GBP, '0.01');
+  assert.equal(STORY_MAX_GBP, 0.055);
+  assert.equal(STORY_BUDGET_ENV.AI_STORY_MAX_GBP, '0.055');
   assert.equal(STORY_BUDGET_ENV.GEMINI_MODEL, FLASH);
   assert.equal(Math.floor(STORY_MAX_GBP * 1e9), LIMIT);
   assert.equal(Math.round(MONTHLY_STORY_TARGET_GBP * 1e9), MONTHLY_LIMIT);
@@ -109,7 +109,7 @@ test('reviewed caps and combined thinking/output model settings are explicit', (
   }
 });
 
-test('all five actual pipeline modes are infeasible before any provider or memory call', async t => {
+test('all five actual modes full-input selected envelopes are infeasible before provider/memory, not due to output-only cost', async t => {
   const { pipeline, calls } = blockedPipeline(t);
   for (const mode of MODES) await t.test(mode.label, async () => {
     const f = fixture();
@@ -123,7 +123,7 @@ test('all five actual pipeline modes are infeasible before any provider or memor
   });
 });
 
-test('Everlasting Nights 1–30 are honestly blocked, not thirty simulated successful stories', async t => {
+test('Everlasting Nights 1–30 full-input selected envelopes are honestly blocked, not simulated successful stories', async t => {
   const { pipeline, calls } = blockedPipeline(t);
   const canon = { coreDream: 'map the living sky', heroIdentity: 'Synthetic Child the cartographer', keyPowers: ['read maps'], coreItems: ['brass compass'], coreCompanions: [] };
   for (let night = 1; night <= 30; night++) await t.test(`Night ${night}: STORY_BUDGET_INFEASIBLE / zero calls`, async () => {
@@ -147,7 +147,7 @@ test('Everlasting Nights 1–30 are honestly blocked, not thirty simulated succe
   });
 });
 
-test('Flash complete 4096-token combined output cap costs exactly £0.0313344 before input and is infeasible', () => {
+test('Flash complete 4096-token combined output cap costs £0.0313344 and writer-only preflight passes 5.5p', () => {
   // Official global standard text rates, reviewed 2026-12-29:
   // https://cloud.google.com/model-garden/pricing — Flash $1.50/M input,
   // $9/M output INCLUDING reasoning; Flash-Lite $0.30/M and $2.50/M.
@@ -156,23 +156,30 @@ test('Flash complete 4096-token combined output cap costs exactly £0.0313344 be
   assert.equal(outputOnlyNanoGbp, 31_334_400);
   assert.equal(outputOnlyNanoGbp / 1e9, 0.0313344);
   assert.equal(outputOnlyNanoGbp, Math.ceil(STORY_CALL_LIMITS.writer.maxOutputTokens * STORY_MODEL_PRICES[FLASH].output * 0.85 * 1000));
-  assert.ok(outputOnlyNanoGbp > LIMIT, 'even zero input cannot reserve the complete writer output cap');
+  assert.ok(outputOnlyNanoGbp < LIMIT, 'writer output fits, not the mandatory complete pipeline');
   const f = fixture();
-  assert.throws(() => f.budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.doesNotThrow(() => f.budget.preflightWriter(FLASH));
+  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.throws(() => fixture({ env: env({ AI_STORY_MAX_GBP: '0.01' }) }).budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
   assert.equal(f.budget.snapshot().attempts, 0);
   assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
   assert.deepEqual(f.reservations, []);
+  const exactRoom = fixture({ state: { allocatedNanoGbp: LIMIT - outputOnlyNanoGbp } });
+  assert.doesNotThrow(() => exactRoom.budget.preflightWriter(FLASH));
+  const noRoom = fixture({ state: { allocatedNanoGbp: LIMIT - outputOnlyNanoGbp + 1 } });
+  assert.throws(() => noRoom.budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(noRoom.budget.snapshot().allocatedNanoGbp, LIMIT - outputOnlyNanoGbp + 1);
 });
 
-test('even a hypothetical 3072-token Flash output cap remains above one penny without changing the real cap', () => {
+test('hypothetical smaller output arithmetic does not change the retained complete writer cap', () => {
   const hypotheticalOutputNanoGbp = Number(3072n * 900n * 85n / 10n);
   assert.equal(hypotheticalOutputNanoGbp, 23_500_800);
   assert.equal(hypotheticalOutputNanoGbp / 1e9, 0.0235008);
-  assert.ok(hypotheticalOutputNanoGbp > LIMIT);
+  assert.ok(hypotheticalOutputNanoGbp < LIMIT);
   assert.equal(STORY_CALL_LIMITS.writer.maxOutputTokens, 4096);
 });
 
-test('planning + writer + critic + one conditional polish + recritic with three attempts cannot fit either cap', () => {
+test('selected outputs fit 5.5p/£1.65, but full-input envelope and retries exceed policy', () => {
   // This is a reservation-envelope calculation, NOT generated token usage or
   // thirty accepted stories. One polish is the worst-case eligible 8.0–8.9
   // branch; recritic uses the existing critic cap, not an invented extra stage.
@@ -201,10 +208,68 @@ test('planning + writer + critic + one conditional polish + recritic with three 
   assert.equal(allThreeAttemptsFullEnvelope, 383_309_880);
   assert.equal(allThreeAttemptsOutputOnly * 30, 4_731_066_000);
   assert.equal(allThreeAttemptsFullEnvelope * 30, 11_499_296_400);
-  assert.ok(outputOnly > LIMIT, 'one full-stage output reservation already exceeds £0.01');
-  assert.ok(outputOnly * 30 > MONTHLY_LIMIT, 'even no-retry zero-input monthly output reservations exceed £0.30');
-  assert.ok(allThreeAttemptsOutputOnly * 30 > MONTHLY_LIMIT, 'the three-attempt output-only lower bound exceeds £0.30 per calendar user month');
-  assert.ok(allThreeAttemptsFullEnvelope > MONTHLY_LIMIT, 'one full three-attempt envelope alone exceeds the whole monthly limit');
+  const mandatoryOutputOnly = stages.slice(0, 3).reduce((sum, row) => sum + cost(row.cap, row.outputCents), 0);
+  assert.equal(mandatoryOutputOnly, 41_950_900);
+  const mandatoryFullEnvelope = stages.slice(0, 3).reduce((sum, row) => sum + cost(STORY_INPUT_TOKEN_CEILING, row.inputCents) + cost(row.cap, row.outputCents), 0);
+  assert.equal(mandatoryFullEnvelope, 100_441_780);
+  assert.ok(mandatoryOutputOnly < LIMIT, 'mandatory planning/writer/critic outputs now fit 5.5p before inputs');
+  assert.ok(outputOnly < LIMIT, 'selected output-only reservation now fits £0.055 before inputs');
+  assert.ok(mandatoryFullEnvelope > LIMIT, 'full-input mandatory chain is still infeasible');
+  assert.ok(fullEnvelope > LIMIT, 'full-input selected chain is still infeasible');
+  assert.equal(LIMIT - outputOnly, 2_432_600, 'only £0.0024326 remains for ALL selected inputs, with no retries');
+  assert.equal(outputOnly * 30, 1_577_022_000);
+  assert.ok(outputOnly * 30 < MONTHLY_LIMIT, 'no-retry zero-input selected monthly outputs now fit £1.65');
+  assert.ok(allThreeAttemptsOutputOnly * 30 > MONTHLY_LIMIT, 'three-attempt output-only monthly lower bound exceeds £1.65');
+  assert.ok(allThreeAttemptsFullEnvelope > LIMIT, 'one full three-attempt envelope exceeds the per-story limit');
+  assert.ok(allThreeAttemptsFullEnvelope < MONTHLY_LIMIT, 'do not falsely claim one selected three-attempt chain exceeds £1.65');
+  assert.ok(allThreeAttemptsFullEnvelope * 30 > MONTHLY_LIMIT);
+});
+
+test('complete preflight is fail-closed for retained or overridden models and never reserves or logs', () => {
+  for (const model of [HELPER, 'gemini-3.1-pro-preview', 'gemini-4-neon']) {
+    const f = fixture();
+    assert.throws(() => f.budget.preflightPipeline(model), code('STORY_WRITER_FLASH_REQUIRED'));
+    assert.deepEqual(f.reservations, []); assert.deepEqual(f.logs, []);
+  }
+  for (const model of [FLASH, 'gemini-3.1-pro-preview', 'gemini-4-neon']) {
+    assert.throws(() => fixture().budget.preflightPipeline(FLASH, model), code('STORY_HELPER_LITE_REQUIRED'));
+    assert.throws(() => fixture({ env: env({ GEMINI_HELPER_MODEL: model }) }).budget.preflightPipeline(FLASH), code('STORY_HELPER_LITE_REQUIRED'));
+  }
+  for (const model of ['unpriced-model', '__proto__', 'constructor', 'toString']) {
+    assert.throws(() => fixture().budget.preflightPipeline(model), code('STORY_MODEL_UNPRICED'));
+    assert.throws(() => fixture().budget.preflightPipeline(FLASH, model), code('STORY_MODEL_UNPRICED'));
+  }
+  const retained = fixture({ state: { allocatedNanoGbp: 1000 } });
+  assert.throws(() => retained.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(retained.budget.snapshot().allocatedNanoGbp, 1000, 'preflight cannot release historical allocation');
+  const poisoned = fixture({ state: { allocatedNanoGbp: 1000, blocked: true } });
+  assert.throws(() => poisoned.budget.preflightPipeline(FLASH), code('STORY_COST_BLOCKED'));
+  assert.deepEqual(retained.reservations, []); assert.deepEqual(retained.logs, []);
+});
+
+test('full-cap writer/critic PARTIAL accounting envelope can fit 5.5p, not planning or a generated full-story objective', async () => {
+  const f = fixture();
+  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  const writer = request({ model: FLASH, contents: '', maxOutputTokens: STORY_CALL_LIMITS.writer.maxOutputTokens,
+    config: { responseMimeType: 'application/json', responseSchema: { type: 'object', properties: { sections: { type: 'array', minItems: 5, maxItems: 5, items: { type: 'string' } } }, required: ['sections'] } } });
+  writer.contents = 'a'.repeat(4096 - boundRequestInput(writer));
+  const critic = request({ contents: '', maxOutputTokens: STORY_CALL_LIMITS.critic.maxOutputTokens });
+  critic.contents = 'a'.repeat(2048 - boundRequestInput(critic));
+  assert.equal(boundRequestInput(writer), 4096); assert.equal(boundRequestInput(critic), 2048);
+  let calls = 0;
+  const client = { models: { generateContent: async () => { calls++; return knownUsage(); } } };
+  await generateContentWithRetry(client, writer, retryOptions(f.budget, 'writer'));
+  await generateContentWithRetry(client, critic, retryOptions(f.budget, 'critic'));
+  assert.equal(requestCost(writer), 36_556_800);
+  assert.equal(requestCost(critic), 2_434_740);
+  assert.equal(f.budget.snapshot().allocatedNanoGbp, 38_991_540);
+  assert.ok(f.budget.snapshot().allocatedNanoGbp < LIMIT);
+  assert.equal(calls, 2);
+  assert.equal(f.budget.snapshot().attempts, 2);
+  assert.throws(() => f.budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  // Mock usage is an accounting fixture, NOT a full story, independent critic
+  // proof, real prompt/tokenizer measurement, planning or conditional polish.
 });
 
 test('only the priced Flash writer tier is permitted; helper and retained Pro models are rejected before allocation', () => {
@@ -213,9 +278,10 @@ test('only the priced Flash writer tier is permitted; helper and retained Pro mo
   }
 });
 
-test('tiny synthetic helper stages and a small Flash call reserve below £0.01; these are NOT full stories', async () => {
+test('tiny synthetic accounting stages reserve below 5.5p; these are NOT generated full stories', async () => {
   const f = fixture(); let expected = 0;
-  assert.throws(() => f.budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.doesNotThrow(() => f.budget.preflightWriter(FLASH));
+  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
   for (const stage of ['planning', 'critic', 'repair', 'polish', 'writer']) {
     const value = request({ model: stage === 'writer' ? FLASH : HELPER, maxOutputTokens: 32 });
     const cost = requestCost(value);
@@ -359,6 +425,7 @@ test('concurrent reservation is rejected while the first durable compare-and-set
   const f = fixture({ reserve: async () => { reservations++; await gate.promise; } });
   const value = request(); const first = f.budget.beforeAttempt(value, 'critic');
   await assert.rejects(f.budget.beforeAttempt(value, 'critic'), code('STORY_BUDGET_CONCURRENT_CALL'));
+  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_CONCURRENT_CALL'));
   assert.equal(reservations, 1);
   gate.resolve(); await (await first).finish(knownUsage());
   await (await f.budget.beforeAttempt(value, 'critic')).finish(knownUsage());
@@ -389,7 +456,7 @@ test('cancellation during durable reservation never dispatches a late provider c
 test('malformed FX, cap, validity and persisted allocations fail closed', () => {
   const invalidConfig = [
     ...['', 'garbage', 'NaN', 'Infinity', '-1', '0', '0.849', '10.001'].map(value => ({ AI_GBP_PER_USD: value })),
-    ...['', 'NaN', 'Infinity', '0', '-1', '0.010000001'].map(value => ({ AI_STORY_MAX_GBP: value })),
+    ...['', 'NaN', 'Infinity', '0', '-1', '0.055000001'].map(value => ({ AI_STORY_MAX_GBP: value })),
     ...['not-a-date', '2027-01-27', '2099-01-01'].map(value => ({ AI_PRICE_VALID_UNTIL: value })),
   ];
   for (const config of invalidConfig) assert.throws(() => fixture({ env: env(config) }), code('STORY_BUDGET_CONFIG_INVALID'), JSON.stringify(config));
@@ -414,6 +481,7 @@ test('pricing review expiry and unreviewed regions reject before a reservation o
     await assert.rejects(generateContentWithRetry({ models: { generateContent: async () => { calls++; } } }, request(), retryOptions(f.budget, 'critic')), code(expected));
     assert.equal(calls, 0); assert.deepEqual(f.reservations, []);
     assert.throws(() => f.budget.preflightWriter(FLASH), code(expected));
+    assert.throws(() => f.budget.preflightPipeline(FLASH), code(expected));
   }
   const f = fixture({ now: () => Date.parse('2027-01-25T23:59:59.999Z') });
   await (await f.budget.beforeAttempt(request(), 'critic')).finish(knownUsage());
@@ -481,20 +549,29 @@ test('stage output caps and malformed token counts are enforced without provider
     assert.equal(calls, 0); assert.deepEqual(f.reservations, []);
   }
   for (const [stage, limits] of Object.entries(STORY_CALL_LIMITS)) {
-    // The exact complete writer cap is unaffordable. At the reviewed full input
-    // envelope, helper caps (even critic 900) are ALSO unaffordable at £0.01.
-    // Do not mistake a tiny synthetic prompt for a successful full-stage call.
+    // At 5.5p each full-input helper call can fit individually; the full-input
+    // writer cannot. Neither result proves a successful complete story chain.
     const f = fixture(); const value = request({ model: stage === 'writer' ? FLASH : HELPER,
       contents: '', maxOutputTokens: limits.maxOutputTokens });
     value.contents = 'a'.repeat(STORY_INPUT_TOKEN_CEILING - boundRequestInput(value));
     assert.equal(boundRequestInput(value), STORY_INPUT_TOKEN_CEILING);
-    assert.ok(requestCost(value) > LIMIT, `${stage} full reservation must honestly exceed the cap`);
     let calls = 0;
-    await assert.rejects(generateContentWithRetry({ models: { generateContent: async () => { calls++; } } }, value,
-      retryOptions(f.budget, stage)), code('STORY_COST_LIMIT'));
-    assert.equal(calls, 0); assert.deepEqual(f.reservations, []);
-    assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
-    assert.equal(f.budget.snapshot().attempts, 0);
+    const run = () => generateContentWithRetry({ models: { generateContent: async () => { calls++; return knownUsage(); } } }, value,
+      retryOptions(f.budget, stage));
+    if (stage === 'writer') {
+      assert.equal(requestCost(value), 73_113_600);
+      await assert.rejects(run(), code('STORY_COST_LIMIT'));
+      assert.equal(calls, 0); assert.deepEqual(f.reservations, []);
+      assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
+      assert.equal(f.budget.snapshot().attempts, 0);
+    } else {
+      assert.equal(requestCost(value), stage === 'critic' ? 10_268_340 : 17_059_840);
+      assert.ok(requestCost(value) < LIMIT, `${stage} individual helper envelope now fits`);
+      await run(); assert.equal(calls, 1);
+      assert.equal(f.budget.snapshot().allocatedNanoGbp, requestCost(value));
+      assert.equal(f.budget.snapshot().attempts, 1);
+      assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+    }
   }
 });
 
@@ -676,7 +753,7 @@ test('per-job month accounting is bounded and rejects malformed or inconsistent 
   }
 });
 
-test('monthly 300,000,000 nanoGBP remains reserved across 30 failed/refunded jobs, then blocks job 31', async () => {
+test('monthly 1,650,000,000 nanoGBP remains reserved across 30 failed/refunded jobs, then blocks job 31', async () => {
   const jobs = Object.fromEntries(Array.from({ length: 31 }, (_, index) => [`jobs/job-${index + 1}`, liveJob()]));
   const f = databaseFixture(jobs);
   for (let index = 1; index <= 30; index++) {

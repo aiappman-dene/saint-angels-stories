@@ -171,3 +171,30 @@ test('actual failJob transaction propagates database failure without recording a
   assert.deepEqual(f.current(f.db), before);
   assert.equal(f.writes.length, 0);
 });
+
+for (const branch of ['transactional', 'in-memory']) {
+  test(`actual failJob ${branch}: suppressed revoked credit is terminal without a false refund claim`, async () => {
+    const f = fixture(); const db = branch === 'transactional' ? f.db : null;
+    await f.fail(db, { refunded: true, refundDisposition: 'suppressed' });
+    const job = f.current(db);
+    assert.equal(job.status, 'failed');
+    assert.equal(job.refundDisposition, 'suppressed');
+    assert.equal(job.creditRestored, false);
+    assert.equal(job.disposedAt, f.now);
+    assert.equal(job.refundedAt, null);
+    assert.equal(Object.hasOwn(job, 'refundAttemptAt'), false);
+  });
+  test(`actual failJob ${branch}: no-debit failure is terminal and does not claim refunded credit`, async () => {
+    const f = fixture({ job: { consumed: null } }); const db = branch === 'transactional' ? f.db : null;
+    await f.fail(db, { refundDisposition: 'no_debit' });
+    assert.equal(f.current(db).status, 'failed');
+    assert.equal(f.current(db).creditRestored, false);
+    assert.equal(f.current(db).refundedAt, null);
+  });
+}
+
+test('actual queue and worker failures propagate the private refund disposition', () => {
+  assert.match(server, /failJob\(jobId, "queue_unavailable", db, \{ refunded, refundDisposition \}\)/);
+  assert.match(server, /refundDisposition: data\.consumed \? refundDisposition : "no_debit"/);
+  assert.match(server, /refundDisposition: consumed \? refundDisposition : "no_debit"/);
+});

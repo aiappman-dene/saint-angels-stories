@@ -242,7 +242,7 @@ test('actual service/deploy plans use immutable prebuilt images, min0, strict se
       assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
       assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
       assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-      assert.equal(vars.AI_STORY_MAX_GBP, '0.01');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.055');
       assert.equal(vars.AI_GBP_PER_USD, '0.85');
       assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       assert.equal(vars.WORKER_OIDC_AUDIENCE, c.environments[environment].workerUrl);
@@ -268,6 +268,7 @@ test('actual local plan entrypoints need no auth and invoke zero cloud/build too
   const preflightResult = run(process.execPath, ['scripts/shelf-preflight.mjs', '--output', direct]);
   assert.equal(preflightResult.status, 0, preflightResult.stderr);
   assert.match(preflightResult.stdout, /"cloudOperationsExecuted": false/);
+  assert.match(preflightResult.stdout, /"schedulerJobsPerEnvironment": 130/);
   assert.match(preflightResult.stdout, /"dryRun": true/);
   const wrapper = join(dir, 'cutover-plan');
   const cutoverResult = run('/bin/bash', ['scripts/deploy-shelf-ready.sh', '--output', wrapper]);
@@ -282,7 +283,8 @@ test('actual local plan entrypoints need no auth and invoke zero cloud/build too
     const plan = JSON.parse(readFileSync(join(output, 'plan.json'), 'utf8'));
     assert.deepEqual(Object.keys(plan), ['staging', 'production']);
     for (const environment of Object.keys(plan)) {
-      assert.equal(JSON.parse(readFileSync(join(output, `${environment}-scheduler.json`), 'utf8')).length, 129);
+      assert.equal(plan[environment].schedulerJobs, 130);
+      assert.equal(JSON.parse(readFileSync(join(output, `${environment}-scheduler.json`), 'utf8')).length, 130);
       for (const role of ['api', 'worker']) {
         const vars = JSON.parse(readFileSync(join(output, `${environment}-${role}-env.json`), 'utf8'));
         assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false');
@@ -292,7 +294,7 @@ test('actual local plan entrypoints need no auth and invoke zero cloud/build too
         assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
         assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
         assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-        assert.equal(vars.AI_STORY_MAX_GBP, '0.01');
+        assert.equal(vars.AI_STORY_MAX_GBP, '0.055');
         assert.equal(vars.AI_GBP_PER_USD, '0.85');
         assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       }

@@ -105,15 +105,25 @@ export function createStoryRecoveryExecutor({ db, environment, processFirestoreJ
       if (work.kind === "jobs" && linked.exists && (!sameEnvironment(linked.data(), environment) || linked.data().uid !== d.uid)) throw new Error("RECOVERY_ENVIRONMENT_CHANGED");
       if (d.acceptedResult || d.status === "done" || (d.status === "running" && Number(d.leaseUntil || 0) > clock())) throw new Error("RECOVERY_FINALIZATION_PENDING");
       const refund = await tx.get(refundRef(work.id));
-      if (d.consumed && (!refund.exists || refund.data().uid !== d.uid || refund.data().consumed !== d.consumed)) throw new Error("RECOVERY_REFUND_UNCONFIRMED");
+      const marker = refund.data();
+      const suppressed = !!d.consumed && marker?.disposition === "suppressed";
+      if (d.consumed && (!refund.exists || marker.uid !== d.uid || marker.consumed !== d.consumed ||
+          (!suppressed && !marker.refundedAt))) throw new Error("RECOVERY_REFUND_UNCONFIRMED");
+      const archive = suppressed ? await tx.get(archiveRef(work.id)) : null;
       const now = clock();
-      tx.update(work.ref, { status: work.kind === "jobs" ? "failed" : "refunded", recoveryArchived: true,
-        completedAt: now, ...(d.consumed ? { refundedAt: refund.data().refundedAt || now } : {}),
+      const disposition = suppressed ? { refundDisposition: "suppressed", disposedAt: marker.disposedAt || now,
+        ...(marker.reason ? { refundReason: marker.reason } : {}) } : {};
+      tx.update(work.ref, { status: suppressed ? "refund_suppressed" : work.kind === "jobs" ? "failed" : "refunded", recoveryArchived: true,
+        completedAt: now, ...disposition, ...(suppressed ? (d.refundedAt !== undefined ? { refundedAt: null } : {})
+          : d.consumed ? { refundedAt: marker.refundedAt } : {}),
         recoveryOwner: null, recoveryLeaseUntil: null, refundLeaseUntil: null, nextRecoveryAt: null, recoveryLastError: null });
+      if (suppressed && work.kind === "jobs" && linked.exists) tx.update(linked.ref, {
+        status: "refund_suppressed", ...disposition, ...(linked.data().refundedAt !== undefined ? { refundedAt: null } : {}) });
       tx.set(archiveRef(work.id), { jobId: work.id, uid: d.uid, environment, recoveryShard: d.recoveryShard,
-        state: d.consumed ? "refunded" : "no_debit", replayPolicy: "fresh_authorized_request_and_new_debit_required",
+        state: suppressed ? "refund_suppressed" : d.consumed ? "refunded" : "no_debit", ...disposition,
+        ...(archive?.data()?.refundedAt !== undefined ? { refundedAt: null } : {}), replayPolicy: "fresh_authorized_request_and_new_debit_required",
         reason: "story_terminal_failure", attempts: d.recoveryAttempts, updatedAt: now }, { merge: true });
-      return d.consumed ? "refunded" : "archived";
+      return suppressed ? "suppressed" : d.consumed ? "refunded" : "archived";
     });
   }
 
@@ -139,7 +149,7 @@ export function createStoryRecoveryExecutor({ db, environment, processFirestoreJ
     }
     if (work.data.consumed) await refundStory(work.data.uid, work.data.consumed, db, work.id);
     const outcome = await finishRefund(work);
-    if (outcome === "refunded" || outcome === "archived") await releaseGenerationLock(work.data.uid, work.id, db);
+    if (outcome === "refunded" || outcome === "suppressed" || outcome === "archived") await releaseGenerationLock(work.data.uid, work.id, db);
     return outcome;
   }
 
@@ -181,7 +191,7 @@ export function createStoryRecoveryExecutor({ db, environment, processFirestoreJ
         new Set(shards).size !== shards.length || shards.some(s => !shardValid(s))) throw new Error("RECOVERY_INVALID_SHARDS");
     if (!Number.isFinite(deadlineAt)) throw new Error("RECOVERY_INVALID_DEADLINE");
     deadlineAt = Math.min(deadlineAt, clock() + cfg.maxRunMs);
-    const result = { scanned: 0, claimed: 0, refunded: 0, archived: 0, finalized: 0, harmless: 0, failed: 0,
+    const result = { scanned: 0, claimed: 0, refunded: 0, suppressed: 0, archived: 0, finalized: 0, harmless: 0, failed: 0,
       migrated: 0, busyShards: 0, completedShards: 0, retryable: false, budgetExhausted: false };
     for (const shard of shards) {
       if (clock() >= deadlineAt - 1_000) { result.budgetExhausted = result.retryable = true; break; }

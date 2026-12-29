@@ -1,5 +1,7 @@
 # Saint Angels Stories — shelf-ready handover
 
+> Historical one-penny policy record. The current 5.5p commercial policy, verification and launch requirements are in [COMMERCIAL-SHELF-READY-HANDOVER.md](COMMERCIAL-SHELF-READY-HANDOVER.md). Figures and status below describe the earlier policy, not the current build.
+
 29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`.
 
 The Flash model/budget update passes local verification. **The requested 30 accepted full stories with zero budget blocks at £0.30 per user/month remains BLOCKED.** The complete-story writer output envelope alone exceeds £0.01. Every full-story request therefore rejects before a model call. No professional live literary-quality, commercial-launch or four-million-user capacity sign-off is given.

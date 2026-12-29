@@ -4,12 +4,17 @@ import { publishPendingJobSnapshot } from '../infra/shelf/queue-observer.mjs';
 /** Caller MUST authenticate the Scheduler OIDC token before invoking. No timers,
  * credentials or provider clients are created here; all work is awaited. */
 export async function runInternalRecovery({ input, db, environment, storyRecovery,
-  billingRecovery, emit = record => console.log(JSON.stringify(record)) }) {
+  billingRecovery, voidedRecovery, emit = record => console.log(JSON.stringify(record)) }) {
   assertSafeJson(input, { maxBytes: 2048 });
   const allowed = ['environment', 'executor', 'recoveryShard', 'limit'];
   if (Object.keys(input).some(key => !allowed.includes(key)) || input.environment !== environment
-    || !['story-recovery', 'billing-outbox', 'queue-snapshot'].includes(input.executor)
-    || input.limit !== 20) throw Object.assign(new Error('INVALID_RECOVERY_REQUEST'), { status: 400 });
+    || !['story-recovery', 'billing-outbox', 'queue-snapshot', 'billing-voided'].includes(input.executor)
+    || input.limit !== (input.executor === 'billing-voided' ? 100 : 20)) throw Object.assign(new Error('INVALID_RECOVERY_REQUEST'), { status: 400 });
+  if (input.executor === 'billing-voided') {
+    if (Object.hasOwn(input, 'recoveryShard') || typeof voidedRecovery !== 'function') throw Object.assign(new Error('INVALID_RECOVERY_REQUEST'), { status: 400 });
+    const result = await voidedRecovery({ db, environment, limit: 100 });
+    return { retryable: result.retryable === true, result };
+  }
   if (input.executor === 'queue-snapshot') {
     if (Object.hasOwn(input, 'recoveryShard')) throw Object.assign(new Error('INVALID_RECOVERY_REQUEST'), { status: 400 });
     const snapshot = await publishPendingJobSnapshot({ environment,

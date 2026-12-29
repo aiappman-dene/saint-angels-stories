@@ -61,6 +61,29 @@ export function createStoryBudget({ env = process.env, now = Date.now, state = {
       // silently shrink it to fit a misleading successful budget simulation.
       if (nanoGbp(STORY_CALL_LIMITS.writer.maxOutputTokens, p.output, fx) > limit - allocated) fail("STORY_BUDGET_INFEASIBLE");
     },
+    preflightPipeline(writerModel, helperModel = env.GEMINI_HELPER_MODEL ?? STORY_BUDGET_ENV.GEMINI_HELPER_MODEL) {
+      if (blocked) fail("STORY_COST_BLOCKED");
+      if (busy) fail("STORY_BUDGET_CONCURRENT_CALL");
+      const writer = priceFor(writerModel);
+      if (writer.tier !== "flash") fail("STORY_WRITER_FLASH_REQUIRED");
+      const helper = priceFor(helperModel);
+      if (helper.tier !== "helper") fail("STORY_HELPER_LITE_REQUIRED");
+      // Screen BEFORE planning/provider/memory work: the writer-only check is
+      // NOT a full-story affordability promise. Include the selected complete
+      // planning/writer/critic + eligible one-polish/recritic branch and each
+      // call's full input envelope. Recritic reuses the real critic cap. At
+      // £0.055 mandatory/selected output-only (£0.0419509/£0.0525674) fit,
+      // but mandatory/selected full-input (£0.10044178/£0.12776996) do not.
+      // This is admission only, not a reservation or permission to skip gates.
+      // Each actual attempt/retry still needs its own durable beforeAttempt.
+      const stages = ["planning", "writer", "critic", "polish", "critic"];
+      const complete = stages.reduce((sum, stage) => {
+        const p = stage === "writer" ? writer : helper;
+        return sum + nanoGbp(STORY_INPUT_TOKEN_CEILING, p.input, fx)
+          + nanoGbp(STORY_CALL_LIMITS[stage].maxOutputTokens, p.output, fx);
+      }, 0);
+      if (!integer(complete) || complete > limit - allocated) fail("STORY_BUDGET_INFEASIBLE");
+    },
     async beforeAttempt(request, stage) {
       if (blocked) fail("STORY_COST_BLOCKED");
       if (busy) fail("STORY_BUDGET_CONCURRENT_CALL");

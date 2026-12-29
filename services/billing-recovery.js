@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { GOOGLE_PLAY_SKUS, assertBillingEnvironment, billingEnvironment, billingRecoveryShard, classifyRtdnEvent, parseRtdnEnvelope } from "./google-play-billing.js";
-import { purchaseTokenHash, subscriptionDetails, productDetails, assertOwner, assertBinding, processRtdnPurchase } from "./google-play-entitlements.js";
+import { purchaseTokenHash, subscriptionDetails, productDetails, assertOwner, assertBinding, processRtdnPurchase, googlePlayOrderRef, googlePlayOrderKey, assertGooglePlayOrder, reconcileGooglePlayVoidedPurchase } from "./google-play-entitlements.js";
 
 export const BILLING_RECOVERY_DEFAULTS = Object.freeze({ limit: 20, concurrency: 4, maxAttempts: 8, leaseMs: 60000, baseRetryMs: 1000, maxRetryMs: 3600000, budgetMs: 25000, providerTimeoutMs: 15000 });
 const TERMINAL = new Set(["complete", "canceled", "review_required"]);
@@ -13,7 +13,7 @@ export function classifyBillingProviderError(error) {
   if (status === 409) return { retryable: true, code: "PROVIDER_CONFLICT" };
   if ([408, 425, 429].includes(status) || status >= 500) return { retryable: true, code: `HTTP_${status}` };
   if (status >= 400 && status < 500) return { retryable: false, code: `HTTP_${status}` };
-  if (/MISMATCH|INVALID|DURABLE_GRANT_MISSING|BINDING_MISSING|NOT_PURCHASED|NOT_ACTIVE|OWNER_UNKNOWN/.test(code)) return { retryable: false, code: "INTEGRITY_OR_PURCHASE_INVALID" };
+  if (/MISMATCH|INVALID|DURABLE_GRANT_MISSING|BINDING_MISSING|NOT_PURCHASED|NOT_ACTIVE|OWNER_UNKNOWN|PURCHASE_REVOKED|REVIEW_DEADLINE/.test(code)) return { retryable: false, code: "INTEGRITY_OR_PURCHASE_INVALID" };
   // Never persist raw provider error messages: they may contain a token/URL.
   return { retryable: true, code: "PROVIDER_UNAVAILABLE" };
 }
@@ -38,12 +38,20 @@ async function receiptInTransaction(tx, db, data, environment) {
     tx.get(db.collection("accountDeletions").doc(data.uid)),
   ]);
   if (deletion.exists) return { canceled: true, reason: "account_deleted" };
+  if (token.exists) assertBillingEnvironment(token.data(), environment);
+  if (token.data()?.accountDeleted) return { canceled: true, reason: "account_deleted" };
   if (!token.exists || !grant.exists || grant.data()?.uid !== data.uid) throw new Error("GOOGLE_PLAY_DURABLE_GRANT_MISSING");
   assertBillingEnvironment(token.data(), environment); assertBillingEnvironment(grant.data(), environment);
   assertOwner(token.data(), data.uid, data.packageName, data.productId);
   if (grant.data().tokenHash !== data.tokenHash && data.kind !== "acknowledge") throw new Error("GOOGLE_PLAY_GRANT_TOKEN_MISMATCH");
   if (grant.data().productId && grant.data().productId !== data.productId) throw new Error("GOOGLE_PLAY_PRODUCT_MISMATCH");
   if (token.data().supersededBy) return { canceled: true, reason: "superseded" };
+  if (data.kind === "acknowledge" && data.orderId && token.data().lastSuccessfulOrderId && data.orderId !== token.data().lastSuccessfulOrderId) return { canceled: true, reason: "superseded_order" };
+  const orderId = data.orderId || grant.data().orderId || token.data().lastSuccessfulOrderId;
+  const order = orderId ? await tx.get(googlePlayOrderRef(db, environment, data.packageName, orderId)) : null;
+  if (order?.data()?.accountDeleted) return { canceled: true, reason: "account_deleted" };
+  if (order?.exists) assertGooglePlayOrder(order.data(), { uid: data.uid, environment, packageName: data.packageName, productId: data.productId, orderId });
+  if (token.data().revoked || token.data().refundReviewRequired || token.data().refundOrderUnknown || ["revoked", "expired", "partial_review", "unresolved_void"].includes(order?.data()?.state)) return { canceled: true, reason: "purchase_revoked" };
   return { token: token.data() };
 }
 
@@ -53,6 +61,7 @@ async function providerState(action, playApi, signal) {
     const details = subscriptionDetails(await playApi.getSubscription(action.packageName, action.purchaseToken, options));
     if (action.environment === "staging" && !details.testPurchase) throw new Error("GOOGLE_PLAY_STAGING_TEST_PURCHASE_INVALID");
     assertBinding(details, action.token, action.uid, action.token.accountId);
+    if (action.orderId && action.orderId !== details.orderId) throw new Error("GOOGLE_PLAY_ORDER_MISMATCH");
     if (details.acknowledged) return true;
     if (!["SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_CANCELED", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"].includes(details.state) || details.expiryMillis <= Date.now()) throw new Error("GOOGLE_PLAY_SUBSCRIPTION_NOT_ACTIVE");
     return false;
@@ -329,7 +338,7 @@ export async function migrateGooglePlayRtdnFailedEvents({ db, environment = bill
         || (classified.productId != null && classified.productId !== productId)
         || (classified.productType != null && classified.productType !== (productId === GOOGLE_PLAY_SKUS.subscription ? 1 : 2))) return mark("review_required", "legacy_association_unresolved");
       const id = `${provenance}-${source.eventId}`, retryRef = db.collection("googlePlayRtdnRetries").doc(id);
-      const payloadHash = purchaseTokenHash(JSON.stringify({ packageName, classified }));
+      const payloadHash = rtdnPayloadHash(packageName, classified);
       const [existing, deletion] = await Promise.all([tx.get(retryRef), tx.get(db.collection("accountDeletions").doc(owner.uid))]);
       if (existing.exists) {
         const retry = existing.data();
@@ -362,21 +371,47 @@ export async function migrateGooglePlayRtdnFailedEvents({ db, environment = bill
 }
 
 function rtdnClassified(classified) {
-  if (!classified || !["subscription", "topup", "voided", "refund_review"].includes(classified.kind) || typeof classified.purchaseToken !== "string" || !classified.purchaseToken || classified.purchaseToken.length > 4096) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
-  // Whitelist fields; neither raw provider errors nor arbitrary Pub/Sub payloads
-  // may enter this private retry record. No raw token appears in return values.
-  return Object.fromEntries(["kind", "action", "code", "purchaseToken", "productId", "orderId", "refundType", "productType"].filter(k => classified[k] !== undefined).map(k => [k, classified[k]]));
+  if (!classified || !["subscription", "topup", "voided", "refund_review"].includes(classified.kind)) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
+  if (classified.kind === "refund_review") {
+    if (typeof classified.pendingRefundToken !== "string" || !classified.pendingRefundToken || classified.pendingRefundToken.length > 4096
+      || typeof classified.orderId !== "string" || !classified.orderId || classified.orderId.length > 512
+      || (classified.obfuscatedAccountId != null && (typeof classified.obfuscatedAccountId !== "string" || classified.obfuscatedAccountId.length > 256))) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
+    return Object.fromEntries(["kind", "action", "orderId", "pendingRefundToken", "refundReason", "obfuscatedAccountId", "notificationTimeMillis"].filter(k => classified[k] !== undefined).map(k => [k, classified[k]]));
+  }
+  if (typeof classified.purchaseToken !== "string" || !classified.purchaseToken || classified.purchaseToken.length > 4096) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
+  return Object.fromEntries(["kind", "action", "code", "purchaseToken", "productId", "orderId", "refundType", "productType", "voidedReason"].filter(k => classified[k] !== undefined).map(k => [k, classified[k]]));
+}
+
+function rtdnPayloadHash(packageName, classified) {
+  // Redelivery timestamps do not change the identity or reset the first deadline.
+  const payload = classified.kind === "refund_review" ? Object.fromEntries(Object.entries(classified).filter(([key]) => key !== "notificationTimeMillis")) : classified;
+  return purchaseTokenHash(JSON.stringify({ packageName, classified: payload }));
+}
+
+// No hash-to-UID guessing or unbounded registry query: pending reviews bind via
+// the private successful-order receipt written by the original grant.
+async function rtdnOwner(tx, db, classified, packageName, environment) {
+  const ref = classified.kind === "refund_review" ? googlePlayOrderRef(db, environment, packageName, classified.orderId)
+    : db.collection("googlePlayPurchaseTokens").doc(purchaseTokenHash(classified.purchaseToken));
+  const owner = await tx.get(ref);
+  if (owner.exists) {
+    assertBillingEnvironment(owner.data(), environment);
+    if (owner.data().packageName && owner.data().packageName !== packageName) throw new Error("GOOGLE_PLAY_PACKAGE_MISMATCH");
+    if (classified.kind === "refund_review" && !owner.data().accountDeleted) assertGooglePlayOrder(owner.data(), { uid: owner.data().uid, environment, packageName, productId: owner.data().productId, orderId: classified.orderId });
+  }
+  return owner;
 }
 
 export async function recordFailedRtdnEvent({ db, eventId, classified, packageName, environment = billingEnvironment(), now = Date.now(), error = null }) {
   environment = billingEnvironment(environment);
   if (!validId(eventId) || eventId.length > 128 || typeof packageName !== "string" || !packageName || !Number.isFinite(now)) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
   classified = rtdnClassified(classified);
-  const id = `${environment}-${eventId}`, tokenHash = purchaseTokenHash(classified.purchaseToken);
-  const payloadHash = purchaseTokenHash(JSON.stringify({ packageName, classified }));
+  if (classified.kind === "refund_review") eventId = purchaseTokenHash(JSON.stringify([packageName, classified.orderId, classified.pendingRefundToken, "review"]));
+  const id = `${environment}-${eventId}`, tokenHash = classified.purchaseToken ? purchaseTokenHash(classified.purchaseToken) : null;
+  const payloadHash = rtdnPayloadHash(packageName, classified);
   const ref = db.collection("googlePlayRtdnRetries").doc(id);
   return db.runTransaction(async tx => {
-    const [existing, owner] = await Promise.all([tx.get(ref), tx.get(db.collection("googlePlayPurchaseTokens").doc(tokenHash))]);
+    const [existing, owner] = await Promise.all([tx.get(ref), rtdnOwner(tx, db, classified, packageName, environment)]);
     if (existing.exists) {
       assertBillingEnvironment(existing.data(), environment);
       if (existing.data().tokenHash !== tokenHash || existing.data().packageName !== packageName || existing.data().kind !== classified.kind || existing.data().payloadHash !== payloadHash) throw new Error("GOOGLE_PLAY_RTDN_EVENT_MISMATCH");
@@ -386,9 +421,11 @@ export async function recordFailedRtdnEvent({ db, eventId, classified, packageNa
     const uid = owner.data()?.uid || null;
     if (uid !== null && !validId(uid)) throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
     const deletion = uid ? await tx.get(db.collection("accountDeletions").doc(uid)) : null;
-    const canceled = !!deletion?.exists;
+    const canceled = !!deletion?.exists || !!owner.data()?.accountDeleted;
     tx.create(ref, {
       eventId, payloadHash, uid, environment, recoveryShard: billingRecoveryShard(id), tokenHash, packageName, kind: classified.kind,
+      ...(classified.kind === "refund_review" ? { orderKey: googlePlayOrderKey(environment, packageName, classified.orderId),
+        reviewDeadlineAt: (Number.isFinite(Number(classified.notificationTimeMillis)) && Number(classified.notificationTimeMillis) > 0 ? Math.min(now, Number(classified.notificationTimeMillis)) : now) + 86400000 } : {}),
       classified: canceled ? null : classified, state: canceled ? "canceled" : "pending", attempts: 0,
       nextAttemptAt: 0, recoveryAt: 0, leaseUntil: 0, leaseId: null,
       lastError: classifyBillingProviderError(error).code, createdAt: now, updatedAt: now,
@@ -397,20 +434,26 @@ export async function recordFailedRtdnEvent({ db, eventId, classified, packageNa
   });
 }
 
-async function replayRtdn({ db, ref, playApi, fieldValue, environment, now, timeoutMs }) {
+async function replayRtdn({ db, ref, playApi, fieldValue, environment, now, timeoutMs, respectSchedule = true }) {
   const leaseId = crypto.randomUUID(), started = Date.now();
   const action = await db.runTransaction(async tx => {
     const snap = await tx.get(ref); if (!snap.exists) return null;
     const data = snap.data(); assertBillingEnvironment(data, environment);
-    if (TERMINAL.has(data.state) || (data.state === "in_flight" && Number(data.leaseUntil) > now) || (data.state === "pending" && Number(data.nextAttemptAt || 0) > now)) return null;
+    if (TERMINAL.has(data.state) || (data.state === "in_flight" && Number(data.leaseUntil) > now) || (respectSchedule && data.state === "pending" && Number(data.nextAttemptAt || 0) > now)) return null;
     if (!Number.isSafeInteger(data.attempts) || data.attempts < 0 || !["pending", "in_flight"].includes(data.state)) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
-    const owner = await tx.get(db.collection("googlePlayPurchaseTokens").doc(data.tokenHash));
+    const classified = rtdnClassified(data.classified);
+    if (data.payloadHash !== rtdnPayloadHash(data.packageName, classified)) throw new Error("GOOGLE_PLAY_RTDN_EVENT_MISMATCH");
+    const owner = await rtdnOwner(tx, db, classified, data.packageName, environment);
+    if (classified.kind === "refund_review" && data.orderKey !== googlePlayOrderKey(environment, data.packageName, classified.orderId)) throw new Error("GOOGLE_PLAY_ORDER_MISMATCH");
     if (owner.exists) assertBillingEnvironment(owner.data(), environment);
     const uid = owner.data()?.uid || data.uid;
     if (uid && !validId(uid)) throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
     const deletion = uid ? await tx.get(db.collection("accountDeletions").doc(uid)) : null;
-    if (deletion?.exists || owner.data()?.supersededBy) {
+    if (deletion?.exists || owner.data()?.accountDeleted || (owner.data()?.supersededBy && !["voided", "refund_review"].includes(data.kind))) {
       tx.set(ref, { state: "canceled", classified: null, uid, leaseId: null, leaseUntil: 0, recoveryAt: 0, updatedAt: now }, { merge: true }); return null;
+    }
+    if (data.kind === "refund_review" && (!Number.isFinite(data.reviewDeadlineAt) || now >= data.reviewDeadlineAt)) {
+      tx.set(ref, { state: "review_required", reason: "review_deadline", leaseId: null, leaseUntil: 0, recoveryAt: 0, updatedAt: now }, { merge: true }); return null;
     }
     if (data.attempts >= MAX_ATTEMPTS) {
       tx.set(ref, { state: "review_required", reason: "max_attempts", uid: uid || null, leaseId: null, leaseUntil: 0, recoveryAt: 0, updatedAt: now }, { merge: true }); return null;
@@ -426,15 +469,16 @@ async function replayRtdn({ db, ref, playApi, fieldValue, environment, now, time
     const snap = await tx.get(ref);
     if (controller.signal.aborted || !snap.exists || snap.data().state !== "in_flight" || snap.data().leaseId !== leaseId || Number(snap.data().leaseUntil) <= now + Date.now() - started) throw new Error("GOOGLE_PLAY_RTDN_LEASE_LOST");
     assertBillingEnvironment(snap.data(), environment);
+    if (action.kind === "refund_review" && now + Date.now() - started >= action.reviewDeadlineAt) throw new Error("GOOGLE_PLAY_REVIEW_DEADLINE");
   };
   try {
     const classified = rtdnClassified(action.classified);
-    if (purchaseTokenHash(classified.purchaseToken) !== action.tokenHash) throw new Error("GOOGLE_PLAY_RTDN_TOKEN_MISMATCH");
+    if (classified.kind !== "refund_review" && purchaseTokenHash(classified.purchaseToken) !== action.tokenHash) throw new Error("GOOGLE_PLAY_RTDN_TOKEN_MISMATCH");
     // Unknown token owners can become known when direct verification restores
     // the purchase; bounded retries must not fabricate ownership from RTDN.
-    if (!action.uid) throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
+    if (!action.uid && classified.kind !== "voided") throw new Error("RTDN_PURCHASE_OWNER_UNKNOWN");
     await Promise.race([
-      processRtdnPurchase({ db, packageName: action.packageName, classified, playApi, fieldValue, environment, transactionGuard, signal: controller.signal }),
+      processRtdnPurchase({ db, packageName: action.packageName, classified, playApi, fieldValue, environment, transactionGuard, signal: controller.signal, reviewLease: true }),
       new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); const e = new Error("GOOGLE_PLAY_RTDN_TIMEOUT"); e.code = "PROVIDER_TIMEOUT"; reject(e); }, timeoutMs); }),
     ]);
     await db.runTransaction(async tx => {
@@ -450,11 +494,76 @@ async function replayRtdn({ db, ref, playApi, fieldValue, environment, now, time
       const classification = classifyBillingProviderError(error);
       const ownerUnknown = error.message === "RTDN_PURCHASE_OWNER_UNKNOWN";
       const terminal = action.attempts >= MAX_ATTEMPTS || (!classification.retryable && !ownerUnknown);
-      const next = terminal ? 0 : now + billingRetryDelay(action.attempts, ref.id);
+      const next = terminal ? 0 : Math.min(now + billingRetryDelay(action.attempts, ref.id), action.kind === "refund_review" ? action.reviewDeadlineAt : Infinity);
       tx.set(ref, { state: terminal ? "review_required" : "pending", reason: action.attempts >= MAX_ATTEMPTS ? "max_attempts" : terminal ? "permanent_failure" : "retry", lastError: ownerUnknown ? "OWNER_UNRESOLVED" : classification.code, nextAttemptAt: next, recoveryAt: next, leaseId: null, leaseUntil: 0, updatedAt: now }, { merge: true });
     });
     return { state: (await ref.get()).data()?.state || "missing", error: error.message === "RTDN_PURCHASE_OWNER_UNKNOWN" ? "OWNER_UNRESOLVED" : classifyBillingProviderError(error).code };
   } finally { clearTimeout(timer); }
+}
+
+// Authorized direct RTDN processing also uses the durable lease, cap and timeout.
+export async function executeGooglePlayRtdnEvent({ db, eventKey, playApi, fieldValue, environment = billingEnvironment(), now = Date.now(), timeoutMs = 15000 }) {
+  environment = billingEnvironment(environment);
+  if (!validId(eventKey) || !Number.isFinite(now) || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 15000) throw new Error("GOOGLE_PLAY_RTDN_RETRY_INVALID");
+  return replayRtdn({ db, ref: db.collection("googlePlayRtdnRetries").doc(eventKey), playApi, fieldValue, environment, now, timeoutMs, respectSchedule: true });
+}
+
+// One explicit private maintenance pass, never an arbitrary registry/global scan.
+// Cursor carries its owner/package/environment/time-window fence across pages.
+export async function reconcileGooglePlayVoidedPurchases({ db, playApi, packageName, environment = billingEnvironment(), uid = null, startTimeMillis, endTimeMillis,
+  cursor = null, limit = 20, budgetMs = 25000, now = Date.now(), enabled = false } = {}) {
+  environment = billingEnvironment(environment);
+  if (enabled !== true) return { disabled: true, scanned: 0, reconciled: 0, nextCursor: null, results: [] };
+  if (typeof packageName !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageName)
+    || (uid !== null && !validId(uid)) || !Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(budgetMs) || budgetMs < 1 || budgetMs > 25000
+    || !Number.isSafeInteger(now) || !Number.isSafeInteger(startTimeMillis) || !Number.isSafeInteger(endTimeMillis)
+    || startTimeMillis < now - 30 * 86400000 || endTimeMillis > now || startTimeMillis >= endTimeMillis) throw new Error("GOOGLE_PLAY_VOID_QUERY_INVALID");
+  const scope = purchaseTokenHash(JSON.stringify([environment, packageName, uid, startTimeMillis, endTimeMillis]));
+  if (cursor !== null && (cursor.scope !== scope || typeof cursor.token !== "string" || !cursor.token || cursor.token.length > 4096)) throw new Error("GOOGLE_PLAY_VOID_CURSOR_INVALID");
+  const started = Date.now(), controller = new AbortController(); let timer;
+  try {
+    const page = await Promise.race([playApi.listVoidedPurchases(packageName, { startTime: String(startTimeMillis), endTime: String(endTimeMillis), maxResults: String(limit), ...(cursor ? { token: cursor.token } : {}) }, { signal: controller.signal }),
+      new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error("GOOGLE_PLAY_VOID_QUERY_TIMEOUT")); }, Math.min(15000, budgetMs)); })]);
+    clearTimeout(timer);
+    if (!Array.isArray(page.voidedPurchases || []) || (page.voidedPurchases || []).length > limit) throw new Error("GOOGLE_PLAY_VOID_QUERY_INVALID");
+    const results = [];
+    for (const item of page.voidedPurchases || []) {
+      if (Date.now() - started >= budgetMs) return { disabled: false, scanned: results.length, reconciled: results.filter(r => r.state === "revoked").length, nextCursor: cursor, repeatPage: true, results };
+      try {
+        if (!Number.isFinite(Number(item.voidedTimeMillis)) || Number(item.voidedTimeMillis) < startTimeMillis || Number(item.voidedTimeMillis) > endTimeMillis
+          || typeof item.purchaseToken !== "string" || !item.purchaseToken || item.purchaseToken.length > 4096) throw new Error("GOOGLE_PLAY_VOID_QUERY_INVALID");
+        const owner = await db.collection("googlePlayPurchaseTokens").doc(purchaseTokenHash(item.purchaseToken)).get();
+        if (owner.exists) assertBillingEnvironment(owner.data(), environment);
+        if (uid && owner.data()?.uid !== uid) { results.push({ state: "skipped", reason: "owner_scope" }); continue; }
+        const productId = owner.data()?.productId;
+        // API does not return productType: resolve only from durable SKU registry.
+        if (!Object.values(GOOGLE_PLAY_SKUS).includes(productId)) {
+          // Confirmed API void with unknown legacy product still needs an order
+          // barrier; never let a later first claim resurrect it. No UID guessing.
+          if (typeof item.orderId !== "string" || !item.orderId || item.orderId.length > 512) throw new Error("GOOGLE_PLAY_VOID_QUERY_INVALID");
+          const orderRef = googlePlayOrderRef(db, environment, packageName, item.orderId);
+          const auditRef = db.collection("googlePlayReconciliation").doc(purchaseTokenHash(JSON.stringify([environment, packageName, item.orderId, "unresolved_void"])));
+          await db.runTransaction(async tx => {
+            const [order, audit] = await Promise.all([tx.get(orderRef), tx.get(auditRef)]);
+            if (order.exists && !order.data().accountDeleted) assertGooglePlayOrder(order.data(), { environment, packageName, productId: order.data().productId, orderId: item.orderId });
+            if (audit.exists) return;
+            if (!order.exists) tx.create(orderRef, { uid: null, environment, packageName, orderId: item.orderId, tokenHash: purchaseTokenHash(item.purchaseToken), state: "unresolved_void", updatedAt: now });
+            else if (!order.data().accountDeleted && !["revoked", "expired", "partial_review", "unresolved_void"].includes(order.data().state)) tx.set(orderRef, { state: "unresolved_void", updatedAt: now }, { merge: true });
+            tx.create(auditRef, { uid: null, environment, packageName, orderId: item.orderId, tokenHash: purchaseTokenHash(item.purchaseToken), kind: "voided", state: "review_required", reason: "product_unresolved", createdAt: now });
+          });
+          results.push({ state: "review_required", reason: "product_unresolved" }); continue;
+        }
+        const partial = item.voidedQuantity != null;
+        results.push(await reconcileGooglePlayVoidedPurchase({ db, packageName, environment, uid, now, classified: {
+          kind: "voided", action: "voided", purchaseToken: item.purchaseToken, orderId: item.orderId, productType: productId === GOOGLE_PLAY_SKUS.subscription ? 1 : 2,
+          refundType: partial ? 2 : 1, voidedReason: item.voidedReason,
+        } }));
+      } catch (error) { results.push({ state: "review_required", error: classifyBillingProviderError(error).code }); }
+    }
+    const token = page.tokenPagination?.nextPageToken;
+    if (token != null && (typeof token !== "string" || token.length > 4096)) throw new Error("GOOGLE_PLAY_VOID_CURSOR_INVALID");
+    return { disabled: false, scanned: results.length, reconciled: results.filter(r => r.state === "revoked").length, nextCursor: token ? { scope, token } : null, results };
+  } finally { clearTimeout(timer); controller.abort(); }
 }
 
 export async function recoverGooglePlayRtdnEvents({ db, playApi, fieldValue, environment = billingEnvironment(), shard, enabled = process.env.GOOGLE_PLAY_BILLING_ENABLED === "true" && process.env.GOOGLE_PLAY_RTDN_ENABLED === "true", limit = 20, concurrency = 4, budgetMs = 25000, now = Date.now() } = {}) {

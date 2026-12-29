@@ -48,7 +48,7 @@ test('all infrastructure entrypoints default dry-run and locked apply invokes ze
   ]) { const r = run(cmd, args, extra); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /DRY RUN/); }
   for (const args of [['--apply'], ['--apply', '--commerce']]) { const r = run('bash', ['scripts/deploy-shelf-ready.sh', ...args]); assert.notEqual(r.status, 0); assert.match(r.stderr, /CLOUD_SPEND_LOCKED|CLOUD_BUDGET_APPROVAL_REQUIRED/); }
   assert.equal(fs.existsSync(record), false);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'plan/staging-scheduler.json'))).length, 129);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'plan/staging-scheduler.json'))).length, 130);
 });
 
 test('template review is explicit but complete inputs and approvals fail closed', () => {
@@ -84,10 +84,11 @@ test('fingerprints and platform key restrictions require actual shaped owner inp
 test('scheduler creates independent story and billing executors for every shard and separate snapshot, never replay', () => {
   const c = approvedConfig();
   for (const environment of ['staging', 'production']) {
-    const jobs = schedulerJobs(c, environment); assert.equal(jobs.length, 129); assert.equal(new Set(jobs.map(j => j.id)).size, 129);
+    const jobs = schedulerJobs(c, environment); assert.equal(jobs.length, 130); assert.equal(new Set(jobs.map(j => j.id)).size, 130);
     const bodies = jobs.map(j => JSON.parse(Buffer.from(j.httpTarget.body, 'base64')));
     for (const executor of ['story-recovery', 'billing-outbox']) assert.deepEqual(bodies.filter(b => b.executor === executor).map(b => b.recoveryShard), Array.from({ length: 64 }, (_, i) => i));
     assert.equal(bodies.filter(b => b.executor === 'queue-snapshot').length, 1);
+    assert.deepEqual(bodies.filter(b => b.executor === 'billing-voided'), [{ environment, executor: 'billing-voided', limit: 100 }]);
     for (const j of jobs) { assert.equal(j.httpTarget.httpMethod, 'POST'); assert.equal(j.httpTarget.uri, `${c.environments[environment].workerUrl}/internal/recovery/run`); assert.equal(j.httpTarget.oidcToken.audience, c.environments[environment].workerUrl); assert.equal(j.httpTarget.oidcToken.serviceAccountEmail, c.environments[environment].schedulerServiceAccount); assert.equal(j.attemptDeadline, '180s'); assert.doesNotMatch(JSON.stringify(j), /replay|dlq/i); }
   }
 });
@@ -103,7 +104,7 @@ test('service config preserves strict Auth/AppCheck, Flash/helper budget default
       assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
       assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
       assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-      assert.equal(vars.AI_STORY_MAX_GBP, '0.01');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.055');
       assert.equal(vars.AI_GBP_PER_USD, '0.85');
       assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       assert.equal(vars.RECOVERY_REPLAY_SERVICE_ACCOUNT, c.environments[environment].replayServiceAccount); assert.equal(vars.STORY_QUEUE_ENABLED, 'true');
@@ -126,7 +127,10 @@ test('all environment examples match shelf model/budget defaults and keep billin
       assert.equal(example[key], vars[key], `${file}: ${key}`);
     }
     assert.match(source, /Explicit budgeting estimate only, not market FX or a provider GBP invoice rate/);
-    assert.match(source, /BLOCKED: 4096 Flash output tokens alone estimate GBP 0\.0313344 before inputs\/helpers/);
+    assert.match(source, /Shared per-user UTC monthly allocation ceiling: GBP 1\.65 across 30 stories/);
+    assert.match(source, /Writer-only output estimate GBP 0\.0313344 fits 5\.5p, NOT a full generated-story promise/);
+    assert.match(source, /Output-only mandatory\/selected estimates GBP 0\.0419509\/0\.0525674 fit 5\.5p before inputs/);
+    assert.match(source, /BLOCKED: full-input mandatory\/selected envelopes GBP 0\.10044178\/0\.12776996 exceed 5\.5p/);
   }
 });
 
@@ -172,7 +176,7 @@ test('queue REST create/update uses documented retry duration fields and never c
 
 test('Scheduler REST patches existing jobs without duplication, refuses paused state and never treats403 as absence', async () => {
   const c = approvedConfig(); const cloud = fakeCloud(method => method === 'GET' ? { state: 'ENABLED' } : {});
-  await upsertSchedulers(cloud, c, 'staging'); assert.equal(cloud.calls.filter(a => a.method === 'PATCH').length, 129); assert.equal(cloud.calls.filter(a => a.method === 'POST').length, 0);
+  await upsertSchedulers(cloud, c, 'staging'); assert.equal(cloud.calls.filter(a => a.method === 'PATCH').length, 130); assert.equal(cloud.calls.filter(a => a.method === 'POST').length, 0);
   const paused = fakeCloud(() => ({ state: 'PAUSED' })); await assert.rejects(upsertSchedulers(paused, c, 'staging'), /PAUSED/); assert.equal(paused.calls.length, 1);
   const denied = fakeCloud(() => { const e = new Error('denied'); e.status = 403; throw e; }); await assert.rejects(getOrMissing(denied, 'https://fixture'), /denied/);
 });

@@ -130,6 +130,7 @@ export function schedulerJobs(config, environment) {
   const make = (id, body) => ({ id: `shelf-${environment}-${id}`, schedule: '*/5 * * * *', timeZone: 'Etc/UTC', httpTarget: { uri: `${c.workerUrl}/internal/recovery/run`, httpMethod: 'POST', headers: { 'Content-Type': 'application/json' }, body: Buffer.from(JSON.stringify({ environment, ...body })).toString('base64'), oidcToken: { serviceAccountEmail: c.schedulerServiceAccount, audience: c.workerUrl } }, attemptDeadline: '180s', retryConfig: { retryCount: 3, minBackoffDuration: '10s', maxBackoffDuration: '60s', maxDoublings: 2 } });
   for (const executor of ['story-recovery', 'billing-outbox']) for (let recoveryShard = 0; recoveryShard < RECOVERY_SHARDS; recoveryShard++) jobs.push(make(`${executor}-${recoveryShard}`, { executor, recoveryShard, limit: 20 }));
   jobs.push(make('queue-snapshot', { executor: 'queue-snapshot', limit: 20 }));
+  jobs.push(make('billing-voided', { executor: 'billing-voided', limit: 100 }));
   for (const job of jobs) {
     const body = JSON.parse(Buffer.from(job.httpTarget.body, 'base64').toString('utf8'));
     if (Number.isInteger(body.recoveryShard)) job.schedule = `${(body.recoveryShard + (body.executor === 'billing-outbox' ? 2 : 0)) % 5}-59/5 * * * *`;

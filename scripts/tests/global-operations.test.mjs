@@ -12,6 +12,7 @@ import { createStoryRecoveryExecutor } from "../../services/story-recovery.js";
 import { assertUid, assertDocumentId, assertOwnedChild } from "../../services/security-contracts.js";
 import { cancelGooglePlayAccountSubscriptions } from "../../services/account-subscriptions.js";
 import { createJobCostReservation } from "../../services/story-cost-budget.js";
+import { googlePlayOrderRef } from "../../services/google-play-entitlements.js";
 
 // Never import server.js: its boot dispatchers can contact deployed services.
 // Extract unchanged production functions/handlers and supply only local dependencies.
@@ -29,13 +30,13 @@ function functionSource(name) {
 function context(overrides = {}) {
   const logs = [];
   const c = vm.createContext({ console, crypto, Date, RUNTIME_LIMITS, acquireGenerationSlot, recoveryShardFor, createStoryRecoveryExecutor, createJobCostReservation, assertUid, assertDocumentId, assertOwnedChild, dispatchRecoveredPendingJob: async () => false, INSTANCE_ID: "operations-worker", JOB_LEASE_MS: 45000, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
-    cancelGooglePlayAccountSubscriptions, googlePlayApi: {}, process: { env: { GOOGLE_PLAY_BILLING_ENABLED: "false" } },
+    cancelGooglePlayAccountSubscriptions, googlePlayOrderRef, googlePlayApi: {}, process: { env: { GOOGLE_PLAY_BILLING_ENABLED: "false" } },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: "jobs", USER_RATE_COLLECTION: "userRateLimits",
     USER_LOCKS_COLLECTION: "generationLocks", RUNTIME_ENVIRONMENT: "production", JOB_STALE_MS: 1000,
     JOB_HEARTBEAT_MS: 100000, processingJobs: new Set(), jobStore: new Map(),
     logEvent: message => logs.push(message), releaseGenerationLock: async () => {},
     hasFirebaseAdminConfigured: () => true, ...overrides });
-  for (const name of ["billingLedgerRef", "billingProfileRef", "readBillingBuckets", "idempotencyDocId", "consumeStory", "refundStory", "generateWithTimeout", "failJob", "loadJob", "sweepStalePendingJobs", "processFirestoreJob", "requireAiAuth", "requireAppCheck"]) {
+  for (const name of ["billingLedgerRef", "billingProfileRef", "readBillingBuckets", "idempotencyDocId", "consumeStory", "refundStory", "retireGooglePlayFraudRecords", "generateWithTimeout", "failJob", "loadJob", "sweepStalePendingJobs", "processFirestoreJob", "requireAiAuth", "requireAppCheck"]) {
     vm.runInContext(`${name} = (${functionSource(name)});`, c);
   }
   Object.assign(c, overrides);
@@ -118,7 +119,10 @@ async function emulator() {
   const { initializeApp } = await import("firebase-admin/app");
   const admin = await import("firebase-admin/firestore");
   FieldValue = admin.FieldValue;
-  const projectId = "demo-saint-angels-operations";
+  // A canceled or parallel test process must not leave locks in this run's
+  // cleanup namespace. This remains a demo-only project on the same loopback
+  // emulator; every original assertion still uses real Rules/transactions.
+  const projectId = `demo-saint-angels-operations-${process.pid}`;
   const app = initializeApp({ projectId }, "operations-local-emulator");
   adminDb = admin.getFirestore(app);
   // The Admin SDK checks instanceof Promise. VM async callbacks have a
@@ -276,8 +280,22 @@ emuTest("actual deletion removes nested child profiles and everlasting thread da
 emuTest("actual deletion removes owned Google Play entitlement events", async db => {
   await seedUser(db, "owner-a", { starterCredits: 0 });
   await db.doc("googlePlayEntitlements/a-event").set({ uid: "owner-a", orderId: "synthetic-order" });
+  const tokenHash = crypto.createHash("sha256").update("synthetic-token").digest("hex");
+  for (const collection of ["googlePlayPurchaseTokens", "googlePlayOrders"]) {
+    await db.doc(`${collection}/a-barrier`).set({ uid: "owner-a", environment: "production", tokenHash,
+      packageName: "com.saintangelsstories.app", productId: "monthly_subscription_599", purchaseToken: "synthetic-private-token",
+      orderId: "synthetic-order", accountId: "synthetic-account", childName: "synthetic-child", state: "revoked" });
+    await db.doc(`${collection}/b-private`).set({ uid: "owner-b", purchaseToken: "other-private-token" });
+  }
   const { res } = await deletion(db, "owner-a"); assert.equal(res.code, 200);
   assert.equal((await db.doc("googlePlayEntitlements/a-event").get()).exists, false, "owned entitlement event is outside current deletion collection list");
+  for (const collection of ["googlePlayPurchaseTokens", "googlePlayOrders"]) {
+    const marker = (await db.doc(`${collection}/a-barrier`).get()).data();
+    assert.deepEqual(Object.keys(marker).sort(), ["uid", "environment", "accountDeleted", "retiredAt", "tokenHash", "packageName", "productId"].sort());
+    assert.equal(marker.uid, null); assert.equal(marker.accountDeleted, true); assert.equal(marker.tokenHash, tokenHash);
+    assert.equal((await db.collection(collection).where("uid", "==", "owner-a").get()).size, 0);
+    assert.equal((await db.doc(`${collection}/b-private`).get()).data().purchaseToken, "other-private-token");
+  }
 });
 
 emuTest("actual deletion payment failure preserves Auth and data for retry without a payment call", async db => {

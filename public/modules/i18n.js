@@ -7,6 +7,7 @@
 import { SETTINGS_EXTRA_STRINGS, UI_LANGUAGE_NAMES } from "./settings-i18n.js";
 
 import { RUNTIME_CATALOG } from "./runtime-catalog.js";
+import { COMMERCIAL_LEGAL_CATALOG } from "./commercial-legal-catalog.js";
 
 export const LS_LANG_KEY = "dt-lang";
 
@@ -2082,6 +2083,7 @@ SUPPORTED_LANGUAGES.forEach((lang) => {
 // error, purchase, confirmation or navigation messages to make key counts match.
 for (const locale of SUPPORTED_LANGUAGES) {
   Object.assign(UI_STRINGS[locale], RUNTIME_CATALOG[locale]);
+  Object.assign(UI_STRINGS[locale], COMMERCIAL_LEGAL_CATALOG[locale]);
 }
 
 export function getLanguageLabel(code, displayLanguage = getCurrentLanguage()) {

@@ -10,6 +10,7 @@ import { recoveryShardFor } from '../../services/job-shards.js';
 import { normalizeContentLanguage } from '../../public/modules/story-locale.js';
 import { assertDocumentId, assertUid, assertOwnedChild } from '../../services/security-contracts.js';
 import { controlEverlastingThread } from '../../services/thread-controls.js';
+import { googlePlayOrderRef } from '../../services/google-play-entitlements.js';
 import { startSecurityRulesEmulator } from './helpers/shelf-security-emulator.mjs';
 
 // Do not import server.js: boot creates real clients/dispatchers. Execute exact
@@ -35,7 +36,7 @@ function production(db, overrides = {}) {
   const context = vm.createContext({
     crypto, Date, Math, Number, String, Object, Array, Set, Map, Buffer, console,
     RUNTIME_LIMITS, FieldValue, recoveryShardFor, normalizeContentLanguage,
-    assertDocumentId, assertUid, assertOwnedChild,
+    assertDocumentId, assertUid, assertOwnedChild, googlePlayOrderRef,
     STAGING_TEST_CREDITS_ENABLED: false, RUNTIME_ENVIRONMENT: 'production',
     JOBS_COLLECTION: 'jobs', USER_LOCKS_COLLECTION: 'generationLocks',
     INSTANCE_ID: 'synthetic-integration-worker', JOB_LEASE_MS: 300000,

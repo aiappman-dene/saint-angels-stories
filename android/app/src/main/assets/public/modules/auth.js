@@ -289,7 +289,7 @@ export function deleteAccount() {
     showToast(t("alert_delete_logged_in"), "error");
     return;
   }
-  if (window.requireParentalGate && !window.requireParentalGate("static_gate_action_deletion")) return;
+  if (typeof window.requireParentalGate !== "function" || window.requireParentalGate("static_gate_action_deletion") !== true) return;
   const input = document.getElementById("deletePasswordInput");
   const errEl = document.getElementById("deleteModalError");
   const btn   = document.getElementById("deleteModalConfirmBtn");
