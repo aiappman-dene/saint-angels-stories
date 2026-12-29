@@ -121,8 +121,8 @@
       "size": 64115
     },
     "index.html": {
-      "sha256": "f7a0d5478a8010d214bf701c86984e7fe5755b89088d175cab1c2e9cf6aa98c8",
-      "size": 77796
+      "sha256": "285ec85c22560ee215bd8b8da0c8f3ebc9776dada18ae33d5b88e58a09f62c30",
+      "size": 78205
     },
     "manifest.json": {
       "sha256": "55b02d20a64bea8b7963900f5b89bde4972ef0ba54ae4bf9f89fbd527535f8c7",
@@ -145,8 +145,8 @@
       "size": 27189
     },
     "modules/commercial-legal-catalog.js": {
-      "sha256": "6dc61521e4dbb8b54b708016560443f88be7b212c8bab0277d9e1ed06e533238",
-      "size": 100725
+      "sha256": "736c459ed07ba9d04d6f0ff5665b4c1c75bf092f6a3e38979c194ade7dbd5ff6",
+      "size": 107231
     },
     "modules/everlasting-engine.js": {
       "sha256": "5a4114ba6c334bb6c75a0c556b2c6f50a433aa0db00ce342264cb4dd1c068650",
@@ -269,8 +269,8 @@
       "size": 7624
     },
     "terms.html": {
-      "sha256": "12b636af1e1d5c10fcafaea8e4583220a0a926df454598501215cc682083f123",
-      "size": 3602
+      "sha256": "7deb1fac6be7483ad4dc1beb818fbc87936997cb3424a641d1860582c4bcf8fb",
+      "size": 4011
     },
     "trust.html": {
       "sha256": "c49f603e634d7b6f2005b44a5112b307654e6b80eefeb9ae26f8a08fdf87e4ba",

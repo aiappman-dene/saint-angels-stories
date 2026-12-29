@@ -1,59 +1,54 @@
 /**
- * Budget Guard
- *
- * Tracks estimated monthly AI spend in memory and blocks generation
- * if the emergency threshold is reached. Resets on server restart —
- * set a proper billing alert in Google Gemini dashboard as the primary guard.
- *
- * addSpend(amount) records conservative attempted-call reservations from the
- * story-cost budget. Durable per-job/user limits live in story-cost-budget.js;
- * this process-local counter is telemetry/an optional emergency override only.
+ * Process-local AI cost telemetry, not an admission or emergency shutdown gate.
+ * The user-selected story/month targets are warning-only. Legacy emergency
+ * threshold configuration also emits a warning and never rejects a request.
+ * Durable, lease-fenced story accounting lives in story-cost-budget.js.
+ * Deployment/live-cloud authorisation remains independently enforced.
  */
 
 let monthlySpend = 0;
 let spendResetAt = startOfMonth();
 
-function configuredEmergencyLimit() {
-  const value = Number(process.env.AI_EMERGENCY_SHUTDOWN_SPEND_USD);
+function configuredWarningLimit() {
+  const value = Number(process.env.AI_COST_WARNING_SPEND_USD ?? process.env.AI_EMERGENCY_SHUTDOWN_SPEND_USD);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function startOfMonth() {
   const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
 }
 
-/**
- * Add conservatively allocated spend (USD), including failed/unknown attempts.
- * @param {number} amount - Estimated cost in USD
- */
-export function addSpend(amount) {
-  // Auto-reset at month boundary
-  if (Date.now() >= spendResetAt + 31 * 24 * 60 * 60 * 1000) {
+function refreshMonth() {
+  const current = startOfMonth();
+  if (current !== spendResetAt) {
     monthlySpend = 0;
-    spendResetAt = startOfMonth();
+    spendResetAt = current;
   }
-  monthlySpend += amount;
+}
+
+/** Record conservative attempted spend, including failed/unknown attempts. */
+export function addSpend(amount) {
+  refreshMonth();
+  if (typeof amount === "number" && Number.isFinite(amount) && amount >= 0) monthlySpend += amount;
 }
 
 export function getMonthlySpend() {
+  refreshMonth();
   return monthlySpend;
 }
 
-/**
- * Express middleware. Normal access is controlled by authenticated
- * entitlements, atomic credit ledgers and route rate limits. A shutdown is
- * available only as an explicitly configured emergency override; spend is
- * otherwise telemetry for monitoring and alerting.
- */
+/** Cost alone never rejects an authenticated, otherwise eligible request. */
 export function budgetGuard(req, res, next) {
-  const limit = configuredEmergencyLimit();
+  refreshMonth();
+  const limit = configuredWarningLimit();
   if (limit !== null && monthlySpend >= limit) {
-    console.error(`[BUDGET_GUARD] Emergency override reached: $${monthlySpend.toFixed(2)} / $${limit.toFixed(2)}`);
-    return res.status(503).json({
-      error: "Story generation temporarily unavailable. Please try again later.",
-      reason: "budget_limit",
-    });
+    const environment = process.env.STORY_ENVIRONMENT === "staging" ? "staging" : "production";
+    try {
+      console.warn(JSON.stringify({ event: "story.cost_warning", severity: "WARNING", environment,
+        scope: "process_month", policy: "warning_only", estimatedSpendUsd: monthlySpend,
+        warningTargetUsd: limit, monthKey: new Date(spendResetAt).toISOString().slice(0, 7) }));
+    } catch { /* A telemetry sink failure must not reject or lose a story. */ }
   }
   next();
 }

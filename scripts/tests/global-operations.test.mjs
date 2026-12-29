@@ -12,7 +12,7 @@ import { createStoryRecoveryExecutor } from "../../services/story-recovery.js";
 import { assertUid, assertDocumentId, assertOwnedChild } from "../../services/security-contracts.js";
 import { cancelGooglePlayAccountSubscriptions } from "../../services/account-subscriptions.js";
 import { createJobCostReservation } from "../../services/story-cost-budget.js";
-import { googlePlayOrderRef } from "../../services/google-play-entitlements.js";
+import { googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked, verifyAndGrantPurchase, processRtdnPurchase, purchaseTokenHash } from "../../services/google-play-entitlements.js";
 
 // Never import server.js: its boot dispatchers can contact deployed services.
 // Extract unchanged production functions/handlers and supply only local dependencies.
@@ -30,7 +30,7 @@ function functionSource(name) {
 function context(overrides = {}) {
   const logs = [];
   const c = vm.createContext({ console, crypto, Date, RUNTIME_LIMITS, acquireGenerationSlot, recoveryShardFor, createStoryRecoveryExecutor, createJobCostReservation, assertUid, assertDocumentId, assertOwnedChild, dispatchRecoveredPendingJob: async () => false, INSTANCE_ID: "operations-worker", JOB_LEASE_MS: 45000, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
-    cancelGooglePlayAccountSubscriptions, googlePlayOrderRef, googlePlayApi: {}, process: { env: { GOOGLE_PLAY_BILLING_ENABLED: "false" } },
+    cancelGooglePlayAccountSubscriptions, googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked, googlePlayApi: {}, process: { env: { GOOGLE_PLAY_BILLING_ENABLED: "false" } },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: "jobs", USER_RATE_COLLECTION: "userRateLimits",
     USER_LOCKS_COLLECTION: "generationLocks", RUNTIME_ENVIRONMENT: "production", JOB_STALE_MS: 1000,
     JOB_HEARTBEAT_MS: 100000, processingJobs: new Set(), jobStore: new Map(),
@@ -408,4 +408,52 @@ emuTest("sweeper rechecks environment on fresh transaction snapshot after query 
   finally { db.runTransaction = transaction; }
   const job = (await ref.get()).data(); assert.equal(job.status, "pending"); assert.equal(job.environment, "staging");
   assert.equal((await db.doc("users/owner-a").get()).data().starterCredits, 0);
+});
+
+emuTest("actual concurrent proportional subscription refunds commit one cumulative audit and preserve unrelated credits", async db => {
+  const uid = "financial-owner", packageName = "com.saintangelsstories.app", orderId = "GPA.EMULATOR..0", purchaseToken = "LOCAL_EMULATOR_PURCHASE";
+  await seedUser(db, uid, { monthlyRemaining: 0, starterCredits: 6, bonusCredits: 8, testCredits: 5 });
+  let events = [{ createTime: "2026-12-28T00:00:01Z", processTime: "2026-12-28T00:01:01Z", state: "PROCESSED_SUCCESSFULLY", refundDetails: { total: { currencyCode: "GBP", units: "5", nanos: 0 } } }];
+  const playApi = {
+    getSubscription: async () => ({ subscriptionState: "SUBSCRIPTION_STATE_ACTIVE", acknowledgementState: "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED", lineItems: [{ productId: "monthly_subscription_599", latestSuccessfulOrderId: orderId, expiryTime: "2098-01-01T00:00:00Z" }] }),
+    getOrder: async () => ({ orderId, purchaseToken, state: "PARTIALLY_REFUNDED", lineItems: [{ productId: "monthly_subscription_599" }], total: { currencyCode: "GBP", units: "10", nanos: 0 }, orderHistory: { partialRefundEvents: events } }),
+  };
+  const verify = () => verifyAndGrantPurchase({ db, uid, packageName, productId: "monthly_subscription_599", purchaseToken, purchaseType: "subscription", playApi, environment: "production" });
+  await verify();
+  await db.doc(`users/${uid}/billing/ledger`).update({ monthlyRemaining: 17 });
+  await db.doc(`users/${uid}`).update({ monthlyRemaining: 17 });
+  const refund = (full = false) => processRtdnPurchase({ db, packageName, environment: "production", playApi,
+    classified: { kind: "voided", purchaseToken, orderId, productType: 1, refundType: full ? 1 : 2 } });
+  await Promise.all(Array.from({ length: 4 }, () => refund()));
+  let ledger = (await db.doc(`users/${uid}/billing/ledger`).get()).data();
+  assert.equal(ledger.monthlyRemaining, 9); assert.equal(ledger.starterCredits, 6); assert.equal(ledger.bonusCredits, 8); assert.equal(ledger.testCredits, 5);
+  assert.equal((await db.collection("googlePlayReconciliation").get()).size, 1);
+  events = [...events, { createTime: "2026-12-28T00:00:02Z", processTime: "2026-12-28T00:01:02Z", state: "PROCESSED_SUCCESSFULLY", refundDetails: { total: { currencyCode: "GBP", units: "2", nanos: 500000000 } } }];
+  await Promise.all(Array.from({ length: 4 }, () => refund()));
+  assert.equal((await db.doc(`users/${uid}/billing/ledger`).get()).data().monthlyRemaining, 5);
+  await Promise.all(Array.from({ length: 4 }, () => refund(true)));
+  ledger = (await db.doc(`users/${uid}/billing/ledger`).get()).data();
+  assert.equal(ledger.monthlyRemaining, 0); assert.equal(ledger.bonusCredits, 8); assert.equal(ledger.starterCredits, 6); assert.equal(ledger.testCredits, 5);
+  await assert.rejects(verify(), /PURCHASE_REVOKED/);
+  const order = (await googlePlayOrderRef(db, "production", packageName, orderId).get()).data();
+  assert.equal(order.refundUnusedBasis, 17); assert.equal(order.state, "revoked");
+});
+
+emuTest("actual historic starter refund deterministically migrates pooled credits once without reclaiming unrelated balances", async db => {
+  const uid = "historic-owner", packageName = "com.saintangelsstories.app", orderId = "GPA.EMULATOR.A", purchaseToken = "LOCAL_HISTORIC_PURCHASE";
+  await seedUser(db, uid, { starterCredits: 0, bonusCredits: 7, testCredits: 5, monthlyRemaining: 9 });
+  const playApi = { getProduct: async () => ({ productId: "starter_3_stories_099", orderId, purchaseState: 0, consumptionState: 1, quantity: 1, refundableQuantity: 1 }) };
+  await verifyAndGrantPurchase({ db, uid, packageName, productId: "starter_3_stories_099", purchaseToken, purchaseType: "topup", playApi, environment: "production" });
+  await db.doc(`users/${uid}/billing/ledger`).update({ starterAllocations: [], starterCredits: 4 });
+  await db.doc(`users/${uid}`).update({ starterCredits: 4 });
+  const second = purchaseTokenHash("LOCAL_HISTORIC_SECOND");
+  await db.doc(`googlePlayPurchaseTokens/${second}`).set({ uid, tokenHash: second, environment: "production", packageName, productId: "starter_3_stories_099", purchaseType: "topup", lastSuccessfulOrderId: "GPA.EMULATOR.Z", originalGrant: 3 });
+  const refund = () => processRtdnPurchase({ db, packageName, environment: "production", playApi,
+    classified: { kind: "voided", purchaseToken, orderId, productType: 2, refundType: 1 } });
+  await Promise.all(Array.from({ length: 4 }, refund));
+  const ledger = (await db.doc(`users/${uid}/billing/ledger`).get()).data();
+  assert.equal(ledger.starterCredits, 2); assert.equal(ledger.bonusCredits, 7); assert.equal(ledger.testCredits, 5); assert.equal(ledger.monthlyRemaining, 9);
+  assert.deepEqual(ledger.starterAllocations.map(row => [row.orderId, row.remaining]), [[orderId, 0], ["GPA.EMULATOR.Z", 2]]);
+  assert.equal(ledger.starterAllocationMigration.historicalUsageInferred, false);
+  assert.equal((await db.collection("googlePlayReconciliation").get()).size, 1);
 });

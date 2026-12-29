@@ -8,7 +8,7 @@ import { once } from "node:events";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { googlePlayOrderRef } from "../../services/google-play-entitlements.js";
+import { googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked } from "../../services/google-play-entitlements.js";
 import { createStoryRecoveryExecutor, recoveryShardFor, RECOVERY_SHARD_COUNT, runStoryRecovery } from "../../services/story-recovery.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -86,7 +86,7 @@ function actualRefund(db, environment = "production") {
   const start = source.indexOf(`async function ${name}(`), end = source.indexOf("\n}", start);
   assert.ok(start >= 0 && end > start);
   const context = vm.createContext({ Date: { now: () => NOW }, JOBS_COLLECTION: "jobs", RUNTIME_ENVIRONMENT: environment,
-    STAGING_TEST_CREDITS_ENABLED: false, googlePlayOrderRef,
+    STAGING_TEST_CREDITS_ENABLED: false, googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked,
     process: { env: { GOOGLE_PLAY_PACKAGE_NAME: "com.saintangelsstories.app" } },
     billingLedgerRef: (database, uid) => database.doc(`users/${uid}/billing/ledger`),
     billingProfileRef: (database, uid) => database.doc(environment === "production" ? `users/${uid}` : `users/${uid}/billing/stagingProfile`),

@@ -177,7 +177,7 @@ import { cancelGooglePlayAccountSubscriptions } from "./services/account-subscri
 import { SecurityContractError, assertSafeJson, assertDocumentId, assertUid, assertOwnedChild, validateGenerationBoundary,
   validateThreadControlRequest, internalOidcRequirements, assertVerifiedInternalClaims, securityAlertRecord } from "./services/security-contracts.js";
 import { parseRtdnEnvelope, classifyRtdnEvent } from "./services/google-play-billing.js";
-import { createGooglePlayClient, verifyAndGrantPurchase, processRtdnPurchase, googlePlayOrderRef } from "./services/google-play-entitlements.js";
+import { createGooglePlayClient, verifyAndGrantPurchase, processRtdnPurchase, googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked } from "./services/google-play-entitlements.js";
 import { registerProfileLocalizationRoutes } from "./services/profile-localization.js";
 import { translateStoryContent } from "./services/story-translation.js";
 import { scoreLocalizedStoryQuality, requestedStoryCompanions } from "./services/localized-story-quality.js";
@@ -572,12 +572,28 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
       || order?.accountDeleted || ["revoked", "expired", "partial_review", "unresolved_void"].includes(order?.state)
       || (providerLinked && (!ledgerSnap.exists || !order));
     let consumed = null;
+    let starterAllocation = null, starterOrder = null;
+    const starterAllocations = googlePlayStarterAllocations(ledger);
+    // FIFO among known private receipts; unassociated pooled credits remain a
+    // distinct legacy source, never an invented purchase token/order.
+    if ((monthlyBlocked || buckets.monthlyRemaining <= 0) && buckets.starterCredits > 0) {
+      const candidate = [...starterAllocations].sort((a, b) => a.orderId.localeCompare(b.orderId)).find(r => r.remaining > 0);
+      if (candidate) {
+        const snap = await tx.get(googlePlayOrderRef(db, RUNTIME_ENVIRONMENT, packageName, candidate.orderId));
+        starterOrder = snap.data();
+        if (!starterOrder || starterOrder.accountDeleted || ["revoked", "expired", "unresolved_void", "partial_review"].includes(starterOrder.state)) throw new Error("GOOGLE_PLAY_STARTER_ORDER_UNRESOLVED");
+        if ((starterOrder.environment ?? "production") !== RUNTIME_ENVIRONMENT || starterOrder.uid !== uid || starterOrder.packageName !== packageName
+          || starterOrder.orderId !== candidate.orderId || starterOrder.tokenHash !== candidate.tokenHash) throw new Error("GOOGLE_PLAY_STARTER_ORDER_MISMATCH");
+        starterAllocation = starterAllocations.find(r => r.orderId === candidate.orderId);
+      }
+    }
     if (!monthlyBlocked && buckets.monthlyRemaining > 0) {
       tx.set(ledgerRef, { uid, monthlyRemaining: buckets.monthlyRemaining - 1, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { monthlyRemaining: buckets.monthlyRemaining - 1, storiesRemaining: buckets.monthlyRemaining - 1 }, { merge: true });
       consumed = "monthlyRemaining";
     } else if (buckets.starterCredits > 0) {
-      tx.set(ledgerRef, { uid, starterCredits: buckets.starterCredits - 1, updatedAt: Date.now() }, { merge: true });
+      if (starterAllocation) starterAllocation.remaining--;
+      tx.set(ledgerRef, { uid, starterCredits: buckets.starterCredits - 1, starterAllocations, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { starterCredits: buckets.starterCredits - 1 }, { merge: true });
       consumed = "starterCredits";
     } else if (buckets.bonusCredits > 0) {
@@ -597,7 +613,13 @@ async function consumeStory(uid, userData, db, { idempotencyKey = null, jobId = 
     tx.create(intentRef, { uid, jobId, idempotencyKey, requestFingerprint, consumed,
       consumedCycle: consumed === "monthlyRemaining" ? consumedCycle : null,
       consumedTokenHash: consumed === "monthlyRemaining" ? consumedTokenHash : null,
-      packageName: consumed === "monthlyRemaining" && providerLinked ? packageName : null,
+      packageName: (consumed === "monthlyRemaining" && providerLinked) || starterAllocation ? packageName : null,
+      starterOrderId: consumed === "starterCredits" ? starterAllocation?.orderId || null : null,
+      starterTokenHash: consumed === "starterCredits" ? starterAllocation?.tokenHash || null : null,
+      consumedRefundNumerator: (consumed === "monthlyRemaining" ? order : starterOrder)?.refundNumerator || "0",
+      consumedRefundDenominator: (consumed === "monthlyRemaining" ? order : starterOrder)?.refundDenominator || "1",
+      starterAllocationVersion: consumed === "starterCredits" ? 1 : null,
+      starterMigrationVersionAtDebit: consumed === "starterCredits" ? ledger.starterAllocationMigration?.version || 0 : null,
       status: "consumed", environment: RUNTIME_ENVIRONMENT, recoveryShard: recoveryShardFor(jobId), createdAt: Date.now() });
     if (idemRef) tx.create(idemRef, { uid, jobId, idempotencyKey, requestFingerprint, consumed, createdAt: Date.now() });
     return { ok: true, consumed, jobId };
@@ -668,11 +690,34 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
       if (order.uid !== uid && !(order.accountDeleted && order.uid == null)) throw new Error("PURCHASE_TOKEN_OWNER_MISMATCH");
       if (!tokenHash || order.tokenHash !== tokenHash) throw new Error("GOOGLE_PLAY_TOKEN_MISMATCH");
     }
-    const confirmed = monthly && (order?.accountDeleted || ["revoked", "expired"].includes(order?.state)
+    let starterOrder = null, starterRef = null, sourceAllocation = null;
+    const starterAllocations = googlePlayStarterAllocations(ledger);
+    if (consumed === "starterCredits" && intentData.starterOrderId) {
+      if (intentData.packageName !== packageName || !intentData.starterTokenHash) throw new Error("GOOGLE_PLAY_STARTER_ORDER_MISMATCH");
+      starterRef = googlePlayOrderRef(db, RUNTIME_ENVIRONMENT, packageName, intentData.starterOrderId);
+      starterOrder = (await tx.get(starterRef)).data();
+      if (!starterOrder) throw new Error("REFUND_ORDER_UNRESOLVED");
+      if ((starterOrder.environment ?? "production") !== RUNTIME_ENVIRONMENT || starterOrder.packageName !== packageName || starterOrder.orderId !== intentData.starterOrderId
+        || (starterOrder.uid !== uid && !starterOrder.accountDeleted) || starterOrder.tokenHash !== intentData.starterTokenHash) throw new Error("GOOGLE_PLAY_STARTER_ORDER_MISMATCH");
+      sourceAllocation = starterAllocations.find(r => r.orderId === intentData.starterOrderId && r.tokenHash === intentData.starterTokenHash);
+      if (!sourceAllocation && !starterOrder.accountDeleted && starterOrder.state !== "revoked") throw new Error("REFUND_STARTER_PROVENANCE_UNRESOLVED");
+    }
+    // Old jobs without a source receipt must not recreate a financially removed
+    // pooled unit. New unassociated debits carry a private versioned receipt.
+    if (consumed === "starterCredits" && !intentData.starterOrderId && intentData.starterMigrationVersionAtDebit !== 1 && ledger.starterAllocationMigration?.version === 1) throw new Error("REFUND_STARTER_PROVENANCE_UNRESOLVED");
+    const refundSource = monthly ? order : starterOrder;
+    const consumedN = BigInt(intentData.consumedRefundNumerator || "0"), consumedD = BigInt(intentData.consumedRefundDenominator || "1");
+    const sourceN = BigInt(refundSource?.refundNumerator || "0"), sourceD = BigInt(refundSource?.refundDenominator || "1");
+    const partialChanged = refundSource && sourceN > 0n && sourceN < sourceD && sourceN * consumedD > consumedN * sourceD;
+    const recoveryOrdinal = Math.max(0, Number(refundSource?.failedStoryRefundOrdinal) || 0) + 1;
+    const proportionalSuppressed = partialChanged && googlePlayRefundUnitRevoked({ refundNumerator: (sourceN * consumedD - consumedN * sourceD).toString(),
+      refundDenominator: (sourceD * (consumedD - consumedN)).toString() }, recoveryOrdinal);
+    const confirmed = (consumed === "starterCredits" && (starterOrder?.accountDeleted || ["revoked", "expired"].includes(starterOrder?.state))) || proportionalSuppressed || monthly && (order?.accountDeleted || ["revoked", "expired"].includes(order?.state)
       || (consumedCycle != null && currentCycle != null && consumedCycle === currentCycle && ["revoked", "expired"].includes(ledger.monthlyCreditState)));
     if (confirmed) {
       if (!ledgerRef) throw new Error("REFUND_JOB_ID_REQUIRED");
-      const reason = order?.accountDeleted ? "account_deleted" : ["revoked", "expired"].includes(order?.state) ? order.state : ledger.monthlyCreditState;
+      const reason = proportionalSuppressed ? "proportional_refund" : (refundSource?.accountDeleted ? "account_deleted" : ["revoked", "expired"].includes(refundSource?.state) ? refundSource.state : ledger.monthlyCreditState);
+      if (partialChanged) tx.set(monthly ? googlePlayOrderRef(db, RUNTIME_ENVIRONMENT, packageName, consumedCycle) : starterRef, { failedStoryRefundOrdinal: recoveryOrdinal }, { merge: true });
       tx.create(ledgerRef, { uid, consumed, environment: RUNTIME_ENVIRONMENT, disposition: "suppressed",
         reason, consumedCycle, consumedTokenHash: tokenHash, creditRestored: false, disposedAt: Date.now() });
       if (intent?.exists) tx.update(intentRef, { status: "refund_suppressed", refundDisposition: "suppressed", refundReason: reason, disposedAt: Date.now() });
@@ -683,6 +728,7 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
     if (monthly && consumedCycle == null && (tokenHash || ledger.monthlyCreditOrderId != null)) throw new Error("REFUND_CYCLE_UNRESOLVED");
     if (monthly && !changedCycle && ["revoked", "expired"].includes(ledger.monthlyCreditState)) throw new Error("REFUND_CYCLE_UNRESOLVED");
     if (!ledgerSnap.exists && (monthly || RUNTIME_ENVIRONMENT === "staging")) throw new Error("BILLING_LEDGER_MISSING");
+    if (partialChanged) tx.set(monthly ? googlePlayOrderRef(db, RUNTIME_ENVIRONMENT, packageName, consumedCycle) : starterRef, { failedStoryRefundOrdinal: recoveryOrdinal }, { merge: true });
     if (consumed === "oneOff" && RUNTIME_ENVIRONMENT === "production") tx.set(userRef, { oneOffAvailable: true }, { merge: true });
     else if (consumed === "stagingTestCredits" && STAGING_TEST_CREDITS_ENABLED) {
       const restored = Math.max(0, Number(ledger.stagingTestCredits ?? paidUser.stagingTestCredits ?? 0)) + 1;
@@ -691,7 +737,8 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
     }
     else if (consumed === "starterCredits") {
       const restored = Math.max(0, Number(ledger.starterCredits ?? paidUser.starterCredits ?? 0)) + 1;
-      if (ledgerSnap.exists) tx.set(billingRef, { uid, starterCredits: restored, updatedAt: Date.now() }, { merge: true });
+      if (sourceAllocation) sourceAllocation.remaining = Math.min(sourceAllocation.originalGrant, sourceAllocation.remaining + 1);
+      if (ledgerSnap.exists) tx.set(billingRef, { uid, starterCredits: restored, starterAllocations, updatedAt: Date.now() }, { merge: true });
       tx.set(paidRef, { starterCredits: restored }, { merge: true });
     }
     else if (consumed === "monthlyRemaining" || consumed === "storiesRemaining") {

@@ -18,6 +18,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { compactFramework } from "./compact-framework-prompt.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRAMEWORKS_DIR   = path.join(__dirname, "..", "production-frameworks");
@@ -153,7 +154,9 @@ export class FrameworkLoader {
   }
 
   /**
-   * Assembles the full Gemini system prompt from loaded production frameworks.
+   * Assembles reviewed model-facing rules, not repeated framework examples.
+   * Full source documents remain available via get/getAll. Changed sources use
+   * full text until reviewed, preserving new rules rather than dropping them.
    * Falls back gracefully if frameworks are incomplete.
    *
    * @returns {string|null} Assembled system prompt, or null if < 4 frameworks loaded
@@ -162,7 +165,7 @@ export class FrameworkLoader {
     if (!this._loaded) this.preload();
 
     const parts = SYSTEM_PROMPT_ORDER
-      .map((key) => this.frameworks[key])
+      .map((key) => this.frameworks[key] && compactFramework(key, this.frameworks[key]))
       .filter((content) => content && content.trim().length > 100);
 
     if (parts.length < 4) {
@@ -170,7 +173,7 @@ export class FrameworkLoader {
       return null;
     }
 
-    return `SAINT ANGELS STORIES LOCKED PRODUCTION FRAMEWORK\nVersion: 1.0.0 | Runtime: Gemini 2.5 Flash\n\n${"=".repeat(60)}\n\n${parts.join(`\n\n${"=".repeat(60)}\n\n`)}`;
+    return `SAINT ANGELS STORIES LOCKED PRODUCTION FRAMEWORK\nVersion: 1.1.0 | Runtime: Gemini 2.5 Flash\nReviewed compact model projection. CURRENT STRUCTURED STORY CONTRACT resolves legacy length, scene, companion and Everlasting examples; safety, child agency, canon, accessibility and quality gates remain mandatory.\n\n${parts.join("\n\n")}`;
   }
 
   isLoaded() {

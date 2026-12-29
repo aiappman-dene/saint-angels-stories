@@ -1,5 +1,7 @@
 # Saint Angels Stories — commercial shelf-ready handover
 
+> Historical 5.5p release at commit `13e52ac84efd16b001856fcc91dbbaefb7faabfc`. The current 10p warning-only policy and automated-refund release are documented in [SHELF-READY-HANDOVER.md](SHELF-READY-HANDOVER.md). The costs, test totals and artifacts below belong to that previous release.
+
 29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`.
 
 The commercial engineering update sets the ceiling to **5.5p per story and £1.65 per shared UTC month**. Confirmed subscription refund/revocation handling, order-aware failed-story refunds, private anti-replay records and corrected legal messages are implemented. **Commercial launch remains blocked:** the complete conservative story envelope exceeds 5.5p, some historic/partial consumable refunds lack provable credit provenance, and real provider/deployment proofs remain outstanding.

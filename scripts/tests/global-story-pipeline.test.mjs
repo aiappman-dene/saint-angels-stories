@@ -20,6 +20,7 @@ import { normalizeCritic } from '../../services/story-quality-passes.js';
 import { normalizeStoryResult } from '../../services/ai-service.js';
 import { createStoryTaskPayload, taskNameFor } from '../../services/story-task-contract.js';
 import { createPipelineContext, serverFunction } from '../test-helpers/active-story-pipeline.mjs';
+import { googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked } from '../../services/google-play-entitlements.js';
 import { createJobCostReservation } from '../../services/story-cost-budget.js';
 
 // Production functions are evaluated in a VM. No server import/startup, ADC,
@@ -63,7 +64,7 @@ function firestore(initial = {}, { retry = false } = {}) {
 function runtime(overrides = {}) {
   const logs = [];
   const context = vm.createContext({
-    console, crypto, recoveryShardFor, assertUid, assertDocumentId, assertOwnedChild, normalizeContentLanguage, countContentWords, RUNTIME_LIMITS, acquireGenerationSlot, createJobCostReservation, ...everlasting, ...memory,
+    console, crypto, googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked, recoveryShardFor, assertUid, assertDocumentId, assertOwnedChild, normalizeContentLanguage, countContentWords, RUNTIME_LIMITS, acquireGenerationSlot, createJobCostReservation, ...everlasting, ...memory,
     FieldValue: { increment: value => ({ __increment: value }) },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: 'jobs', USER_LOCKS_COLLECTION: 'generationLocks',
     RUNTIME_ENVIRONMENT: 'production', INSTANCE_ID: 'offline-worker', JOB_LEASE_MS: 45000, JOB_HEARTBEAT_MS: 15000,

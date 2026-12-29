@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GOOGLE_PLAY_SKUS, billingRecoveryShard, eventIdFor, classifyRtdnEvent } from '../../services/google-play-billing.js';
-import { purchaseTokenHash } from '../../services/google-play-entitlements.js';
-import { migrateGooglePlayProviderActions, migrateGooglePlayRtdnFailedEvents, recordFailedRtdnEvent, recoverGooglePlayBilling } from '../../services/billing-recovery.js';
+import { purchaseTokenHash, googlePlayOrderRef } from '../../services/google-play-entitlements.js';
+import { migrateGooglePlayProviderActions, migrateGooglePlayRtdnFailedEvents, recordFailedRtdnEvent, recoverGooglePlayBilling, migrateGooglePlayKnownOrderRefundChecks } from '../../services/billing-recovery.js';
 import { runMigrationCli, parseMigrationArgs, validateMigrationInputs, assertMigrationGates, assertMigrationSource } from '../migrate-google-play-recovery.mjs';
 
 // Deliberately local: serial, atomic fake transactions enforce reads-before-
@@ -130,14 +130,14 @@ test('legacy foreign environment remains untouched; staging requires explicit au
 
 for (const kind of ['voided']) test(`legacy ${kind} is durable review_required; financial policy is not silently resolved`, async () => {
   const f = legacy({ kind }); await migrateLegacy(f);
-  assert.equal(f.retry().state, 'review_required'); assert.equal(f.retry().reason, 'financial_policy_pending');
-  assert.equal(f.source().recoveryMigration.status, 'review_required'); assert.equal(f.retry().recoveryAt, 0);
+  assert.equal(f.retry().state, 'pending'); assert.equal(f.retry().reason, 'legacy_migration');
+  assert.equal(f.source().recoveryMigration.status, 'migrated'); assert.equal(f.retry().recoveryAt, 0);
   assertOriginal(f); assert.equal(f.db.data.get(`users/${f.uid}`).monthlyRemaining, 7);
 });
 
 for (const action of [2, 3]) test(`disputed/canceled/rewarded topup ${action} stays review_required with unchanged credits`, async () => {
   const f = legacy({ kind: 'topup', code: action });
-  await migrateLegacy(f); assert.equal(f.retry().state, 'review_required'); assert.equal(f.retry().reason, 'financial_policy_pending'); assertOriginal(f);
+  await migrateLegacy(f); assert.equal(f.retry().state, action === 2 ? 'pending' : 'review_required'); assert.equal(f.retry().reason, action === 2 ? 'legacy_migration' : 'financial_policy_pending'); assertOriginal(f);
 });
 
 test('malformed, unsupported, multiple-kind, or tampered event payloads never queue provider work', async () => {
@@ -424,4 +424,32 @@ test('legacy pending review with invented purchaseToken remains quarantined; cur
   const f = legacy({ kind: 'refund_review' }); await migrateLegacy(f);
   assert.equal(f.retry(), undefined); assert.equal(f.source().recoveryMigration.status, 'review_required');
   assert.equal(f.source().recoveryMigration.reason, 'legacy_payload_invalid_or_unsupported'); assertOriginal(f);
+});
+
+
+test('validated legacy financial-policy-only terminal retry resumes through durable outbox, without resetting attempts or integrity reviews', async () => {
+  for (const reason of ['financial_policy_pending', 'integrity_failure', 'max_attempts']) {
+    const f = legacy({ kind: 'voided', sourcePatch: { recoveryMigration: { version: 1, status: 'review_required', reason: 'financial_policy_pending' } } });
+    const classified = classifyRtdnEvent(f.evidence.notification);
+    const recorded = await recordFailedRtdnEvent({ db: f.db, eventId: f.eventId, classified, packageName: pkg });
+    Object.assign(f.retry(), { state: 'review_required', reason, attempts: reason === 'max_attempts' ? 8 : 2, nextAttemptAt: 500, recoveryAt: 0, leaseId: null, leaseUntil: 0 });
+    await migrateLegacy(f);
+    assert.equal(f.retry().state, reason === 'financial_policy_pending' ? 'pending' : 'review_required');
+    assert.equal(f.retry().attempts, reason === 'max_attempts' ? 8 : 2);
+    assert.equal(f.source().recoveryMigration.status, reason === 'financial_policy_pending' ? 'migrated' : 'existing');
+    assert.equal(recorded.eventKey, `production-${f.eventId}`);
+  }
+});
+
+test('known-order financial check migration is one bounded idempotent page with durable owner and no financial/provider mutation', async () => {
+  const f = legacy();
+  const orderId = 'GPA.LEGACY', ref = googlePlayOrderRef(f.db, 'production', pkg, orderId);
+  f.db.data.set(ref.key, { uid: f.uid, tokenHash: f.tokenHash, packageName: pkg, productId: GOOGLE_PLAY_SKUS.subscription, orderId, state: 'partial_review' });
+  const options = { db: f.db, ...migrationOptions };
+  const result = await migrateGooglePlayKnownOrderRefundChecks(options);
+  assert.equal(result.migrated, 1); assert.equal(f.db.data.get(ref.key).refundCheckState, 'active'); assert.equal(f.db.data.get(ref.key).refundCheckAt, 0);
+  assert.equal(f.db.data.get(ref.key).environment, 'production'); assert.equal(f.db.data.get(`users/${f.uid}`).monthlyRemaining, 7);
+  const before = structuredClone([...f.db.data]); await migrateGooglePlayKnownOrderRefundChecks(options); assert.deepEqual([...f.db.data], before);
+  assert.ok(f.db.queries.every(q => q.limit <= 100));
+  assert.equal((await migrateGooglePlayKnownOrderRefundChecks({ db: blockedDb })).disabled, true);
 });

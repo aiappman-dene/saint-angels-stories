@@ -41,7 +41,7 @@ class MemoryDb {
       if (this.beforeTransaction) await this.beforeTransaction();
       const writes = [];
       const tx = {
-        get: async ref => { assert.equal(writes.length, 0, "Firestore requires all transaction reads before writes"); return this.snapshot(ref.key); },
+        get: async ref => { assert.equal(writes.length, 0, "Firestore requires all transaction reads before writes"); return ref.key ? this.snapshot(ref.key) : ref.get(); },
         set: (ref, data, options = {}) => writes.push({ key: ref.key, data: structuredClone(data), merge: options.merge }),
         create: (ref, data) => writes.push({ key: ref.key, data: structuredClone(data), create: true }),
       };

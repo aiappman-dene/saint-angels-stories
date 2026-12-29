@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { googlePlayOrderRef, purchaseTokenHash, verifyAndGrantPurchase, processRtdnPurchase, reconcileGooglePlayVoidedPurchase } from '../../services/google-play-entitlements.js';
+import { googlePlayOrderRef, purchaseTokenHash, verifyAndGrantPurchase, processRtdnPurchase, reconcileGooglePlayVoidedPurchase, googlePlayStarterAllocations, googlePlayRefundUnitRevoked } from '../../services/google-play-entitlements.js';
 import { GOOGLE_PLAY_SKUS } from '../../services/google-play-billing.js';
 import { recoveryShardFor } from '../../services/job-shards.js';
 import { assertOwnedChild } from '../../services/security-contracts.js';
@@ -46,7 +46,7 @@ class SerializedDb {
 }
 const pkg = 'com.saintangelsstories.app', oldOrder = 'GPA.SYNTHETIC..0', newOrder = 'GPA.SYNTHETIC..1';
 function runtime(environment = 'production') {
-  const c = vm.createContext({ crypto, Date, recoveryShardFor, assertOwnedChild, googlePlayOrderRef,
+  const c = vm.createContext({ crypto, Date, recoveryShardFor, assertOwnedChild, googlePlayOrderRef, googlePlayStarterAllocations, googlePlayRefundUnitRevoked,
     process: { env: { GOOGLE_PLAY_PACKAGE_NAME: pkg } }, RUNTIME_ENVIRONMENT: environment,
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: 'jobs', logEvent: () => {} });
   for (const name of ['billingLedgerRef', 'billingProfileRef', 'readBillingBuckets', 'idempotencyDocId', 'consumeStory', 'refundStory']) vm.runInContext(actualFunction(name), c);
@@ -337,4 +337,73 @@ test('a fully fenced monthly bucket without independent credits declines admissi
 test('confirmed same-cycle ledger revocation reports revoked, never stale paid order state', async () => {
   const f = await fixture(), debit = await f.consume(); f.ledger().monthlyCreditState = 'revoked'; f.ledger().monthlyRemaining = 0;
   assert.equal(f.order().state, 'paid'); await f.refund(debit.jobId); assertSuppressed(f, debit.jobId, 'revoked');
+});
+
+// New proportional cases run the exact production declarations above together
+// with the real entitlement service, never a mocked refund/consume callback.
+function halfRefundEvidence(orderId = oldOrder) {
+  return { orderId, state: 'PARTIALLY_REFUNDED', purchaseToken: 'PRIVATE_SYNTHETIC_TOKEN', lineItems: [{ productId: GOOGLE_PLAY_SKUS.subscription }],
+    total: { currencyCode: 'GBP', units: '10', nanos: 0 }, orderHistory: { partialRefundEvents: [{ createTime: '2026-12-28T00:00:00Z', processTime: '2026-12-28T00:00:01Z',
+      state: 'PROCESSED_SUCCESSFULLY', refundDetails: { total: { currencyCode: 'GBP', units: '5', nanos: 0 } } }] } };
+}
+async function partial(f, orderId = oldOrder) {
+  return reconcileGooglePlayVoidedPurchase({ db: f.db, uid: f.uid, packageName: pkg, environment: f.environment,
+    playApi: { getOrder: async () => halfRefundEvidence(orderId) }, classified: { kind: 'voided', purchaseToken: 'PRIVATE_SYNTHETIC_TOKEN', orderId, productType: 1, refundType: 2 } });
+}
+test('actual monthly partial permits remaining credits; failed pre-partial jobs restore only proportional valid units once', async () => {
+  const f = await fixture(); f.ledger().monthlyRemaining = 10; f.profile().monthlyRemaining = 10;
+  const first = await f.consume(), second = await f.consume(); assert.equal(f.ledger().monthlyRemaining, 8);
+  assert.equal((await partial(f)).revokedCredits, 4); assert.equal(f.ledger().monthlyRemaining, 4);
+  await Promise.all(Array.from({ length: 10 }, () => f.refund(first.jobId))); assert.equal(f.ledger().monthlyRemaining, 5);
+  await Promise.all(Array.from({ length: 10 }, () => f.refund(second.jobId))); assert.equal(f.ledger().monthlyRemaining, 5);
+  assert.equal(marker(f, second.jobId).reason, 'proportional_refund'); assert.equal(f.order().failedStoryRefundOrdinal, 2);
+  const valid = await f.consume(); assert.equal(valid.consumed, 'monthlyRemaining'); await f.refund(valid.jobId); assert.equal(f.ledger().monthlyRemaining, 5);
+  await f.verify(); assert.equal(f.ledger().monthlyRemaining, 5); await f.voided(); assert.equal(f.ledger().monthlyRemaining, 0);
+  await f.refund(valid.jobId); assert.equal(f.ledger().monthlyRemaining, 0); assertNoBonusClawback(f);
+});
+for (const partialFirst of [true, false]) test(`actual partial/refund serialized race (${partialFirst ? 'partial' : 'refund'} first) stays bounded and full subsequently ends zero`, async () => {
+  const f = await fixture(); const debit = await f.consume();
+  await Promise.all(partialFirst ? [partial(f), f.refund(debit.jobId)] : [f.refund(debit.jobId), partial(f)]);
+  assert.equal(f.ledger().monthlyRemaining >= 0 && f.ledger().monthlyRemaining <= 3, true); assertNoBonusClawback(f);
+  await f.voided(); assert.equal(f.ledger().monthlyRemaining, 0); await f.refund(debit.jobId); assert.equal(f.ledger().monthlyRemaining, 0);
+});
+test('actual delayed partial on old order cannot alter newer paid monthly bucket or create revoked failed unit', async () => {
+  const f = await fixture(); const first = await f.consume(), second = await f.consume(); await f.renew();
+  await partial(f); await f.refund(first.jobId); await f.refund(second.jobId);
+  assert.equal(f.ledger().monthlyRemaining, 30); assert.equal(f.ledger().bonusCredits, 4); assert.equal(marker(f, second.jobId).reason, 'proportional_refund');
+});
+async function starterFixture() {
+  const f = await fixture(); f.ledger().monthlyRemaining = 0; f.profile().monthlyRemaining = 0;
+  f.ledger().starterCredits = 0; f.profile().starterCredits = 0;
+  const token = 'PRIVATE_STARTER_TOKEN', starterOrderId = 'GPA.STARTER';
+  const product = { productId: GOOGLE_PLAY_SKUS.topup, orderId: starterOrderId, purchaseState: 0, consumptionState: 1, quantity: 4, refundableQuantity: 4 };
+  const api = { getProduct: async () => clone(product) };
+  await verifyAndGrantPurchase({ db: f.db, uid: f.uid, purchaseToken: token, productId: GOOGLE_PLAY_SKUS.topup, purchaseType: 'topup', packageName: pkg, playApi: api });
+  const starterVoid = (full = false) => reconcileGooglePlayVoidedPurchase({ db: f.db, uid: f.uid, packageName: pkg, playApi: api,
+    classified: { kind: 'voided', purchaseToken: token, orderId: starterOrderId, productType: 2, refundType: full ? 1 : 2 } });
+  return { ...f, product, starterVoid, starterOrderId, starterTokenHash: purchaseTokenHash(token) };
+}
+test('actual starter debit uses private matching FIFO receipt; full void suppresses failed job without touching bonus', async () => {
+  const f = await starterFixture(), debit = await f.consume(); assert.equal(debit.consumed, 'starterCredits');
+  assert.equal(intent(f, debit.jobId).starterOrderId, f.starterOrderId); assert.equal(intent(f, debit.jobId).starterTokenHash, f.starterTokenHash);
+  assert.equal(f.ledger().starterAllocations[0].remaining, 11); await f.starterVoid(true);
+  assert.equal(await f.refund(debit.jobId, 'starterCredits'), 'suppressed'); assert.equal(f.ledger().starterCredits, 0); assert.equal(f.ledger().bonusCredits, 3);
+  assert.equal(f.ledger().starterAllocations[0].remaining, 0);
+});
+test('actual starter partial and failed jobs apportion only matching unused credits and preserve valid post-partial units', async () => {
+  const f = await starterFixture(), first = await f.consume(), second = await f.consume();
+  f.product.refundableQuantity = 2; assert.equal((await f.starterVoid()).revokedCredits, 5); assert.equal(f.ledger().starterCredits, 5);
+  await f.refund(first.jobId, 'starterCredits'); await f.refund(second.jobId, 'starterCredits'); assert.equal(f.ledger().starterCredits, 6);
+  assert.equal(f.ledger().starterAllocations[0].remaining, 6); assert.equal(marker(f, second.jobId).reason, 'proportional_refund');
+  const valid = await f.consume(); await f.refund(valid.jobId, 'starterCredits'); assert.equal(f.ledger().starterCredits, 6);
+  await f.starterVoid(); assert.equal(f.ledger().starterCredits, 6); await f.starterVoid(true); assert.equal(f.ledger().starterCredits, 0); assert.equal(f.ledger().bonusCredits, 3);
+});
+for (const voidFirst of [true, false]) test(`actual starter full/refund race (${voidFirst ? 'void' : 'refund'} first) never resurrects consumed source`, async () => {
+  const f = await starterFixture(), debit = await f.consume();
+  await Promise.all(voidFirst ? [f.starterVoid(true), f.refund(debit.jobId, 'starterCredits')] : [f.refund(debit.jobId, 'starterCredits'), f.starterVoid(true)]);
+  assert.equal(f.ledger().starterCredits, 0); assert.equal(f.ledger().starterAllocations[0].remaining, 0); assert.equal(f.ledger().bonusCredits, 3);
+});
+test('actual starter private order mismatch refuses debit atomically; no pooled fallback spends wrong source', async () => {
+  const f = await starterFixture(); const source = f.db.data.get(f.orderRef(f.starterOrderId).path); source.uid = 'different-owner';
+  const before = clone(f.ledger()); await assert.rejects(f.consume(), /STARTER_ORDER_MISMATCH/); assert.deepEqual(f.ledger(), before);
 });

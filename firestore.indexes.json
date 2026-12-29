@@ -159,6 +159,16 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "googlePlayOrders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "environment", "order": "ASCENDING" },
+        { "fieldPath": "packageName", "order": "ASCENDING" },
+        { "fieldPath": "refundCheckState", "order": "ASCENDING" },
+        { "fieldPath": "refundCheckAt", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

@@ -242,7 +242,8 @@ test('actual service/deploy plans use immutable prebuilt images, min0, strict se
       assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
       assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
       assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-      assert.equal(vars.AI_STORY_MAX_GBP, '0.055');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.10');
+      assert.equal(vars.AI_STORY_BUDGET_POLICY, 'warning_only');
       assert.equal(vars.AI_GBP_PER_USD, '0.85');
       assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       assert.equal(vars.WORKER_OIDC_AUDIENCE, c.environments[environment].workerUrl);
@@ -294,7 +295,8 @@ test('actual local plan entrypoints need no auth and invoke zero cloud/build too
         assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
         assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
         assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-        assert.equal(vars.AI_STORY_MAX_GBP, '0.055');
+        assert.equal(vars.AI_STORY_MAX_GBP, '0.10');
+        assert.equal(vars.AI_STORY_BUDGET_POLICY, 'warning_only');
         assert.equal(vars.AI_GBP_PER_USD, '0.85');
         assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       }

@@ -543,16 +543,18 @@ test('REGRESSION safe test and unknown RTDN never call Play or grant', async () 
   assert.equal(f.db.data.size, 1);
 });
 
-test('REGRESSION voided and canceled top-up notifications durably request policy review without invented clawbacks', async () => {
+test('REGRESSION voided and canceled top-up notifications automatically reconcile known unused starter credits once', async () => {
   const f = fixtures(); await f.direct({ productId: GOOGLE_PLAY_SKUS.topup, purchaseType: 'pack' });
   const classified = classifyRtdnEvent({ voidedPurchaseNotification: { purchaseToken: f.token, orderId: 'GPA.LOCAL.TOP', productType: 2, refundType: 1 } });
   const result = await f.rtdn({ classified });
-  assert.equal(result.granted, false); assert.equal(result.financialPolicyPending, true);
+  assert.equal(result.granted, false); assert.equal(result.financialPolicyPending, false);
+  assert.equal(result.revokedCredits, 3);
   f.playApi.getProduct = async () => ({ ...topup(), purchaseState: 1 });
   const canceled = await f.rtdn({ classified: { kind: 'topup', action: 'canceled', purchaseToken: f.token, productId: GOOGLE_PLAY_SKUS.topup } });
-  assert.equal(canceled.reconciliationRequired, true);
-  assert.equal(f.db.data.get(`users/${f.owner}/billing/ledger`).starterCredits, 3);
-  assert.equal([...f.db.data.keys()].filter(k => k.startsWith('googlePlayReconciliation/')).length, 2);
+  assert.equal(canceled.duplicate, true);
+  assert.equal(canceled.revokedCredits, 0);
+  assert.equal(f.db.data.get(`users/${f.owner}/billing/ledger`).starterCredits, 0);
+  assert.equal([...f.db.data.keys()].filter(k => k.startsWith('googlePlayReconciliation/')).length, 1);
 });
 
 test('REGRESSION frontend passes SHA256 authenticated UID binding and retains pending on missing App Check', async () => {

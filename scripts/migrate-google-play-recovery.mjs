@@ -7,7 +7,7 @@ import { assertCloudSpendingAuthorized } from './assert-cloud-spend-authorized.m
 // credits, or deletes evidence. One invocation processes ONE <=100-record page.
 // Importing this file and its default dry plan do not load cloud/auth modules.
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SOURCES = ['provider-actions', 'legacy-rtdn'];
+const SOURCES = ['provider-actions', 'legacy-rtdn', 'known-order-refunds'];
 const safeId = value => typeof value === 'string' && value.length > 0 && value.length <= 1024 && !value.includes('/');
 const fail = suffix => { throw new Error(`GOOGLE_PLAY_MIGRATION_${suffix}`); };
 
@@ -69,7 +69,10 @@ async function loadAuthorizedRuntime(options) {
   const app = initializeApp({ credential: applicationDefault(), projectId: options.project }, 'google-play-recovery-migration');
   try {
     const db = configureFirestoreClient(getFirestore(app));
-    return { db, migrate: options.source === 'provider-actions' ? migration.migrateGooglePlayProviderActions : migration.migrateGooglePlayRtdnFailedEvents,
+    const migrations = { 'provider-actions': migration.migrateGooglePlayProviderActions,
+      'legacy-rtdn': migration.migrateGooglePlayRtdnFailedEvents,
+      'known-order-refunds': migration.migrateGooglePlayKnownOrderRefundChecks };
+    return { db, migrate: migrations[options.source],
       close: async () => { try { await db.terminate(); } finally { await deleteApp(app); } } };
   } catch (error) { await deleteApp(app); throw error; }
 }
@@ -89,7 +92,7 @@ export async function runMigrationCli({ args = [], env = process.env,
         'GOOGLE_PLAY_RECOVERY_MIGRATION_ENABLED=true', 'GOOGLE_PLAY_BILLING_ENABLED=true',
         'STORY_ENVIRONMENT matching --environment', 'GOOGLE_PLAY_PACKAGE_NAME matching --package',
         'ALLOW_BILLABLE_CLOUD_OPERATIONS=true after owner budget approval', 'GOOGLE_PLAY_RTDN_ENABLED=true for legacy-rtdn'],
-      policy: 'One page only. No provider calls, credits or deletes. Unknown provenance and disputed/void financial policy require review.' };
+      policy: 'One page only. No provider calls, credit changes or deletes. Validated financial records get durable automatic retries or known-order refund checks. Missing identity/currency and integrity failures are never invented or bypassed.' };
   }
   // Must run BEFORE authentication, DB initialization and network module imports.
   // No user-supplied now/date override is passed to this guard.

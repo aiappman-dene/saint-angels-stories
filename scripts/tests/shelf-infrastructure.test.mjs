@@ -104,7 +104,8 @@ test('service config preserves strict Auth/AppCheck, Flash/helper budget default
       assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
       assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
       assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-      assert.equal(vars.AI_STORY_MAX_GBP, '0.055');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.10');
+      assert.equal(vars.AI_STORY_BUDGET_POLICY, 'warning_only');
       assert.equal(vars.AI_GBP_PER_USD, '0.85');
       assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       assert.equal(vars.RECOVERY_REPLAY_SERVICE_ACCOUNT, c.environments[environment].replayServiceAccount); assert.equal(vars.STORY_QUEUE_ENABLED, 'true');
@@ -117,7 +118,7 @@ test('service config preserves strict Auth/AppCheck, Flash/helper budget default
 
 test('all environment examples match shelf model/budget defaults and keep billing and RTDN disabled', () => {
   const vars = serviceEnvironment(approvedConfig(), 'staging', 'worker');
-  const keys = ['GOOGLE_CLOUD_LOCATION', 'GEMINI_MODEL', 'GEMINI_HELPER_MODEL', 'AI_STORY_MAX_GBP', 'AI_GBP_PER_USD', 'AI_PRICE_VALID_UNTIL', 'REQUIRE_AUTH_FOR_AI_ROUTES', 'GOOGLE_PLAY_BILLING_ENABLED', 'GOOGLE_PLAY_RTDN_ENABLED'];
+  const keys = ['GOOGLE_CLOUD_LOCATION', 'GEMINI_MODEL', 'GEMINI_HELPER_MODEL', 'AI_STORY_MAX_GBP', 'AI_STORY_BUDGET_POLICY', 'AI_GBP_PER_USD', 'AI_PRICE_VALID_UNTIL', 'REQUIRE_AUTH_FOR_AI_ROUTES', 'GOOGLE_PLAY_BILLING_ENABLED', 'GOOGLE_PLAY_RTDN_ENABLED'];
   for (const file of ['.env.example', 'deploy.env.example', 'local.env.example']) {
     const source = fs.readFileSync(path.join(repo, file), 'utf8');
     const entries = source.split('\n').filter(line => /^[A-Z_]+=/.test(line)).map(line => { const separator = line.indexOf('='); return [line.slice(0, separator), line.slice(separator + 1)]; });
@@ -127,10 +128,10 @@ test('all environment examples match shelf model/budget defaults and keep billin
       assert.equal(example[key], vars[key], `${file}: ${key}`);
     }
     assert.match(source, /Explicit budgeting estimate only, not market FX or a provider GBP invoice rate/);
-    assert.match(source, /Shared per-user UTC monthly allocation ceiling: GBP 1\.65 across 30 stories/);
-    assert.match(source, /Writer-only output estimate GBP 0\.0313344 fits 5\.5p, NOT a full generated-story promise/);
-    assert.match(source, /Output-only mandatory\/selected estimates GBP 0\.0419509\/0\.0525674 fit 5\.5p before inputs/);
-    assert.match(source, /BLOCKED: full-input mandatory\/selected envelopes GBP 0\.10044178\/0\.12776996 exceed 5\.5p/);
+    assert.match(source, /Per-story 10p and shared per-user UTC month GBP 3\/30 are warning targets only/);
+    assert.match(source, /Failed\/refunded\/retried work retains full allocation; no cost-target admission rejection/);
+    assert.match(source, /Full 32768-input planning\/writer\/critic\/polish\/recritic: GBP 0\.12776996 at FX \.85/);
+    assert.doesNotMatch(source, /BLOCKED:|monthly allocation ceiling|fit 5\.5p/);
   }
 });
 
@@ -156,7 +157,11 @@ test('monitoring covers exact queue depth and complete-snapshot freshness plus i
     const r = monitoringResources(c, environment); assert.equal(r.metrics.length, 2); assert.equal(r.deliveryProven, false);
     assert.equal(r.metrics[1].metricDescriptor.valueType, 'DISTRIBUTION'); assert.equal(r.metrics[1].valueExtractor, 'EXTRACT(jsonPayload.oldestPendingJobAgeSeconds)'); assert.equal(r.metrics[1].metricDescriptor.unit, 's'); assert.ok(r.metrics[1].bucketOptions.explicitBuckets.bounds.includes(900));
     const byId = Object.fromEntries(r.policies.map(p => [p.userLabels.policy_id, p]));
-    for (const id of ['api-5xx', 'worker-5xx', 'api-latency', 'worker-latency', 'queue-depth', 'pending-oldest-age', 'snapshot-missing', 'scheduler-error', 'refund-pending', 'recovery-error', 'billing-outbox-error', 'terminal-archive']) assert.ok(byId[id], id);
+    for (const id of ['api-5xx', 'worker-5xx', 'api-latency', 'worker-latency', 'queue-depth', 'pending-oldest-age', 'snapshot-missing', 'scheduler-error', 'refund-pending', 'recovery-error', 'billing-outbox-error', 'terminal-archive', 'story-cost-warning']) assert.ok(byId[id], id);
+    assert.equal(byId['story-cost-warning'].severity, 'WARNING');
+    assert.match(byId['story-cost-warning'].conditions[0].conditionMatchedLog.filter, /jsonPayload.event="story.cost_warning"/);
+    assert.match(byId['story-cost-warning'].documentation.content, /warning targets, not spending caps/);
+    assert.match(byId['story-cost-warning'].documentation.content, /No automatic deletion, shutdown or financial mutation/);
     assert.match(byId['snapshot-missing'].conditions[0].conditionAbsent.filter, new RegExp(`shelf_${environment}_queue_snapshot`)); assert.equal(byId['snapshot-missing'].conditions[0].conditionAbsent.duration, '900s');
     assert.match(byId['pending-oldest-age'].conditions[0].conditionMatchedLog.filter, /oldestPendingJobAgeSeconds>900/); assert.match(r.metrics[0].filter, /snapshotComplete=true AND jsonPayload.sampledShards=64/);
     assert.doesNotMatch(JSON.stringify(r), /cloudtasks.googleapis.com\/queue\/oldest|task_attempt_delays/);

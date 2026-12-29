@@ -40,7 +40,7 @@ class MemoryDb {
       if (this.beforeTransaction) await this.beforeTransaction();
       const writes = [];
       const tx = {
-        get: async ref => { assert.equal(writes.length, 0, "Firestore requires all transaction reads before writes"); return this.snapshot(ref.key); },
+        get: async ref => { assert.equal(writes.length, 0, "Firestore requires all transaction reads before writes"); return ref.key ? this.snapshot(ref.key) : ref.get(); },
         set: (ref, data, options = {}) => writes.push({ key: ref.key, data: structuredClone(data), merge: options.merge }),
         create: (ref, data) => writes.push({ key: ref.key, data: structuredClone(data), create: true }),
       };
@@ -117,8 +117,9 @@ test("superseded token refund tombstones old order but does not revoke replaceme
 
 test("partial quantity refund is quarantined without full benefit revocation or resetting spent credits", async () => {
   const f = fixture(); await f.verify(); f.spend(14);
-  const result = await f.voided({ refundType: 2 }); assert.equal(result.state, "partial_review"); assert.equal(result.revokedCredits, 0);
-  assert.equal(f.ledger().monthlyRemaining, 14); await assert.rejects(f.verify(), /PURCHASE_REVOKED/);
+  f.api.getOrder = async () => ({ orderId: "GPA.COMMERCIAL..0", purchaseToken: f.token, state: "PARTIALLY_REFUNDED", lineItems: [{ productId: sub }], total: { currencyCode: "GBP", units: "5", nanos: 990000000 }, orderHistory: { partialRefundEvents: [{ createTime: "2026-12-28T00:00:00Z", processTime: "2026-12-28T00:00:01Z", state: "PROCESSED_SUCCESSFULLY", refundDetails: { total: { currencyCode: "GBP", units: "2", nanos: 995000000 } } }] } });
+  const result = await f.voided({ refundType: 2 }); assert.equal(result.state, "partially_refunded"); assert.equal(result.revokedCredits, 7);
+  assert.equal(f.ledger().monthlyRemaining, 7); assert.equal((await f.verify()).monthlyRemaining, 7);
   await f.voided(); assert.equal(f.ledger().monthlyRemaining, 0); assert.equal(rows(f.db, "googlePlayReconciliation").length, 2);
 });
 
@@ -155,9 +156,9 @@ test("revocation transaction failure leaves balances and barrier unchanged, then
 test("full consumable refund never subtracts pooled/legacy unrelated starter credits but blocks token re-redemption", async () => {
   const f = fixture(); const api = { getProduct: async () => ({ productId: topup, orderId: "GPA.PACK", purchaseState: 0, consumptionState: 1 }) };
   await f.verify({ productId: topup, purchaseType: "pack", playApi: api }); f.ledger().starterCredits = 15;
-  await f.voided({ orderId: "GPA.PACK", productType: 2 }); assert.equal(f.ledger().starterCredits, 15);
+  await f.voided({ orderId: "GPA.PACK", productType: 2 }); assert.equal(f.ledger().starterCredits, 12);
   await assert.rejects(f.verify({ productId: topup, purchaseType: "pack", playApi: api }), /PURCHASE_REVOKED/);
-  assert.equal(rows(f.db, "googlePlayReconciliation")[0][1].consumableClawback, "provenance_unresolved");
+  assert.equal(rows(f.db, "googlePlayReconciliation")[0][1].consumableClawback, "allocated_matching_unused");
 });
 
 test("pending provider action is canceled by full void; revoked token cannot mutate provider", async () => {
@@ -249,7 +250,7 @@ test("Voided API partial quantity and foreign owner leave credits intact, unknow
     { purchaseToken: "unknown", orderId: "GPA.UNKNOWN", voidedTimeMillis: String(now - 1) },
   ] });
   const result = await reconcileGooglePlayVoidedPurchases({ db: f.db, playApi: f.api, packageName: pkg, enabled: true, now, startTimeMillis: now - 1000, endTimeMillis: now });
-  assert.equal(f.ledger().monthlyRemaining, 11); assert.equal(result.results[0].state, "partial_review"); assert.equal(result.results[1].reason, "product_unresolved");
+  assert.equal(f.ledger().monthlyRemaining, 11); assert.equal(result.results[0].state, "review_required"); assert.equal(result.results[0].error, "PROVIDER_UNAVAILABLE"); assert.equal(result.results[1].reason, "product_unresolved");
   const skipped = await reconcileGooglePlayVoidedPurchases({ db: f.db, playApi: f.api, packageName: pkg, uid: "foreign-owner", enabled: true, now, startTimeMillis: now - 1000, endTimeMillis: now });
   assert.ok(skipped.results.every(r => r.reason === "owner_scope")); assert.equal(f.ledger().monthlyRemaining, 11);
 });
@@ -308,8 +309,8 @@ test("grace new-order snapshot retains balance paid provenance so refund of prev
 test("partial top-up token with absent current order still cannot bypass financial barrier", async () => {
   const f = fixture(); const api = { getProduct: async () => ({ productId: topup, orderId: null, purchaseState: 0, consumptionState: 1 }) };
   await f.verify({ productId: topup, purchaseType: "pack", playApi: api });
-  await f.voided({ orderId: "GPA.PARTIAL", productType: 2, refundType: 2 });
-  await assert.rejects(f.verify({ productId: topup, purchaseType: "pack", playApi: api }), /PURCHASE_REVOKED/); assert.equal(f.ledger().starterCredits, 3);
+  await assert.rejects(f.voided({ orderId: "GPA.PARTIAL", productType: 2, refundType: 2 }), /REFUND_EVIDENCE_PENDING/);
+  assert.equal((await f.verify({ productId: topup, purchaseType: "pack", playApi: api })).starterCredits, 3);
 });
 
 test("unknown legacy API void creates durable order quarantine so later first claim cannot resurrect same order", async () => {

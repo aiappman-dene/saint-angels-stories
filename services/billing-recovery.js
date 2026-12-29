@@ -305,7 +305,7 @@ export async function migrateGooglePlayRtdnFailedEvents({ db, environment = bill
       const snap = await tx.get(ref); if (!snap.exists) return "missing";
       const source = snap.data();
       if (source.environment != null && source.environment !== environment) return "foreign_environment";
-      if (source.recoveryMigration?.version === MIGRATION_VERSION) return "already_migrated";
+      if (source.recoveryMigration?.version === MIGRATION_VERSION && source.recoveryMigration.reason !== "financial_policy_pending") return "already_migrated";
       const mark = (status, reason) => {
         tx.set(ref, { recoveryMigration: migrationEvidence(status, reason, now, sourceCommit) }, { merge: true }); return status;
       };
@@ -344,6 +344,13 @@ export async function migrateGooglePlayRtdnFailedEvents({ db, environment = bill
         const retry = existing.data();
         if (retry.environment !== provenance || retry.eventId !== source.eventId || retry.tokenHash !== tokenHash || retry.packageName !== packageName
           || retry.kind !== classified.kind || retry.payloadHash !== payloadHash || (retry.uid != null && retry.uid !== owner.uid)) return mark("review_required", "legacy_retry_conflict");
+        const supportedFinancial = classified.kind === "voided" && classified.orderId && [1, 2].includes(classified.productType) && [1, 2].includes(classified.refundType)
+          || classified.kind === "topup" && classified.action === "canceled";
+        if (supportedFinancial && retry.state === "review_required" && retry.reason === "financial_policy_pending" && Number.isSafeInteger(retry.attempts) && retry.attempts >= 0 && retry.attempts < MAX_ATTEMPTS && !retry.leaseId && !retry.leaseUntil) {
+          tx.set(retryRef, { state: deletion.exists || owner.accountDeleted ? "canceled" : "pending", reason: "validated_financial_policy_migration",
+            classified: deletion.exists || owner.accountDeleted ? null : classified, nextAttemptAt: 0, recoveryAt: 0, updatedAt: now }, { merge: true });
+          return mark("migrated", "supported_financial_retry_resumed");
+        }
         return mark("existing", "durable_retry_preserved");
       }
       const attempts = source.attempts ?? 0, nextAttemptAt = source.nextAttemptAt ?? 0, leaseUntil = source.leaseUntil ?? 0;
@@ -353,8 +360,9 @@ export async function migrateGooglePlayRtdnFailedEvents({ db, environment = bill
         || (source.recoveryAt != null && (!Number.isFinite(source.recoveryAt) || source.recoveryAt < 0))
         || (source.state === "in_flight" && (!validId(source.leaseId) || leaseUntil <= 0))
         || (!TERMINAL.has(source.state) && source.state !== "in_flight" && (leaseUntil > 0 || source.leaseId != null))) return mark("review_required", "legacy_retry_metadata_invalid");
-      const financialReview = ["voided", "refund_review"].includes(classified.kind) || (classified.kind === "topup" && ["canceled", "rewarded"].includes(classified.action));
-      const state = financialReview ? "review_required" : deletion.exists || owner.supersededBy ? "canceled"
+      const financialReview = classified.kind === "refund_review" || (classified.kind === "topup" && classified.action === "rewarded");
+      if (classified.kind === "voided" && (!classified.orderId || ![1, 2].includes(classified.productType) || ![1, 2].includes(classified.refundType))) return mark("review_required", "legacy_financial_identity_unresolved");
+      const state = financialReview ? "review_required" : deletion.exists || owner.accountDeleted || (owner.supersededBy && classified.kind !== "voided") ? "canceled"
         : TERMINAL.has(source.state) ? source.state : attempts >= MAX_ATTEMPTS ? "review_required" : source.state || "pending";
       tx.create(retryRef, { eventId: source.eventId, payloadHash, uid: owner.uid, environment: provenance,
         recoveryShard: billingRecoveryShard(id), tokenHash, packageName, kind: classified.kind, classified,
@@ -528,7 +536,7 @@ export async function reconcileGooglePlayVoidedPurchases({ db, playApi, packageN
     if (!Array.isArray(page.voidedPurchases || []) || (page.voidedPurchases || []).length > limit) throw new Error("GOOGLE_PLAY_VOID_QUERY_INVALID");
     const results = [];
     for (const item of page.voidedPurchases || []) {
-      if (Date.now() - started >= budgetMs) return { disabled: false, scanned: results.length, reconciled: results.filter(r => r.state === "revoked").length, nextCursor: cursor, repeatPage: true, results };
+      if (Date.now() - started >= budgetMs) return { disabled: false, scanned: results.length, reconciled: results.filter(r => ["revoked", "partially_refunded"].includes(r.state)).length, nextCursor: cursor, repeatPage: true, results };
       try {
         if (!Number.isFinite(Number(item.voidedTimeMillis)) || Number(item.voidedTimeMillis) < startTimeMillis || Number(item.voidedTimeMillis) > endTimeMillis
           || typeof item.purchaseToken !== "string" || !item.purchaseToken || item.purchaseToken.length > 4096) throw new Error("GOOGLE_PLAY_VOID_QUERY_INVALID");
@@ -557,12 +565,12 @@ export async function reconcileGooglePlayVoidedPurchases({ db, playApi, packageN
         results.push(await reconcileGooglePlayVoidedPurchase({ db, packageName, environment, uid, now, classified: {
           kind: "voided", action: "voided", purchaseToken: item.purchaseToken, orderId: item.orderId, productType: productId === GOOGLE_PLAY_SKUS.subscription ? 1 : 2,
           refundType: partial ? 2 : 1, voidedReason: item.voidedReason,
-        } }));
+        }, playApi, voidedEvent: partial ? { voidedQuantity: item.voidedQuantity, voidedTimeMillis: item.voidedTimeMillis } : null }));
       } catch (error) { results.push({ state: "review_required", error: classifyBillingProviderError(error).code }); }
     }
     const token = page.tokenPagination?.nextPageToken;
     if (token != null && (typeof token !== "string" || token.length > 4096)) throw new Error("GOOGLE_PLAY_VOID_CURSOR_INVALID");
-    return { disabled: false, scanned: results.length, reconciled: results.filter(r => r.state === "revoked").length, nextCursor: token ? { scope, token } : null, results };
+    return { disabled: false, scanned: results.length, reconciled: results.filter(r => ["revoked", "partially_refunded"].includes(r.state)).length, nextCursor: token ? { scope, token } : null, results };
   } finally { clearTimeout(timer); controller.abort(); }
 }
 
@@ -613,4 +621,39 @@ export async function recoverGooglePlayBilling({ db, playApi, fieldValue, enviro
   if (reviewCount) emit({ event: "billing.provider_review_required", severity: "ERROR", environment,
     recoveryShard: shard, reviewCount, timestamp: new Date().toISOString() });
   return { disabled: actions.disabled === true && events.disabled === true, deferred, retryable, reviewCount, results };
+}
+
+/** One explicit offline/local or separately authorized admin migration page.
+ * Seeds per-order due checks only from a matching durable token owner receipt.
+ * No provider calls, personal global cursor, balance changes or scheduler. */
+export async function migrateGooglePlayKnownOrderRefundChecks({ db, environment = billingEnvironment(), packageName,
+  limit = 100, after = null, now = Date.now(), enabled = false, sourceCommit = null } = {}) {
+  environment = billingEnvironment(environment);
+  validateMigrationPage({ limit, after, now, sourceCommit });
+  if (enabled !== true) return { disabled: true, scanned: 0, migrated: 0, nextCursor: null, results: [] };
+  if (typeof packageName !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageName)) throw new Error('GOOGLE_PLAY_MIGRATION_PACKAGE_INVALID');
+  let query = db.collection('googlePlayOrders').orderBy('__name__').limit(limit);
+  if (after) query = query.startAfter(after);
+  const page = await query.get(), results = [];
+  for (const doc of page.docs) {
+    const ref = db.collection('googlePlayOrders').doc(doc.id);
+    const outcome = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref), order = snap.data(); if (!snap.exists) return 'missing';
+      if (order.environment != null && order.environment !== environment) return 'foreign_environment';
+      if (order.packageName !== packageName) return 'foreign_package';
+      if (order.refundCheckMigration?.version === 1 || order.refundCheckState != null) return 'already_migrated';
+      const unresolved = reason => { tx.set(ref, { refundCheckMigration: { version: 1, status: 'unresolved', reason, recordedAt: now, ...(sourceCommit ? { sourceCommit } : {}) } }, { merge: true }); return 'unresolved'; };
+      if (!validId(order.uid) || !validId(order.tokenHash) || !validId(order.orderId) || !Object.values(GOOGLE_PLAY_SKUS).includes(order.productId)) return unresolved('order_identity_unresolved');
+      const [tokenSnap, deletion] = await Promise.all([tx.get(db.collection('googlePlayPurchaseTokens').doc(order.tokenHash)), tx.get(db.collection('accountDeletions').doc(order.uid))]);
+      const token = tokenSnap.data();
+      if (!token || token.uid !== order.uid || token.packageName !== packageName || token.productId !== order.productId
+        || (token.environment ?? 'production') !== environment || (order.environment ?? 'production') !== environment
+        || (token.tokenHash != null && token.tokenHash !== order.tokenHash) || doc.id !== googlePlayOrderKey(environment, packageName, order.orderId)) return unresolved('durable_owner_association_unresolved');
+      const active = !deletion.exists && !token.accountDeleted && !order.accountDeleted && ['paid', 'partially_refunded', 'partial_review'].includes(order.state);
+      tx.set(ref, { environment, refundCheckState: active ? 'active' : 'complete', refundCheckAt: active ? 0 : now,
+        refundCheckMigration: { version: 1, status: 'migrated', recordedAt: now, ...(sourceCommit ? { sourceCommit } : {}) } }, { merge: true }); return 'migrated';
+    });
+    results.push({ orderKey: doc.id, outcome });
+  }
+  return migrationPage(page, limit, results);
 }

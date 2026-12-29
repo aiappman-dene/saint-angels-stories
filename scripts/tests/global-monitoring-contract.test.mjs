@@ -371,7 +371,10 @@ test("LOCAL sequential timestamps and private payloads are exempt while sharded 
   for (const index of indexes.indexes) {
     assert.equal(index.queryScope, "COLLECTION");
     assert.ok(index.fields.some(field => field.fieldPath === "environment"));
-    assert.ok(index.fields.some(field => field.fieldPath === "recoveryShard"));
+    if (index.collectionGroup === "googlePlayOrders") {
+      assert.deepEqual(index.fields.map(field => field.fieldPath), ["environment", "packageName", "refundCheckState", "refundCheckAt"]);
+      assert.ok(index.fields.every(field => field.order === "ASCENDING"));
+    } else assert.ok(index.fields.some(field => field.fieldPath === "recoveryShard"));
   }
 });
 

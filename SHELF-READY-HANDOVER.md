@@ -1,93 +1,127 @@
 # Saint Angels Stories — shelf-ready handover
 
-> Historical one-penny policy record. The current 5.5p commercial policy, verification and launch requirements are in [COMMERCIAL-SHELF-READY-HANDOVER.md](COMMERCIAL-SHELF-READY-HANDOVER.md). Figures and status below describe the earlier policy, not the current build.
+29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This is the **10p warning-only and proportional-refund release**, not the delivered 5.5p release at `13e52ac84efd16b001856fcc91dbbaefb7faabfc`. The exact new commit and Android build receipts accompany the private USB package.
 
-29 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`.
+## Current scope and launch status
 
-The Flash model/budget update passes local verification. **The requested 30 accepted full stories with zero budget blocks at £0.30 per user/month remains BLOCKED.** The complete-story writer output envelope alone exceeds £0.01. Every full-story request therefore rejects before a model call. No professional live literary-quality, commercial-launch or four-million-user capacity sign-off is given.
+The requested policy changes are implemented in source. Final integrated verification and exact-source Android packaging are recorded below and in the delivered receipt. Commercial operation still requires an approved future cloud cutover and genuine provider proofs. No claim of live literary quality, Google Play acceptance or four-million-user throughput is made.
 
-**STRICT £0 LIVE SPEND LOCK. Do NOT deploy to staging or production.** No new live GCP deployment, Vertex call, SMS or payment operation was performed. Backups/PITR were not changed or deleted. Billing/RTDN remain false and minimum instances remain zero. Existing UI, layouts, icons and localization are unchanged.
+The strict £0 live-GCP lock remains. This update does not deploy staging or production, call live Vertex/Play/Firebase/ADC, send SMS, process payments or change backups/PITR. Billing and RTDN remain false. Planned minimum instances remain 0. The previous one-time £3 live authorization was superseded and not exercised.
 
-## Flash model and budget policy
+Existing screens, spacing, layout, CSS, navigation and customer icons are preserved. Public changes only align the existing refund disclosure across 12 languages and its English fallback. The Android asset copy is synchronized locally.
 
-The shared writer default is `GEMINI_MODEL=gemini-3.5-flash`, using structured LOW thinking and native response schemas. Planning, critic, targeted repair and polish retain `GEMINI_HELPER_MODEL=gemini-3.5-flash-lite` with MINIMAL thinking. The writer preflight requires the priced Flash tier; it does not fall back to Pro or an unpriced model. Project model access, availability and quota were not live-tested. [1]
+## 10p and £3 are warning targets
 
-Published global Standard Flash pricing is $1.50/M input and $9/M combined response/reasoning output. Flash-Lite helper pricing is $0.30/M input and $2.50/M output. `AI_GBP_PER_USD=0.85` is a configuration assumption, not a market FX quote or Google GBP invoice guarantee. [2]
+`AI_STORY_MAX_GBP=0.10` and `AI_STORY_BUDGET_POLICY=warning_only` apply across all five story modes. The shared per-user UTC calendar-month warning target is £3 for 30 stories. Neither threshold rejects a story before generation, during retries or after usage reconciliation. Historical cost-only blocked flags no longer poison future admission.
 
-The per-story ceiling is `AI_STORY_MAX_GBP=0.01`. The shared 30-story monthly ceiling is exactly 300,000,000 nanoGBP (£0.30). Historical allocations remain charged; changing the policy does not reset the job or monthly ledger.
+The writer remains `gemini-3.5-flash`, with structured LOW thinking and native response schemas. Planning, critic, repair and the conditional polish use `gemini-3.5-flash-lite` with MINIMAL thinking. Output caps remain 4,096 for planning/writer/repair/polish and 900 for each critic. Thinking and visible output share those caps. Critic mean 8.0–8.9 selects one eligible literary polish and recritic; mean 9 or more skips it. Local quality 8 and critic-dimension 7 gates remain enforced.
 
-| Selected output envelope | Estimated GBP at configured FX, before input costs |
+At reviewed Standard global rates, Flash input/output cost $1.50/$9 per million tokens; Lite costs $0.30/$2.50. `AI_GBP_PER_USD=0.85` is a configuration assumption. It is not a market FX quote or provider invoice promise. [Google pricing](https://cloud.google.com/model-garden/pricing).
+
+| Selected chain | Estimated GBP at configured FX |
 | --- | ---: |
-| Writer: retained 4,096 combined tokens | £0.0313344 |
-| Hypothetical writer: 3,072 combined tokens | £0.0235008 |
-| Thirty retained writer envelopes | £0.940032 |
-| Planning + writer + critic + one polish + recritic | £0.0525674 per story |
+| Writer 4,096 output only | £0.0313344 |
+| Planning + writer + critic, output only | £0.0419509 |
+| Including selected polish + recritic, output only | £0.0525674 |
+| Selected chain with 32,768 input reservation for every call | £0.12776996 |
+| Three transport attempts for every selected stage | £0.38330988 |
+| Thirty selected full-input successful chains | £3.8330988 |
+| Thirty selected three-attempt chains | £11.4992964 |
 
-The selected five-stage chain uses output caps of 4,096 / 4,096 / 900 / 4,096 / 900. At the full 32,768-input cap for each call, its envelope is £0.12776996 per story. Three transport attempts for every stage would reserve £0.38330988 per story. These are envelope calculations for that chain, not measured story charges or every possible repair path.
+**10p does not numerically cover the worst case.** Warning-only operation permits those overruns rather than rejecting bedtime stories. Zero cost-target rejection does not remove safety, quality, authentication, credit eligibility, input integrity, provider availability or model-configuration failures.
 
-The software raises `STORY_BUDGET_INFEASIBLE` before planning, memory-provider or generation work. It does not shorten stories, weaken safety or quality, or label tiny accounting fixtures as complete affordable stories. Gemini 3.5 uses `thinkingLevel`; deprecated `thinkingBudget` is not substituted. `maxOutputTokens` is the combined thinking/final-output hard cap. [1] [3]
+Durable private ledgers retain integer nanoGBP allocations, known actual estimates, unknown/failed attempts and uncapped overrun liability. Each attempt reserves before dispatch. Idempotent receipts survive retries, cancellation and worker replacement. A failed-story credit refund does not erase provider allocation. Ownership, environment, active leases, compare-and-set checks and account-deletion tombstones remain enforced.
 
-`AI_PRICE_VALID_UNTIL=2027-01-26` fails closed at 00:00 UTC on that date. A renewed price/model review and an approved feasible budget policy are prerequisites to future generation or deployment proof.
+Warnings use structured `story.cost_warning` events with severity `WARNING`. Cost warnings exclude user identities, child data, prompts, credentials and provider prose. Logging failures cannot discard a successful provider result. The owner-only staged alert has no automatic shutdown, deletion or financial mutation. The legacy process emergency threshold also warns and continues, with actual UTC calendar resets.
 
-## Implementation and retained safeguards
+`AI_PRICE_VALID_UNTIL=2027-01-26` remains a fail-closed model/price review deadline. Renew the review before future generation on or after that date. A warning policy is not spending authorization. Translation/profile calls, infrastructure, payment fees, tax and FX differences are outside the story estimate.
 
-| Area | Current repository behavior |
-| --- | --- |
-| Shared cost allocation | Integer nanoGBP is shared across planning, writer, critic, repair, polish and retries. Each attempt reserves its full input/output envelope before network dispatch. Failed, missing, unknown or interrupted usage remains charged. A story-credit refund never releases provider allocation. |
-| Durable job/user ledger | Transactions fence the active worker lease, environment and prior allocation. Private per-user UTC calendar-month documents cap allocation at £0.30. Each new attempt charges its current month. Historical allocations persist; jobs fail closed beyond two months. |
-| Usage over-envelope | Awaited, idempotent reconciliation blocks the job and affected month even after cancellation, terminalization or worker replacement. Uncapped estimated liability is separate from retained allocation. Deletion tombstones and missing records prevent personal-data resurrection. This is software accounting, not a provider invoice cap. |
-| Private telemetry | Redacted scalars distinguish input, thinking, final output, unknown usage, allocation and estimated liability. Fixed budget error codes and trusted job IDs reach private job records/operator logs. Child names, prompts, provider prose and credentials are excluded. |
-| Input/model memory | A conservative byte-based estimate covers contents, system instruction, schema and a 1,024 framing allowance, with a 32,768 ceiling. It is not a verified provider-tokenizer bound. Model context retains permanent Core Canon, the last three digests, an 800-character summary and bounded keyword/theme/realm projections. Oversized canon fails closed. |
-| Authoritative continuity | Durable five-chapter history, a 1,200-character summary and complete canonical powers/items/visited realms/seeds remain. Only model-input projection is shortened. Durable dream keywords remain uncapped; 1,000-keyword retention is tested. |
-| Conditional literary polish | Critic mean ≥8 and <9 selects exactly one targeted helper polish; mean ≥9 skips it. Original critic dimension minimum 7 and local quality minimum 8 remain. A 7.x mean satisfying the prior dimension gate retains its previous behavior. Polished prose must pass safety, complete length, locale, narrative and critic checks again. |
-| Story contract | Target 800–1,000 locale-aware units; complete accepted range 750–1,050. Child hero, selected companions, exact Everlasting dream/role, accessibility, spaced paragraphs and story-specific sleepy endings remain. No unsafe, truncated or procedural delivery fallback is added. |
-| Deployment defaults | Examples and shelf planner use shared Flash/helper/budget defaults. Billing/RTDN false, min instances zero, strict Auth/App Check, public API edge and private OIDC worker remain. Date, spend-authorization, exact-source and genuine-proof gates are retained. |
+## Story contract and durable continuity
 
-Earlier queue, concurrency, recovery, billing-idempotency, migration, Firestore-index/security and release-pipeline repairs are retained. Process-local emergency spend tracking is telemetry/optional override; durable ledgers enforce story/user allocations. Saved-story translation, profile localization and infrastructure costs are outside this per-story envelope.
+Stories target 800–1,000 locale-aware units and accept complete 750–1,050-unit stories. Child-hero identity, selected companions, exact Everlasting dream/role, age and accessibility adaptation, short spaced paragraphs and unique story-specific sleepy endings remain required. No unsafe/truncated/procedural delivery fallback is added.
 
-## Executed offline verification
+Model input keeps permanent Core Canon, the last 3 digests, an 800-character summary and bounded array projections. The authoritative five-chapter history, 1,200-character summary, powers, inventory, visited realms and seed history remain durable through Night 30+. Model-facing projection must not truncate permanent canon or reset the thread.
 
-- Complete suite: **1,005/1,005 passed in each of three final runs**. Failures, cancellations, skips and TODOs were zero. All original 19 operations emulator checks ran each time.
-- Loopback Firestore concurrency: **512 simultaneous submissions**, 256 unique debits/jobs/intents, then 128 completions and 128 refunds, in each full pass. Tested duplicates did not double-debit or drop jobs. This is local concurrency evidence, not live global load proof.
-- Cost regressions: **133 passing tests**. All five actual modes and Everlasting Nights 1–30 assert the real preflight blocker with zero SDK/provider calls. Tiny synthetic successes and 30 accounting records test durable allocation, not generated or affordable full stories.
-- Memory regressions: **42 passing tests**, including local Night 1–35 projection/progression and durable canon/history retention. No live Night 1–30 prose was generated.
-- Locales: **98/98**, 937 keys across 12 languages, in every complete run. Android asset parity: **73/73**. Capacitor sync passed; no UI/Android source changes followed it.
-- Full and production dependency audits: **zero vulnerabilities in three runs each**. Workflow syntax and **23/23 native release gates** passed three times. Whitespace and publication-patch secret scanning are required before the commit is pushed.
-- Independent read-only review found no new actionable P1/P2 defect in the scoped Flash policy diff and independently confirmed the pricing blocker.
+The old production prompt concatenated twelve full framework documents and duplicated current writer mandates. Its actual writer request exceeded the retained input ceiling. Reviewed compact model-facing projections now retain active rules while full original frameworks remain available. Each projection is bound to its exact source SHA-256; changed/unreviewed source stays full rather than silently losing rules. Duplicate writer contracts are removed.
 
-Current evidence: `/home/ubuntu/shelf-ready/evidence/flash-policy/`. Earlier evidence/archives are preserved. Tests use demo emulators and explicit provider/model mocks. Actual GBP/tokenizer billing, live literary quality, Play acceptance and cloud throughput were not verified.
+The actual production system prompt is 12,837 UTF-8 bytes. Unpadded writer requests range 26,549–29,350 across five modes and 29,743–32,125 through Everlasting Nights 1–30. Full charged tests use the real production prompt, then pad each actual request to 32,768 before reservation and mocked dispatch. The conservative 32,768 software ceiling, schema/framing allowance, complete output caps and active gates remain unchanged; no provider-tokenizer equivalence is claimed.
 
-## Android delivery and private backup
+## Automated refunds and failed-story recovery
 
-Fresh exact-source debug APK, signed customer APK and release AAB are built with the existing public standard-Linux GitHub workflows after this verified commit is pushed. The delivered handover adds their run IDs, versions, sizes and hashes after artifact verification. Billing and OTA remain disabled.
+Confirmed full refunds and chargebacks remove only unused credits attributable to the refunded purchase. A reused subscription token cannot let an old renewal remove a newer paid order. Full revocation includes matching parked credits. Ordinary cancellation keeps paid-period access. Grace/hold recovery cannot mint a second 30-credit grant.
 
-**Rebuilding an APK does not deploy the backend or activate the new Flash pipeline on a phone.** Packages retain their configured existing service URLs. No new live service revision is claimed.
+Partial/prorated monetary refunds use the official Orders resource. Only `PROCESSED_SUCCESSFULLY` partial events count. Currency and original monetary denominator are validated with exact BigInt units/nanos arithmetic. At the first confirmed partial, the matching unused basis is frozen. The cumulative target is `floor(unusedBasis * cumulativeRefund / originalOrderTotal)`. Later transactions apply only the new delta and clamp at 0. Duplicate/stale evidence cannot restore credit. Full-after-partial removes the matching remainder.
 
-The private USB ZIP contains tracked source, verified Android packages, the unchanged encrypted upload keystore, handover, checksum list and safe verification records. Signing passwords, cloud credentials, Git history, dependencies and live database exports are excluded. Keystore passwords were not locally verified; preserve the existing passwords/alias separately. No replacement signing key is generated and no physical USB drive is written from this sandbox.
+Starter packs grant 3 credits per purchased quantity. Product `refundableQuantity` is a cumulative remaining snapshot; voided `voidedQuantity` is an event delta. Monetary partial refunds also work when product quantity is unchanged. Private per-order audits record adjustments idempotently without buyer address or child data.
 
-## Future cutover — blocked and not authorized now
+Historic pooled starter credits are allocated deterministically over validated paid receipts using largest remainders and stable order sorting. Known newer allocations, unrelated excess, bonus and test balances are protected. The migration records `historicalUsageInferred:false`; it does not fabricate which old stories were used. New starter debits carry actual order/token allocation receipts. Failed-story refunds cannot resurrect proportionally or fully revoked units.
 
-The previous one-time £3 permission is superseded. Before a cloud apply, resolve the Flash-budget incompatibility, renew the model/price review, complete owner configuration and obtain explicit live-spend approval plus genuine exact-source staging/production proofs.
+The existing disabled-default finite maintenance executor combines a bounded voided-purchase page with at most 20 due known-order checks. Orders history covers monetary refunds without revoke that the Voided Purchases API omits. Legacy due-field migration is bounded and idempotent. The required environment/package/refundCheckState/refundCheckAt composite index is staged in `firestore.indexes.json`, not deployed.
 
-The guarded command remains:
+Each existing maintenance invocation also migrates one ordered page of at most 20 legacy known orders before due polling. A hash-only cursor and completion marker live in the existing private environment/package cursor. The global lease fences migration and refunds; failures retry the same page, and completed migration is not rescanned. Validated legacy orders join monitoring automatically without a founder-run migration command or a new Scheduler job.
+
+Supported validated financial cases no longer need a discretionary financial-policy review queue. Missing identity/currency, tampered ownership, provider failures and exhausted integrity retries remain explicit safe failure states. Historic allocation is bounded at 101 receipt reads and 100 allocations. Invalid or irrecoverable records are not assigned guessed owners or balances.
+
+Pending Google refund review is a separate provider process. Its leased outbox submits `NEUTRAL` and `sampleContentProvided:false`; a pending review is not a confirmed refund. Deleted accounts retain only minimal private anti-replay barriers and cannot regain personal records or credits.
+
+Official contracts reviewed 29 December 2026: [Orders](https://developers.google.com/android-publisher/api-ref/rest/v3/orders), [ProductPurchase](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products), [Voided Purchases](https://developers.google.com/android-publisher/voided-purchases).
+
+## Final executed verification
+
+The final stable `npm test` suite passed **1,368/1,368 in each of three rounds**. Failures, cancellations, skips and TODOs were zero. All 19 original operations-emulator checks plus two new financial transaction checks ran in every round. The actual Firestore emulator proved concurrent cumulative partial/full refunds and deterministic historic starter-credit allocation without unrelated-credit clawback.
+
+The local concurrency case ran 512 simultaneous submissions, producing 256 unique debits/jobs/intents, then 128 completions and 128 refunds in each round. Charged mocked-provider tests executed all five modes and Everlasting Nights 1–30 with the actual production prompt, full 32,768 input reservations and three transport attempts per selected stage. Real local safety/length/narrative gates and critic parsing ran. Durable Core Canon/history stayed intact; zero cost-target admission rejections occurred. Mocked prose and critic responses are not live literary-quality evidence.
+
+Locale verification passed 98/98 each round, with 938 union keys across 12 locales. Android parity passed 74/74 current public files. Local Capacitor sync passed. Full and production dependency audits each had **zero vulnerabilities in all three rounds**. Actionlint, 23/23 native release gates and `git diff --check` passed every round. The publication patch scan found zero credential leaks using only the reviewed narrow synthetic-fixture exception.
+
+Evidence belongs to `/home/ubuntu/shelf-ready/evidence/warning-policy/`. Earlier evidence and private archives are preserved. Android exact-commit CI/signature/native receipts are appended to the delivered handover after verification. All current story-generation proof uses explicit offline providers; no live Night 1–30 prose is claimed.
+
+## Future one-command deployment and billing flip
+
+This command is **not authorized during the current lock**. After 26 January 2027 UTC, renewed model/price review, explicit live-spend authorization and complete reviewed owner configuration, run from the clean approved checkout:
 
 ```bash
-APPROVED_SHA="$(git rev-parse HEAD)"
-ALLOW_BILLABLE_CLOUD_OPERATIONS=true bash scripts/deploy-shelf-ready.sh \
-  --apply --commerce --config /secure/shelf-owner.json \
-  --expected-commit "$APPROVED_SHA" --output /secure/shelf-cutover
+APPROVED_SHA="$(git rev-parse HEAD)"; ALLOW_BILLABLE_CLOUD_OPERATIONS=true bash scripts/deploy-shelf-ready.sh --apply --commerce --config /secure/shelf-owner.json --expected-commit "$APPROVED_SHA" --output /tmp/shelf-cutover
 ```
 
-This command is **not authorized now**. It uses a reviewed immutable prebuilt image, not Cloud Build. Without `--apply`, the script only writes a local plan. Without `--commerce`, billing remains disabled. `infra/shelf/README.md` documents the schema and proof/security gates. Failed gates stop progression; no atomic rollback is guaranteed.
+Without `--apply`, the script only writes a local plan. Without `--commerce`, server billing/RTDN remain false. This sequence uses a reviewed immutable prebuilt image, not Cloud Build. It validates Rules/indexes and Firebase security, provisions staging, requires fresh staging proof, deploys the same image to production, requires fresh production proof, validates RTDN routing and only then flips server billing/RTDN true. Failures stop progression; already-applied changes are not guaranteed to roll back atomically. Backups/PITR are not touched.
 
-UK Ltd, Revolut, legal/support details, Play products (`monthly_subscription_599=30`, `starter_3_stories_099=3`), app-signing fingerprints and provider permissions remain owner inputs. Real Auth/App Check/Play lifecycle, restore integrity, alert delivery, quota/capacity and measured-load proofs remain unexecuted under the lock.
+A separate dry source check is available now:
 
-Voided/refunded/disputed-purchase reconciliation remains `policy_review_required`. An approved retention/clawback policy and implementation are still launch gates. Only business registration and a billing flag do not complete launch readiness.
+```bash
+node scripts/shelf-preflight.mjs --strict --config /secure/shelf-owner.json --expected-commit "$(git rev-parse HEAD)"
+```
 
-Existing PITR and retained backups were unchanged. They may already incur charges; min instances zero is not a whole-project £0 invoice guarantee.
+The owner file must contain the exact approved commit, immutable image, environment URLs, dedicated IAM identities, Firebase registration/Play app-signing fingerprints, restricted-key resources, operator email channel and all six budget/IAM/security/registry/Scheduler/monitoring approvals. Use the complete schema in [infra/shelf/README.md](infra/shelf/README.md). Do not replace missing values with test fixtures.
 
-## References
+## Founder inputs and genuine launch proofs
 
-[1]: https://docs.cloud.google.com/gemini/platform/models/guides/gemini-3-5-flash "Google Gemini 3.5 Flash model and thinking configuration"
-[2]: https://cloud.google.com/model-garden/pricing "Google Model Garden pricing"
-[3]: https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking "Google thinking and combined output-token limits"
+Complete UK Ltd incorporation, Companies House number, D-U-N-S, Revolut Business and Google Play Console. Supply registered legal/support details. Activate `monthly_subscription_599` (£5.99/month, 30 stories) and `starter_3_stories_099` (£0.99, 3 stories). Configure Play App Signing fingerprints, Play Integrity and developer API/financial-report permissions for the reviewed backend account. Preserve the upload-key passwords and alias separately.
+
+The guarded launch also requires genuine exact-source evidence for Auth/App Check/OIDC, archive/replay and all recovery executors, monitoring delivery, restore integrity, story quality/locales, measured capacity and approved model capacity. Commerce requires real purchase/renewal/cancel/restore/refund and crash-recovery proof, account-deletion retention, legal publication, RTDN routing and a signed commerce-enabled build.
+
+The built-in runner verifies health/readiness, Auth/App Check rejection/acceptance, worker OIDC and a 64-shard queue snapshot. It does not generate real stories or invent the other proof files. Local mocks are not substitutes for those launch artifacts. These operational proofs remain outstanding under the lock; readiness is not reduced to business registration and a flag.
+
+Current APKs deliberately have billing/RTDN/OTA disabled. Before the commerce cutover, create and verify a separate source-bound commerce-enabled signed customer build using the guarded manual Android workflow. Its `enable_billing=true` and `expected_commit` inputs remain date/budget/source gated; Android RTDN stays false because RTDN belongs to the server. Source-bound commerce proof must exist before the `--commerce` command starts. The script does not upload to Play or charge a customer.
+
+Future authorized commerce-build dispatch, after the date and live-spend gates and reviewed repository secrets are ready:
+
+```bash
+APPROVED_SHA="$(git rev-parse HEAD)"; gh workflow run android-release.yml --repo aiappman-dene/saint-angels-stories --ref main -f enable_billing=true -f expected_commit="$APPROVED_SHA"
+```
+
+Verify that run's exact commit, signing certificate, production URL and enabled client billing flag. Obtain the genuine signed-build commerce proof before running the separate one-command deployment above. Dispatch success alone is not purchase or Play acceptance proof.
+
+The optional migration CLI supports `provider-actions`, `legacy-rtdn` and `known-order-refunds`. It defaults to a local plan. Future authorized apply requires explicit enablement, clean exact source, matching environment/package, enabled billing and one 1–100-record page. It never enables billing itself.
+
+## Android packages and private USB restore
+
+The private archive contains the exact tracked source ZIP, fresh customer release APK/AAB and debug APK, unchanged encrypted upload key, this handover, `FINAL-USB-BACKUP-LIST.md`, verification receipt and SHA-256 checksums. The delivered handover adds exact commit/run IDs, versions, sizes and hashes after inspection.
+
+**Installing the new APK does not deploy the backend or activate the new source policy on the existing service.** Packages retain their configured service URLs. No new live revision is claimed.
+
+Archive inspection checks package identity, version freshness, release certificate, APK/AAB integrity, billing/OTA flags, current public assets and generated asset hashes. Debug native evidence must contain six actual signed-out offline cold-start/restart phases across three independent rounds, with IPv4/IPv6 egress denied and a tested APK hash matching delivery.
+
+The unchanged encrypted upload key is kept private with the archive. Signing passwords, cloud credentials, excluded Firebase configuration, Git history, dependencies and live database exports are excluded. GitHub signing secrets are not exported. Do not replace the existing upload key. No physical USB drive is written from this sandbox; copy the downloaded archive yourself.
+
+Existing PITR/backups and other cloud resources may already incur charges. Minimum instances 0 does not guarantee a whole-project £0 invoice. This task makes no recovery-data deletion or configuration change.

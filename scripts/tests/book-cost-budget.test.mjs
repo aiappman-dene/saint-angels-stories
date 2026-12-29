@@ -11,7 +11,6 @@ import { boundRequestInput, createStoryBudget, createJobCostReservation } from '
 import { createProviderLimiter, generateContentWithRetry } from '../../services/provider-retry.js';
 import { generateStory } from '../../services/ai-service.js';
 import { STORY_GEMINI_MODEL, STORY_HELPER_MODEL } from '../../services/story-quality-passes.js';
-import { createPipelineContext } from '../test-helpers/active-story-pipeline.mjs';
 
 // STRICT £0: no server import, listeners, cloud, ADC, deployment, live models or
 // fetch. SDK entry points are denied even in cases expected to fail preflight.
@@ -27,8 +26,8 @@ test.beforeEach(t => {
 });
 
 const NOW = Date.parse('2026-12-29T00:00:00Z');
-const LIMIT = 55_000_000;
-const MONTHLY_LIMIT = 1_650_000_000;
+const LIMIT = 100_000_000;
+const MONTHLY_LIMIT = 3_000_000_000;
 const FLASH = 'gemini-3.5-flash';
 const HELPER = 'gemini-3.5-flash-lite';
 const env = overrides => ({ ...STORY_BUDGET_ENV, GOOGLE_CLOUD_LOCATION: 'global', ...overrides });
@@ -62,31 +61,10 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const MODES = [
-  { label: 'Quick Story', mode: 'random', storyType: 'quick', length: 'medium' },
-  { label: 'Sleepy Story', mode: 'sleepy', storyType: 'sleepy', length: 'medium' },
-  { label: 'Magic Adventure', mode: 'long-surprise', storyType: 'magic', length: 'long' },
-  { label: 'Family Magic', mode: 'family-magic', storyType: 'family-magic', length: 'medium', familyMagic: { enabled: true, familyMembers: [{ name: 'Synthetic Parent' }] } },
-  { label: 'Everlasting', mode: 'long-surprise', storyType: 'everlasting', length: 'long', everlastingStory: true, chapterNumber: 1 },
-];
-function blockedPipeline(t) {
-  const calls = { sdk: 0, generation: 0, memory: 0, critic: 0 };
-  t.mock.method(sdkModels, 'generateContentInternal', async () => { calls.sdk++; throw new Error('SDK_MUST_NOT_RUN'); });
-  t.mock.method(sdkModels, 'generateContentWithContinuation', async () => { calls.sdk++; throw new Error('SDK_MUST_NOT_RUN'); });
-  // Explicit bindings also let this test use the harness while its default
-  // budget wiring is being updated. The per-run costBudget remains REAL.
-  const pipeline = createPipelineContext({ STORY_GEMINI_MODEL, STORY_HELPER_MODEL, createStoryBudget,
-    generateGeminiStory: async options => { calls.generation++; return generateStory(options); },
-    getRecentUsedSeeds: async () => { calls.memory++; return []; },
-    getChildStoryMemory: async () => { calls.memory++; return null; },
-    criticStory: async () => { calls.critic++; throw new Error('CRITIC_MUST_NOT_RUN'); },
-  });
-  return { pipeline, calls };
-}
-
 test('reviewed caps and combined thinking/output model settings are explicit', () => {
-  assert.equal(STORY_MAX_GBP, 0.055);
-  assert.equal(STORY_BUDGET_ENV.AI_STORY_MAX_GBP, '0.055');
+  assert.equal(STORY_MAX_GBP, 0.10);
+  assert.equal(STORY_BUDGET_ENV.AI_STORY_MAX_GBP, '0.10');
+  assert.equal(STORY_BUDGET_ENV.AI_STORY_BUDGET_POLICY, 'warning_only');
   assert.equal(STORY_BUDGET_ENV.GEMINI_MODEL, FLASH);
   assert.equal(Math.floor(STORY_MAX_GBP * 1e9), LIMIT);
   assert.equal(Math.round(MONTHLY_STORY_TARGET_GBP * 1e9), MONTHLY_LIMIT);
@@ -109,45 +87,7 @@ test('reviewed caps and combined thinking/output model settings are explicit', (
   }
 });
 
-test('all five actual modes full-input selected envelopes are infeasible before provider/memory, not due to output-only cost', async t => {
-  const { pipeline, calls } = blockedPipeline(t);
-  for (const mode of MODES) await t.test(mode.label, async () => {
-    const f = fixture();
-    await assert.rejects(pipeline.run({ name: 'Synthetic Child', age: 7, language: 'en-GB', ...mode },
-      { ...mode, cleanName: 'Synthetic Child', costBudget: f.budget }), code('STORY_BUDGET_INFEASIBLE'));
-    assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
-    assert.equal(f.budget.snapshot().attempts, 0);
-    assert.deepEqual(f.reservations, []);
-    assert.deepEqual(f.logs, []);
-    assert.deepEqual(calls, { sdk: 0, generation: 0, memory: 0, critic: 0 });
-  });
-});
-
-test('Everlasting Nights 1–30 full-input selected envelopes are honestly blocked, not simulated successful stories', async t => {
-  const { pipeline, calls } = blockedPipeline(t);
-  const canon = { coreDream: 'map the living sky', heroIdentity: 'Synthetic Child the cartographer', keyPowers: ['read maps'], coreItems: ['brass compass'], coreCompanions: [] };
-  for (let night = 1; night <= 30; night++) await t.test(`Night ${night}: STORY_BUDGET_INFEASIBLE / zero calls`, async () => {
-    // This is supplied prior history, not generated/accepted chapters.
-    const input = { name: 'Synthetic Child', age: 7, language: 'en-GB', everlastingStory: true,
-      mode: 'long-surprise', storyType: 'everlasting', chapterNumber: night, coreCanon: canon,
-      coreDream: canon.coreDream, currentWorld: 'Synthetic original world',
-      heroState: { chapterNumber: night - 1, coreCanon: canon, powers: ['read maps'], inventory: ['brass compass'],
-        visitedRealms: Array.from({ length: night - 1 }, (_, index) => `prior-realm-${index + 1}`),
-        usedSeedIds: Array.from({ length: night - 1 }, (_, index) => `prior-seed-${index + 1}`),
-        activeCliffhanger: night > 1 ? `prior-doorway-${night - 1}` : '' },
-      recentChapters: Array.from({ length: Math.min(night - 1, 5) }, (_, index) => ({ chapterNumber: night - 1 - index, summary: 'Previously supplied digest' })),
-    };
-    const before = clone(input); const f = fixture();
-    await assert.rejects(pipeline.run(input, { mode: input.mode, length: 'long', costBudget: f.budget }), code('STORY_BUDGET_INFEASIBLE'));
-    assert.deepEqual(input, before, 'blocked runs must not advance the durable history');
-    assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
-    assert.equal(f.budget.snapshot().attempts, 0);
-    assert.equal(f.reservations.length, 0);
-    assert.deepEqual(calls, { sdk: 0, generation: 0, memory: 0, critic: 0 });
-  });
-});
-
-test('Flash complete 4096-token combined output cap costs £0.0313344 and writer-only preflight passes 5.5p', () => {
+test('Flash complete 4096-token combined output cap costs £0.0313344 and writer-only preflight passes 10p target', () => {
   // Official global standard text rates, reviewed 2026-12-29:
   // https://cloud.google.com/model-garden/pricing — Flash $1.50/M input,
   // $9/M output INCLUDING reasoning; Flash-Lite $0.30/M and $2.50/M.
@@ -159,15 +99,15 @@ test('Flash complete 4096-token combined output cap costs £0.0313344 and writer
   assert.ok(outputOnlyNanoGbp < LIMIT, 'writer output fits, not the mandatory complete pipeline');
   const f = fixture();
   assert.doesNotThrow(() => f.budget.preflightWriter(FLASH));
-  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
-  assert.throws(() => fixture({ env: env({ AI_STORY_MAX_GBP: '0.01' }) }).budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(f.budget.preflightPipeline(FLASH).policy, 'warning_only');
+  assert.equal(fixture({ env: env({ AI_STORY_MAX_GBP: '0.01' }) }).budget.preflightWriter(FLASH).targetExceeded, true);
   assert.equal(f.budget.snapshot().attempts, 0);
   assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
   assert.deepEqual(f.reservations, []);
   const exactRoom = fixture({ state: { allocatedNanoGbp: LIMIT - outputOnlyNanoGbp } });
   assert.doesNotThrow(() => exactRoom.budget.preflightWriter(FLASH));
   const noRoom = fixture({ state: { allocatedNanoGbp: LIMIT - outputOnlyNanoGbp + 1 } });
-  assert.throws(() => noRoom.budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(noRoom.budget.preflightWriter(FLASH).targetExceeded, true);
   assert.equal(noRoom.budget.snapshot().allocatedNanoGbp, LIMIT - outputOnlyNanoGbp + 1);
 });
 
@@ -179,7 +119,7 @@ test('hypothetical smaller output arithmetic does not change the retained comple
   assert.equal(STORY_CALL_LIMITS.writer.maxOutputTokens, 4096);
 });
 
-test('selected outputs fit 5.5p/£1.65, but full-input envelope and retries exceed policy', () => {
+test('selected outputs fit 10p/£3 warning targets, but full-input envelope and retries exceed warning targets', () => {
   // This is a reservation-envelope calculation, NOT generated token usage or
   // thirty accepted stories. One polish is the worst-case eligible 8.0–8.9
   // branch; recritic uses the existing critic cap, not an invented extra stage.
@@ -212,20 +152,20 @@ test('selected outputs fit 5.5p/£1.65, but full-input envelope and retries exce
   assert.equal(mandatoryOutputOnly, 41_950_900);
   const mandatoryFullEnvelope = stages.slice(0, 3).reduce((sum, row) => sum + cost(STORY_INPUT_TOKEN_CEILING, row.inputCents) + cost(row.cap, row.outputCents), 0);
   assert.equal(mandatoryFullEnvelope, 100_441_780);
-  assert.ok(mandatoryOutputOnly < LIMIT, 'mandatory planning/writer/critic outputs now fit 5.5p before inputs');
-  assert.ok(outputOnly < LIMIT, 'selected output-only reservation now fits £0.055 before inputs');
-  assert.ok(mandatoryFullEnvelope > LIMIT, 'full-input mandatory chain is still infeasible');
-  assert.ok(fullEnvelope > LIMIT, 'full-input selected chain is still infeasible');
-  assert.equal(LIMIT - outputOnly, 2_432_600, 'only £0.0024326 remains for ALL selected inputs, with no retries');
+  assert.ok(mandatoryOutputOnly < LIMIT, 'mandatory planning/writer/critic outputs now fit 10p target before inputs');
+  assert.ok(outputOnly < LIMIT, 'selected output-only reservation now fits £0.10 target before inputs');
+  assert.ok(mandatoryFullEnvelope > LIMIT, 'mandatory full-input envelope exceeds the warning target');
+  assert.ok(fullEnvelope > LIMIT, 'full-input selected chain exceeds the warning target');
+  assert.equal(LIMIT - outputOnly, 47_432_600, 'output-only estimates cannot guarantee the full-input chain');
   assert.equal(outputOnly * 30, 1_577_022_000);
-  assert.ok(outputOnly * 30 < MONTHLY_LIMIT, 'no-retry zero-input selected monthly outputs now fit £1.65');
-  assert.ok(allThreeAttemptsOutputOnly * 30 > MONTHLY_LIMIT, 'three-attempt output-only monthly lower bound exceeds £1.65');
+  assert.ok(outputOnly * 30 < MONTHLY_LIMIT, 'no-retry zero-input selected monthly outputs now fit £3 warning target');
+  assert.ok(allThreeAttemptsOutputOnly * 30 > MONTHLY_LIMIT, 'three-attempt output-only monthly lower bound exceeds £3 warning target');
   assert.ok(allThreeAttemptsFullEnvelope > LIMIT, 'one full three-attempt envelope exceeds the per-story limit');
-  assert.ok(allThreeAttemptsFullEnvelope < MONTHLY_LIMIT, 'do not falsely claim one selected three-attempt chain exceeds £1.65');
+  assert.ok(allThreeAttemptsFullEnvelope < MONTHLY_LIMIT, 'do not falsely claim one selected three-attempt chain exceeds £3 warning target');
   assert.ok(allThreeAttemptsFullEnvelope * 30 > MONTHLY_LIMIT);
 });
 
-test('complete preflight is fail-closed for retained or overridden models and never reserves or logs', () => {
+test('complete preflight validates model configuration, warns for cost and never reserves', () => {
   for (const model of [HELPER, 'gemini-3.1-pro-preview', 'gemini-4-neon']) {
     const f = fixture();
     assert.throws(() => f.budget.preflightPipeline(model), code('STORY_WRITER_FLASH_REQUIRED'));
@@ -240,16 +180,16 @@ test('complete preflight is fail-closed for retained or overridden models and ne
     assert.throws(() => fixture().budget.preflightPipeline(FLASH, model), code('STORY_MODEL_UNPRICED'));
   }
   const retained = fixture({ state: { allocatedNanoGbp: 1000 } });
-  assert.throws(() => retained.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(retained.budget.preflightPipeline(FLASH).severity, 'warning');
   assert.equal(retained.budget.snapshot().allocatedNanoGbp, 1000, 'preflight cannot release historical allocation');
   const poisoned = fixture({ state: { allocatedNanoGbp: 1000, blocked: true } });
-  assert.throws(() => poisoned.budget.preflightPipeline(FLASH), code('STORY_COST_BLOCKED'));
-  assert.deepEqual(retained.reservations, []); assert.deepEqual(retained.logs, []);
+  assert.equal(poisoned.budget.preflightPipeline(FLASH).blocked, false);
+  assert.deepEqual(retained.reservations, []); assert.equal(retained.logs[0].event, 'story.cost_warning');
 });
 
-test('full-cap writer/critic PARTIAL accounting envelope can fit 5.5p, not planning or a generated full-story objective', async () => {
+test('full-cap writer/critic PARTIAL accounting envelope can fit 10p target, not planning or a generated full-story objective', async () => {
   const f = fixture();
-  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(f.budget.preflightPipeline(FLASH).policy, 'warning_only');
   const writer = request({ model: FLASH, contents: '', maxOutputTokens: STORY_CALL_LIMITS.writer.maxOutputTokens,
     config: { responseMimeType: 'application/json', responseSchema: { type: 'object', properties: { sections: { type: 'array', minItems: 5, maxItems: 5, items: { type: 'string' } } }, required: ['sections'] } } });
   writer.contents = 'a'.repeat(4096 - boundRequestInput(writer));
@@ -266,8 +206,8 @@ test('full-cap writer/critic PARTIAL accounting envelope can fit 5.5p, not plann
   assert.ok(f.budget.snapshot().allocatedNanoGbp < LIMIT);
   assert.equal(calls, 2);
   assert.equal(f.budget.snapshot().attempts, 2);
-  assert.throws(() => f.budget.preflightWriter(FLASH), code('STORY_BUDGET_INFEASIBLE'));
-  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.doesNotThrow(() => f.budget.preflightWriter(FLASH));
+  assert.equal(f.budget.preflightPipeline(FLASH).policy, 'warning_only');
   // Mock usage is an accounting fixture, NOT a full story, independent critic
   // proof, real prompt/tokenizer measurement, planning or conditional polish.
 });
@@ -278,10 +218,10 @@ test('only the priced Flash writer tier is permitted; helper and retained Pro mo
   }
 });
 
-test('tiny synthetic accounting stages reserve below 5.5p; these are NOT generated full stories', async () => {
+test('tiny synthetic accounting stages reserve below 10p target; these are NOT generated full stories', async () => {
   const f = fixture(); let expected = 0;
   assert.doesNotThrow(() => f.budget.preflightWriter(FLASH));
-  assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
+  assert.equal(f.budget.preflightPipeline(FLASH).policy, 'warning_only');
   for (const stage of ['planning', 'critic', 'repair', 'polish', 'writer']) {
     const value = request({ model: stage === 'writer' ? FLASH : HELPER, maxOutputTokens: 32 });
     const cost = requestCost(value);
@@ -342,16 +282,16 @@ test('usage is known only when prompt, thoughts AND candidates counts are nonneg
   assert.equal(f.budget.snapshot().unknownUsageAttempts, 0, 'explicit zero counts are known, not omitted');
 });
 
-test('provider usage outside either reserved envelope blocks the job without falsifying its allocation', async () => {
+test('provider usage outside either reserved envelope warns without falsifying its allocation', async () => {
   const value = request();
   for (const usage of [{ promptTokenCount: boundRequestInput(value) + 1 }, { thoughtsTokenCount: 9, candidatesTokenCount: 8 }]) {
     const f = fixture(); const reserved = await f.budget.beforeAttempt(value, 'critic');
-    await assert.rejects(reserved.finish(knownUsage(usage)), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+    await reserved.finish(knownUsage(usage));
     assert.equal(f.budget.snapshot().allocatedNanoGbp, requestCost(value));
-    assert.equal(f.budget.snapshot().blocked, true);
+    assert.equal(f.budget.snapshot().blocked, false);
     assert.equal(f.logs[0].usageExceededEnvelope, true);
-    await assert.rejects(f.budget.beforeAttempt(value, 'critic'), code('STORY_COST_BLOCKED'));
-    assert.equal(f.reservations.length, 1);
+    await f.budget.beforeAttempt(value, 'critic');
+    assert.equal(f.reservations.length, 2);
   }
   const f = fixture(); const reserved = await f.budget.beforeAttempt(value, 'critic');
   await reserved.finish(knownUsage({ promptTokenCount: boundRequestInput(value), thoughtsTokenCount: 8, candidatesTokenCount: 8 }));
@@ -378,21 +318,18 @@ test('generative retries reserve afresh before EACH mocked provider dispatch', a
   assert.equal(logs.length, 3);
 });
 
-test('no affordable retry is blocked BEFORE provider dispatch and does not refill failed allocation', async () => {
+test('all bounded transport retries dispatch despite overshooting a story target', async () => {
   const value = request({ model: FLASH, maxOutputTokens: 100 }); const cost = requestCost(value);
   const initial = LIMIT - cost * 2;
   const f = fixture({ state: { allocatedNanoGbp: initial } }); let calls = 0;
-  const client = { models: { generateContent: async () => { calls++; throw Object.assign(new Error('mock unavailable'), { status: 503 }); } } };
-  await assert.rejects(generateContentWithRetry(client, value, retryOptions(f.budget)), code('STORY_COST_LIMIT'));
-  assert.equal(calls, 2);
-  assert.equal(f.reservations.length, 2);
-  assert.equal(f.budget.snapshot().allocatedNanoGbp, LIMIT);
-  assert.equal(f.budget.snapshot().unknownUsageAttempts, 2);
-  const noRoom = fixture({ state: { allocatedNanoGbp: LIMIT - cost + 1 } });
-  await assert.rejects(generateContentWithRetry(client, value, retryOptions(noRoom.budget)), code('STORY_COST_LIMIT'));
-  assert.equal(calls, 2, 'unaffordable initial attempt also makes zero additional provider calls');
-  assert.equal(noRoom.budget.snapshot().attempts, 0);
-  assert.deepEqual(noRoom.reservations, []);
+  const error = Object.assign(new Error('mock unavailable'), { status: 503 });
+  const client = { models: { generateContent: async () => { calls++; throw error; } } };
+  await assert.rejects(generateContentWithRetry(client, value, retryOptions(f.budget)), caught => caught === error);
+  assert.equal(calls, 3); assert.equal(f.reservations.length, 3);
+  assert.equal(f.budget.snapshot().allocatedNanoGbp, LIMIT + cost);
+  assert.equal(f.budget.snapshot().unknownUsageAttempts, 3);
+  assert.equal(f.budget.snapshot().targetExceeded, true);
+  assert.equal(f.logs.at(-1).event, 'story.cost_warning');
 });
 
 test('unknown transport failure and successful missing-usage responses still consume full allocations', async () => {
@@ -456,11 +393,11 @@ test('cancellation during durable reservation never dispatches a late provider c
 test('malformed FX, cap, validity and persisted allocations fail closed', () => {
   const invalidConfig = [
     ...['', 'garbage', 'NaN', 'Infinity', '-1', '0', '0.849', '10.001'].map(value => ({ AI_GBP_PER_USD: value })),
-    ...['', 'NaN', 'Infinity', '0', '-1', '0.055000001'].map(value => ({ AI_STORY_MAX_GBP: value })),
+    ...['', 'NaN', 'Infinity', '0', '-1', '0.100000001'].map(value => ({ AI_STORY_MAX_GBP: value })),
     ...['not-a-date', '2027-01-27', '2099-01-01'].map(value => ({ AI_PRICE_VALID_UNTIL: value })),
   ];
   for (const config of invalidConfig) assert.throws(() => fixture({ env: env(config) }), code('STORY_BUDGET_CONFIG_INVALID'), JSON.stringify(config));
-  for (const allocatedNanoGbp of [-1, 0.5, '0', NaN, Infinity, LIMIT + 1, Number.MAX_SAFE_INTEGER + 1]) {
+  for (const allocatedNanoGbp of [-1, 0.5, '0', NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => fixture({ state: { allocatedNanoGbp } }), code('STORY_BUDGET_STATE_INVALID'));
   }
   assert.equal(fixture({ state: { allocatedNanoGbp: LIMIT } }).budget.snapshot().allocatedNanoGbp, LIMIT);
@@ -549,8 +486,8 @@ test('stage output caps and malformed token counts are enforced without provider
     assert.equal(calls, 0); assert.deepEqual(f.reservations, []);
   }
   for (const [stage, limits] of Object.entries(STORY_CALL_LIMITS)) {
-    // At 5.5p each full-input helper call can fit individually; the full-input
-    // writer cannot. Neither result proves a successful complete story chain.
+    // Every valid full-input call is allowed regardless of target overshoot.
+    // Individual-call fixtures do not prove complete story quality.
     const f = fixture(); const value = request({ model: stage === 'writer' ? FLASH : HELPER,
       contents: '', maxOutputTokens: limits.maxOutputTokens });
     value.contents = 'a'.repeat(STORY_INPUT_TOKEN_CEILING - boundRequestInput(value));
@@ -558,20 +495,11 @@ test('stage output caps and malformed token counts are enforced without provider
     let calls = 0;
     const run = () => generateContentWithRetry({ models: { generateContent: async () => { calls++; return knownUsage(); } } }, value,
       retryOptions(f.budget, stage));
-    if (stage === 'writer') {
-      assert.equal(requestCost(value), 73_113_600);
-      await assert.rejects(run(), code('STORY_COST_LIMIT'));
-      assert.equal(calls, 0); assert.deepEqual(f.reservations, []);
-      assert.equal(f.budget.snapshot().allocatedNanoGbp, 0);
-      assert.equal(f.budget.snapshot().attempts, 0);
-    } else {
-      assert.equal(requestCost(value), stage === 'critic' ? 10_268_340 : 17_059_840);
-      assert.ok(requestCost(value) < LIMIT, `${stage} individual helper envelope now fits`);
-      await run(); assert.equal(calls, 1);
-      assert.equal(f.budget.snapshot().allocatedNanoGbp, requestCost(value));
-      assert.equal(f.budget.snapshot().attempts, 1);
-      assert.throws(() => f.budget.preflightPipeline(FLASH), code('STORY_BUDGET_INFEASIBLE'));
-    }
+    assert.equal(requestCost(value), stage === 'writer' ? 73_113_600 : stage === 'critic' ? 10_268_340 : 17_059_840);
+    await run(); assert.equal(calls, 1);
+    assert.equal(f.budget.snapshot().allocatedNanoGbp, requestCost(value));
+    assert.equal(f.budget.snapshot().attempts, 1);
+    assert.equal(f.budget.preflightPipeline(FLASH).policy, 'warning_only');
   }
 });
 
@@ -584,8 +512,10 @@ test('cost telemetry is a redacted scalar allowlist, never child names, prompts,
   const keys = ['event', 'stage', 'model', 'version', 'allocatedNanoGbp', 'estimatedGbpCost', 'ceilingGbp', 'gbpPerUsdAssumption',
     'blocked', 'usageOverrunNanoGbp', 'estimatedLiabilityGbp', 'actualEstimatedGbpCost',
     'inputTokens', 'thinkingTokens', 'outputTokens', 'unknownUsageAttempts', 'attempts', 'usageKnown', 'inputTokenUpperBound', 'combinedOutputTokenCap', 'usageExceededEnvelope'].sort();
-  for (const record of f.logs) {
-    assert.deepEqual(Object.keys(record).sort(), keys);
+  const tokenLogs = f.logs.filter(record => record.event === 'story_token_cost');
+  const policyKeys = ['severity', 'policy', 'targetGbp', 'targetExceeded', 'actualEstimatedNanoGbp', 'selectedEnvelopeNanoGbp', 'transportAttempts', 'selectedRetryEnvelopeNanoGbp', 'envelopeTargetExceeded', 'loggerFailures'];
+  for (const record of tokenLogs) {
+    assert.deepEqual(Object.keys(record).sort(), [...keys, ...policyKeys].sort());
     assert.ok(Object.values(record).every(value => ['string', 'number', 'boolean'].includes(typeof value)));
     assert.equal(record.event, 'story_token_cost');
   }
@@ -643,8 +573,15 @@ test('job reservation atomically checks lease/environment/CAS and persists job p
   assert.equal(f.writes.length, 2);
   assert.equal(f.writes[0].path, monthlyPath());
   assert.deepEqual(f.writes[0].options, { merge: true });
-  assert.deepEqual(f.documents.get('jobs/job').storyCostBudget, { version: 1, monthKey: '2026-12', monthAllocationsNanoGbp: { '2026-12': 3000 }, allocatedNanoGbp: 3000, ceilingNanoGbp: LIMIT });
-  assert.deepEqual(f.documents.get(monthlyPath()), { version: 1, monthKey: '2026-12', environment: 'production', allocatedNanoGbp: 8000, ceilingNanoGbp: MONTHLY_LIMIT, updatedAt: NOW, retained: true });
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.policy, 'warning_only');
+  assert.deepEqual(f.documents.get('jobs/job').storyCostBudget.monthAllocationsNanoGbp, { '2026-12': 3000 });
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.allocatedNanoGbp, 3000);
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.attempts, 1);
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.unknownUsageAttempts, 1);
+  assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, 8000);
+  assert.equal(f.documents.get(monthlyPath()).policy, 'warning_only');
+  assert.equal(f.documents.get(monthlyPath()).ceilingNanoGbp, MONTHLY_LIMIT);
+  assert.equal(f.documents.get(monthlyPath()).retained, true);
   await durable(f)(allocation(3000, 7000));
   assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, 12000, 'only the delta is added to the monthly ledger');
   const before = clone([...f.documents]);
@@ -667,10 +604,10 @@ for (const item of [
   assert.deepEqual(f.reads, ['jobs/job']);
 });
 
-test('job CAS, per-job ceiling, malformed user IDs and month keys fail before monthly mutations', async () => {
+test('job CAS, malformed target configuration, malformed user IDs and month keys fail before monthly mutations', async () => {
   const cases = [
     { job: { storyCostBudget: { allocatedNanoGbp: 1 } }, row: allocation(), expected: 'STORY_BUDGET_STATE_CONFLICT' },
-    { row: allocation(0, LIMIT + 1), expected: 'STORY_BUDGET_STATE_CONFLICT' },
+    { row: { ...allocation(), ceilingNanoGbp: LIMIT + 1 }, expected: 'STORY_BUDGET_STATE_CONFLICT' },
     ...['', 'bad/uid', 'x'.repeat(129), null, 42].map(uid => ({ job: { uid }, expected: 'INVALID_UID' })),
     { job: { storyCostBudget: { monthKey: 'not-a-month' } }, expected: 'STORY_BUDGET_STATE_INVALID' },
   ];
@@ -712,30 +649,23 @@ test('job redelivery debits only the new UTC month and retains full historical a
   await reserve(allocation(5000, LIMIT));
   assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, prior);
   assert.equal(f.documents.get(monthlyPath('production', '2027-01')).allocatedNanoGbp, LIMIT - prior);
-  const before = clone([...f.documents]);
-  await assert.rejects(reserve(allocation(LIMIT, LIMIT + 1)), code('STORY_BUDGET_STATE_CONFLICT'));
-  assert.deepEqual([...f.documents], before, 'rollover does not reset the job cap');
+  await reserve(allocation(LIMIT, LIMIT + 1));
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.allocatedNanoGbp, LIMIT + 1);
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.targetExceeded, true);
 });
 
-test('rollover checks the current monthly cap, never capacity in the original month', async () => {
+test('rollover warns on current monthly overshoot without moving original month allocation', async () => {
   const january = Date.parse('2027-01-01T00:00:00Z');
-  for (const currentFull of [false, true]) {
-    const f = databaseFixture({ 'jobs/job': liveJob({ leaseUntil: january + 60000,
-      storyCostBudget: { allocatedNanoGbp: 3000, monthKey: '2026-12' } }) }, {
-      [monthlyPath()]: { allocatedNanoGbp: currentFull ? 3000 : MONTHLY_LIMIT },
-      [monthlyPath('production', '2027-01')]: { allocatedNanoGbp: currentFull ? MONTHLY_LIMIT : MONTHLY_LIMIT - 2000 },
-    });
-    const reserve = durable(f, 'job', 'production', () => january); const before = clone([...f.documents]);
-    if (currentFull) {
-      await assert.rejects(reserve(allocation(3000, 5000)), code('STORY_MONTHLY_COST_LIMIT'));
-      assert.deepEqual([...f.documents], before);
-    } else {
-      await reserve(allocation(3000, 5000));
-      assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, MONTHLY_LIMIT);
-      assert.equal(f.documents.get(monthlyPath('production', '2027-01')).allocatedNanoGbp, MONTHLY_LIMIT);
-      await assert.rejects(reserve(allocation(5000, 5001)), code('STORY_MONTHLY_COST_LIMIT'));
-    }
-  }
+  const f = databaseFixture({ 'jobs/job': liveJob({ leaseUntil: january + 60000,
+    storyCostBudget: { allocatedNanoGbp: 3000, monthKey: '2026-12' } }) }, {
+    [monthlyPath()]: { allocatedNanoGbp: MONTHLY_LIMIT },
+    [monthlyPath('production', '2027-01')]: { allocatedNanoGbp: MONTHLY_LIMIT, blocked: true },
+  });
+  await durable(f, 'job', 'production', () => january)(allocation(3000, 5000));
+  assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, MONTHLY_LIMIT);
+  assert.equal(f.documents.get(monthlyPath('production', '2027-01')).allocatedNanoGbp, MONTHLY_LIMIT + 2000);
+  assert.equal(f.documents.get(monthlyPath('production', '2027-01')).blocked, false);
+  assert.equal(f.documents.get(monthlyPath('production', '2027-01')).targetExceeded, true);
 });
 
 test('per-job month accounting is bounded and rejects malformed or inconsistent historical state', async () => {
@@ -753,7 +683,7 @@ test('per-job month accounting is bounded and rejects malformed or inconsistent 
   }
 });
 
-test('monthly 1,650,000,000 nanoGBP remains reserved across 30 failed/refunded jobs, then blocks job 31', async () => {
+test('monthly £3 target remains honestly reserved across 30 failed/refunded jobs and allows job 31', async () => {
   const jobs = Object.fromEntries(Array.from({ length: 31 }, (_, index) => [`jobs/job-${index + 1}`, liveJob()]));
   const f = databaseFixture(jobs);
   for (let index = 1; index <= 30; index++) {
@@ -764,11 +694,10 @@ test('monthly 1,650,000,000 nanoGBP remains reserved across 30 failed/refunded j
     assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, index * LIMIT);
     assert.equal(f.documents.get(`jobs/job-${index}`).storyCostBudget.allocatedNanoGbp, LIMIT);
   }
-  const before = clone([...f.documents]);
-  await assert.rejects(durable(f, 'job-31')(allocation(0, 1)), code('STORY_MONTHLY_COST_LIMIT'));
-  assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, MONTHLY_LIMIT);
-  assert.deepEqual([...f.documents], before);
-  assert.equal(f.writes.length, 60);
+  await durable(f, 'job-31')(allocation(0, 1));
+  assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, MONTHLY_LIMIT + 1);
+  assert.equal(f.documents.get(monthlyPath()).targetExceeded, true);
+  assert.equal(f.writes.length, 62);
   // These are 30 reservation records, NOT thirty generated stories.
 });
 
@@ -796,14 +725,14 @@ test('real budget plus job reservation retains known, missing and failed provide
 });
 
 test('malformed monthly allocation and decreasing job reservations roll back both writes', async () => {
-  for (const previousMonthly of [undefined, null, -1, 0.5, '0', NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, MONTHLY_LIMIT]) {
+  for (const previousMonthly of [undefined, null, -1, 0.5, '0', NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     const f = databaseFixture({ 'jobs/job': liveJob() }, { [monthlyPath()]: { allocatedNanoGbp: previousMonthly } });
     const before = clone([...f.documents]);
-    await assert.rejects(durable(f)(allocation()), code('STORY_MONTHLY_COST_LIMIT'));
+    await assert.rejects(durable(f)(allocation()), code('STORY_BUDGET_STATE_INVALID'));
     assert.deepEqual([...f.documents], before); assert.deepEqual(f.writes, []);
   }
   const f = databaseFixture({ 'jobs/job': liveJob({ storyCostBudget: { allocatedNanoGbp: 1000, monthKey: '2026-12' } }) }, { [monthlyPath()]: { allocatedNanoGbp: 1000 } });
-  await assert.rejects(durable(f)(allocation(1000, 500)), code('STORY_MONTHLY_COST_LIMIT'));
+  await assert.rejects(durable(f)(allocation(1000, 500)), code('STORY_BUDGET_STATE_CONFLICT'));
   assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, 1000);
   assert.deepEqual(f.writes, []);
 });
@@ -834,14 +763,14 @@ function actualUsageCost(response, model = HELPER) {
     + Math.ceil((usage.thoughtsTokenCount + usage.candidatesTokenCount) * price.output * 0.85 * 1000);
 }
 
-test('durable breach preserves allocation and uncapped liability; redelivery and another job in that month are blocked', async () => {
+test('durable breach preserves allocation and uncapped liability; redelivery and another job in that month are allowed', async () => {
   const f = databaseFixture({ 'jobs/job': liveJob(), 'jobs/other': liveJob() });
   const reserve = durable(f); const b = fixture({ reserve }).budget;
   const value = request(); const cost = requestCost(value); const usage = breachedUsage(); const actual = actualUsageCost(usage);
   const attempt = await b.beforeAttempt(value, 'critic');
-  await assert.rejects(attempt.finish(usage), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+  await attempt.finish(usage);
   const jobBudget = f.documents.get('jobs/job').storyCostBudget; const monthly = f.documents.get(monthlyPath());
-  assert.equal(jobBudget.blocked, true); assert.equal(monthly.blocked, true);
+  assert.equal(jobBudget.blocked, false); assert.equal(monthly.blocked, false);
   assert.equal(jobBudget.allocatedNanoGbp, cost); assert.equal(monthly.allocatedNanoGbp, cost);
   assert.equal(jobBudget.usageOverrunNanoGbp, actual - cost);
   assert.equal(monthly.usageOverrunNanoGbp, actual - cost);
@@ -853,16 +782,15 @@ test('durable breach preserves allocation and uncapped liability; redelivery and
   assert.equal(b.snapshot().estimatedGbpCost, cost / 1e9);
   assert.deepEqual(jobBudget.usageBreaches[String(cost)], { monthKey: '2026-12', reservedNanoGbp: cost, actualEstimatedNanoGbp: actual });
   const before = clone([...f.documents]); const count = f.writes.length;
-  await assert.rejects(attempt.finish(), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+  await attempt.finish();
   assert.deepEqual([...f.documents], before); assert.equal(f.writes.length, count);
   const resumed = fixture({ state: jobBudget, reserve: durable(f) }).budget;
   assert.equal(resumed.snapshot().estimatedLiabilityGbp, actual / 1e9);
-  assert.throws(() => resumed.preflightWriter(FLASH), code('STORY_COST_BLOCKED'));
-  await assert.rejects(resumed.beforeAttempt(value, 'critic'), code('STORY_COST_BLOCKED'));
-  // Even a stale/missing in-memory blocked flag cannot bypass persisted fences.
-  await assert.rejects(durable(f)(allocation(cost, cost + 1)), code('STORY_COST_BLOCKED'));
-  await assert.rejects(durable(f, 'other')(allocation()), code('STORY_COST_BLOCKED'));
-  assert.deepEqual([...f.documents], before);
+  assert.doesNotThrow(() => resumed.preflightWriter(FLASH));
+  await resumed.beforeAttempt(value, 'critic');
+  await durable(f, 'other')(allocation());
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, false);
+  assert.equal(f.documents.get(monthlyPath()).blocked, false);
 });
 
 test('reserved breaches reconcile after every terminal job status without a current worker lease', async () => {
@@ -871,19 +799,19 @@ test('reserved breaches reconcile after every terminal job status without a curr
     const b = fixture({ reserve }).budget; const value = request(); const attempt = await b.beforeAttempt(value, 'critic');
     const job = f.documents.get('jobs/job');
     f.documents.set('jobs/job', { ...job, status, workerId: 'replacement-worker', leaseUntil: NOW - 1, refundedAt: NOW });
-    await assert.rejects(attempt.finish(breachedUsage()), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+    await attempt.finish(breachedUsage());
     assert.equal(f.documents.get('jobs/job').status, status);
-    assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, true);
-    assert.equal(f.documents.get(monthlyPath()).blocked, true);
+    assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, false);
+    assert.equal(f.documents.get(monthlyPath()).blocked, false);
     assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, requestCost(value));
   }
 });
 
-test('late provider completion after cancellation durably poisons the terminal job and original month', async () => {
+test('late provider completion after cancellation durably measures the terminal job and original month', async () => {
   const started = deferred(); const provider = deferred(); const reconciled = deferred();
   const f = databaseFixture({ 'jobs/job': liveJob(), 'jobs/other': liveJob() });
-  const reserve = durable(f); const reconcile = reserve.reconcileBreach;
-  reserve.reconcileBreach = async (...args) => { try { return await reconcile(...args); } finally { reconciled.resolve(); } };
+  const reserve = durable(f); const reconcile = reserve.reconcileUsage;
+  reserve.reconcileUsage = async (...args) => { try { return await reconcile(...args); } finally { reconciled.resolve(); } };
   const b = fixture({ reserve }).budget; const controller = new AbortController(); const reason = new Error('synthetic cancellation');
   const limiter = createProviderLimiter({ maxConcurrent: 1 });
   const client = { models: { generateContent: async () => { started.resolve(); return provider.promise; } } };
@@ -894,34 +822,34 @@ test('late provider completion after cancellation durably poisons the terminal j
   provider.resolve(breachedUsage()); await reconciled.promise;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(limiter.snapshot().active, 0);
-  assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, true);
-  assert.equal(f.documents.get(monthlyPath()).blocked, true);
-  await assert.rejects(durable(f, 'other')(allocation()), code('STORY_COST_BLOCKED'));
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, false);
+  assert.equal(f.documents.get(monthlyPath()).blocked, false);
+  await durable(f, 'other')(allocation());
   f.documents.set('jobs/job', { ...f.documents.get('jobs/job'), status: 'running', workerId: 'local-worker', leaseUntil: NOW + 60000 });
   const spent = requestCost(request());
-  await assert.rejects(durable(f)(allocation(spent, spent + 1)), code('STORY_COST_BLOCKED'));
+  await durable(f)(allocation(spent, spent + 1));
 });
 
-test('breach settlement awaits durable poison; a persistence failure never accepts a provider response', async () => {
+test('breach settlement awaits durable settlement; a persistence failure never accepts a provider response', async () => {
   const gate = deferred(); const started = deferred(); const problem = new Error('synthetic persistence failure');
   const f = databaseFixture({ 'jobs/job': liveJob() }); const reserve = durable(f);
-  reserve.reconcileBreach = async () => { started.resolve(); await gate.promise; throw problem; };
+  reserve.reconcileUsage = async () => { started.resolve(); await gate.promise; throw problem; };
   const b = fixture({ reserve }).budget; let accepted = false; let settled = false; let calls = 0;
   const run = generateContentWithRetry({ models: { generateContent: async () => { calls++; return { text: 'must not be accepted', ...breachedUsage() }; } } },
     request(), retryOptions(b, 'critic'));
   const observed = run.then(() => { accepted = true; settled = true; }, error => { settled = true; assert.equal(error, problem); });
   await started.promise;
-  assert.equal(accepted, false); assert.equal(settled, false); assert.equal(b.snapshot().blocked, true);
-  await assert.rejects(b.beforeAttempt(request(), 'critic'), code('STORY_COST_BLOCKED'));
+  assert.equal(accepted, false); assert.equal(settled, false); assert.equal(b.snapshot().blocked, false);
+  assert.doesNotThrow(() => b.preflightPipeline(FLASH));
   gate.resolve(); await observed;
   assert.equal(accepted, false); assert.equal(calls, 1);
   assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, requestCost(request()));
 });
 
-test('duplicate concurrent finishes share poison work and a failed poison retries with original receipt and usage', async () => {
-  const f = databaseFixture({ 'jobs/job': liveJob() }); const reserve = durable(f); const reconcile = reserve.reconcileBreach;
+test('duplicate concurrent finishes share settlement work and a failed settlement retries with original receipt and usage', async () => {
+  const f = databaseFixture({ 'jobs/job': liveJob() }); const reserve = durable(f); const reconcile = reserve.reconcileUsage;
   const problem = new Error('synthetic transaction failure'); const gate = deferred(); const started = deferred(); let poisons = 0;
-  reserve.reconcileBreach = async (...args) => {
+  reserve.reconcileUsage = async (...args) => {
     poisons++;
     if (poisons === 1) { started.resolve(); await gate.promise; throw problem; }
     return reconcile(...args);
@@ -931,23 +859,23 @@ test('duplicate concurrent finishes share poison work and a failed poison retrie
   await started.promise;
   const second = assert.rejects(attempt.finish(), caught => caught === problem);
   assert.equal(poisons, 1); gate.resolve(); await Promise.all([first, second]);
-  assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, undefined);
-  await assert.rejects(attempt.finish(knownUsage()), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
-  assert.equal(poisons, 2); assert.equal(logs.length, 1);
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, false);
+  await attempt.finish(knownUsage());
+  assert.equal(poisons, 2); assert.equal(logs.filter(row => row.event === 'story_token_cost').length, 1);
   assert.equal(f.documents.get('jobs/job').storyCostBudget.estimatedLiabilityNanoGbp, actualUsageCost(breachedUsage()));
   const before = clone([...f.documents]); const writes = f.writes.length;
-  await assert.rejects(attempt.finish(), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+  await attempt.finish();
   assert.equal(poisons, 2); assert.equal(f.writes.length, writes); assert.deepEqual([...f.documents], before);
 });
 
-test('ambiguous successful poison commit is safely retried without double-counting liability', async () => {
+test('ambiguous successful settlement commit is safely retried without double-counting liability', async () => {
   const f = databaseFixture({ 'jobs/job': liveJob() }); const reserve = durable(f);
   const attempt = await fixture({ reserve }).budget.beforeAttempt(request(), 'critic');
   const run = f.db.runTransaction; const problem = new Error('synthetic lost commit acknowledgement'); let loseAck = true;
   f.db.runTransaction = async (...args) => { const result = await run(...args); if (loseAck) { loseAck = false; throw problem; } return result; };
   await assert.rejects(attempt.finish(breachedUsage()), caught => caught === problem);
   const before = clone([...f.documents]); const writes = f.writes.length;
-  await assert.rejects(attempt.finish(), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+  await attempt.finish();
   assert.deepEqual([...f.documents], before); assert.equal(f.writes.length, writes);
 });
 
@@ -971,7 +899,8 @@ test('account deletion and missing jobs never resurrect personal budget data on 
     if (outcome === 'tombstone') f.documents.set('accountDeletions/synthetic-owner', { status: 'completed' });
     if (outcome === 'missing job') f.documents.delete('jobs/job');
     const before = clone([...f.documents]); const writes = f.writes.length;
-    await assert.rejects(attempt.finish(breachedUsage()), code(outcome === 'deleted ledger' ? 'STORY_BUDGET_STATE_CONFLICT' : 'STORY_USAGE_ENVELOPE_EXCEEDED'));
+    if (outcome === 'deleted ledger') await assert.rejects(attempt.finish(breachedUsage()), code('STORY_BUDGET_STATE_CONFLICT'));
+    else await attempt.finish(breachedUsage());
     assert.deepEqual([...f.documents], before); assert.equal(f.writes.length, writes);
     assert.equal(f.documents.has(monthlyPath()), false);
   }
@@ -980,7 +909,7 @@ test('account deletion and missing jobs never resurrect personal budget data on 
   assert.equal(f.documents.has(monthlyPath()), false); assert.deepEqual(f.writes, []);
 });
 
-test('rollover late breach blocks its receipt month and keeps both month allocations and unrelated unknown attempts', async () => {
+test('rollover late breach warns for its receipt month and keeps both month allocations and unrelated unknown attempts', async () => {
   const january = Date.parse('2027-01-01T00:00:00Z'); let time = NOW;
   const f = databaseFixture({ 'jobs/job': liveJob({ leaseUntil: january + 60000 }), 'jobs/other': liveJob({ leaseUntil: january + 60000 }) });
   const reserve = durable(f, 'job', 'production', () => time);
@@ -988,16 +917,83 @@ test('rollover late breach blocks its receipt month and keeps both month allocat
   const december = await b.beforeAttempt(value, 'critic');
   time = january;
   await b.beforeAttempt(value, 'critic'); // Outstanding/unknown stays fully allocated.
-  await assert.rejects(december.finish(breachedUsage()), code('STORY_USAGE_ENVELOPE_EXCEEDED'));
+  await december.finish(breachedUsage());
   const budget = f.documents.get('jobs/job').storyCostBudget;
   assert.deepEqual(budget.monthAllocationsNanoGbp, { '2026-12': cost, '2027-01': cost });
   assert.equal(budget.allocatedNanoGbp, cost * 2);
   assert.equal(budget.estimatedLiabilityNanoGbp, actualUsageCost(breachedUsage()) + cost);
-  assert.equal(f.documents.get(monthlyPath()).blocked, true);
+  assert.equal(f.documents.get(monthlyPath()).blocked, false);
   assert.equal(f.documents.get(monthlyPath()).estimatedLiabilityNanoGbp, actualUsageCost(breachedUsage()));
-  assert.equal(f.documents.get(monthlyPath('production', '2027-01')).blocked, undefined);
+  assert.equal(f.documents.get(monthlyPath('production', '2027-01')).blocked, false);
   assert.equal(b.snapshot().unknownUsageAttempts, 1);
-  await assert.rejects(durable(f, 'other')(allocation()), code('STORY_COST_BLOCKED'));
-  await durable(f, 'other', 'production', () => january)(allocation());
-  await assert.rejects(durable(f, 'job', 'production', () => january)(allocation(cost * 2, cost * 2 + 1)), code('STORY_COST_BLOCKED'));
+  await durable(f, 'other')(allocation());
+  await durable(f, 'other', 'production', () => january)(allocation(1000, 2000));
+  await durable(f, 'job', 'production', () => january)(allocation(cost * 2, cost * 2 + 1));
+});
+
+test('warning logger failures, including rejected promises, never discard a charged provider result', async () => {
+  for (const logger of [() => { throw Error('offline logger unavailable'); }, async () => { throw Error('offline async logger unavailable'); }]) {
+    const f = databaseFixture({ 'jobs/job': liveJob() }, { [monthlyPath()]: { allocatedNanoGbp: MONTHLY_LIMIT + 1 } });
+    const reserve = createJobCostReservation({ db: f.db, jobId: 'job', workerId: 'local-worker', environment: 'production', now: () => NOW, logger });
+    const budget = fixture({ reserve, logger }).budget;
+    assert.equal(budget.preflightPipeline(FLASH).policy, 'warning_only');
+    const response = { text: 'offline preserved provider result', ...breachedUsage() };
+    const result = await generateContentWithRetry({ models: { generateContent: async () => response } }, request(), retryOptions(budget, 'critic'));
+    assert.equal(result, response);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(budget.snapshot().loggerFailures >= 1);
+    assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, false);
+    assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, MONTHLY_LIMIT + 1 + requestCost(request()));
+    assert.equal(f.documents.get('jobs/job').storyCostBudget.actualEstimatedNanoGbp, actualUsageCost(response));
+  }
+});
+
+test('legacy cost blocked flags migrate while unrelated security, job status and lease fences remain untouched', async () => {
+  const state = { version: 1, allocatedNanoGbp: LIMIT + 10, monthKey: '2026-12', blocked: true, usageOverrunNanoGbp: 1000 };
+  const f = databaseFixture({ 'jobs/job': liveJob({ storyCostBudget: state, securityBlocked: true }) },
+    { [monthlyPath()]: { allocatedNanoGbp: MONTHLY_LIMIT + 20, blocked: true, usageOverrunNanoGbp: 1000 } });
+  const b = fixture({ state, reserve: durable(f) }).budget;
+  assert.doesNotThrow(() => b.preflightWriter(FLASH));
+  const value = request(); await (await b.beforeAttempt(value, 'critic')).finish(knownUsage());
+  assert.equal(f.documents.get('jobs/job').securityBlocked, true);
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.blocked, false);
+  assert.equal(f.documents.get(monthlyPath()).blocked, false);
+  assert.equal(f.documents.get('jobs/job').storyCostBudget.allocatedNanoGbp, LIMIT + 10 + requestCost(value));
+  assert.equal(f.documents.get(monthlyPath()).allocatedNanoGbp, MONTHLY_LIMIT + 20 + requestCost(value));
+  const before = clone([...f.documents]);
+  await assert.rejects(createJobCostReservation({ db: f.db, jobId: 'job', workerId: 'wrong-worker', environment: 'production', now: () => NOW })(allocation()), code('JOB_LEASE_LOST'));
+  assert.deepEqual([...f.documents], before);
+});
+
+test('writer/helper tier and structured LOW/MINIMAL thinking shape remain hard pre-dispatch requirements', async () => {
+  const cases = [
+    { stage: 'writer', value: request(), expected: 'STORY_WRITER_FLASH_REQUIRED' },
+    { stage: 'critic', value: request({ model: FLASH }), expected: 'STORY_HELPER_LITE_REQUIRED' },
+    ...[{ thinkingLevel: 'HIGH' }, { thinkingBudget: 0 }, undefined].map(thinkingConfig => ({ stage: 'critic', value: request({ config: { thinkingConfig } }), expected: 'STORY_BUDGET_UNSUPPORTED_REQUEST' })),
+  ];
+  for (const { stage, value, expected } of cases) {
+    const f = fixture(); let calls = 0;
+    await assert.rejects(generateContentWithRetry({ models: { generateContent: async () => { calls++; } } }, value, retryOptions(f.budget, stage)), code(expected));
+    assert.equal(calls, 0); assert.equal(f.reservations.length, 0);
+  }
+  for (const AI_STORY_BUDGET_POLICY of ['hard', 'reject', '', 'WARNING_ONLY']) assert.throws(() => fixture({ env: env({ AI_STORY_BUDGET_POLICY }) }), code('STORY_BUDGET_CONFIG_INVALID'));
+});
+
+test('actual/unknown/token totals survive a worker crash and recreation without replenishing allocation', async () => {
+  const f = databaseFixture({ 'jobs/job': liveJob() });
+  const b = fixture({ reserve: durable(f) }).budget; const value = request();
+  await (await b.beforeAttempt(value, 'critic')).finish(knownUsage());
+  await b.beforeAttempt(value, 'critic'); // Simulate crash before usage arrives.
+  const saved = f.documents.get('jobs/job').storyCostBudget;
+  assert.equal(saved.attempts, 2); assert.equal(saved.unknownUsageAttempts, 1);
+  assert.equal(saved.inputTokens, 2); assert.equal(saved.thinkingTokens, 3); assert.equal(saved.outputTokens, 4);
+  const resumed = fixture({ state: saved, reserve: durable(f) }).budget;
+  assert.equal(resumed.snapshot().attempts, 2); assert.equal(resumed.snapshot().unknownUsageAttempts, 1);
+  assert.equal(resumed.snapshot().actualEstimatedNanoGbp, saved.actualEstimatedNanoGbp);
+  await (await resumed.beforeAttempt(value, 'critic')).finish(knownUsage());
+  const final = f.documents.get('jobs/job').storyCostBudget;
+  assert.equal(final.allocatedNanoGbp, requestCost(value) * 3);
+  assert.equal(final.attempts, 3); assert.equal(final.unknownUsageAttempts, 1);
+  assert.equal(final.actualEstimatedNanoGbp, saved.actualEstimatedNanoGbp * 2);
+  assert.equal(final.inputTokens, 4); assert.equal(Object.keys(final.attemptUsage).length, 3);
 });

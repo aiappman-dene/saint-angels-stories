@@ -412,7 +412,9 @@ test("account deletion source covers additional literal Google Play collections 
       // This is the sole classified global collection: its document ID is
       // environment/package-only and its producer cannot carry account fields.
       // Guard the classification rather than requiring meaningless UID cleanup.
-      const maintenance = fs.readFileSync(new URL("services/commercial-billing-maintenance.js", root), "utf8");
+      const maintenanceModule = fs.readFileSync(new URL("services/commercial-billing-maintenance.js", root), "utf8");
+      const maintenance = maintenanceModule.slice(0, maintenanceModule.indexOf("/** Re-read only known active private order receipts"));
+      assert.ok(maintenance.length > 0 && maintenanceModule.indexOf("/** Re-read only known active private order receipts") > 0, "Inspect the entire cursor producer, not an empty/exempt privacy scope");
       assert.match(maintenance, /const idFor = \(environment, packageName\) =>[^\n]*JSON\.stringify\(\[environment, packageName\]\)/);
       assert.match(maintenance, /db\.collection\('googlePlayVoidedCursors'\)\.doc\(idFor\(environment, packageName\)\)/);
       assert.doesNotMatch(maintenance, /\b(?:uid|userId|accountId|childId|purchaseToken|orderId|email|classified|payload)\b/, "Global cursor classification must fail if its producer gains personal fields");

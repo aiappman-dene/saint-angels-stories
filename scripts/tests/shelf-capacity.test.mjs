@@ -259,11 +259,16 @@ test("admin newest-jobs query replaces global sequential index with 64 finite sh
   for (const q of h.queries) { assert.equal(q.limit, 50); assert.deepEqual(q.fields.map(f => f.field), ["environment", "recoveryShard"]); assert.deepEqual(q.order, { field: "createdAt", direction: "desc" }); }
 });
 
-test("index manifest contains only shard-prefixed timestamp composites and no unused sequential single-field indexes", () => {
+test("index manifest preserves sharded recovery timestamps and the bounded private known-order query", () => {
   const indexes = JSON.parse(readFileSync(new URL("../../firestore.indexes.json", import.meta.url)));
   const signatures = indexes.indexes.map(index => `${index.collectionGroup}:${index.fields.map(f => `${f.fieldPath}:${f.order}`).join(",")}`);
   assert.equal(new Set(signatures).size, signatures.length);
-  for (const index of indexes.indexes) assert.deepEqual(index.fields.slice(0, 2).map(f => f.fieldPath), ["environment", "recoveryShard"]);
+  for (const index of indexes.indexes) {
+    if (index.collectionGroup === "googlePlayOrders") {
+      assert.deepEqual(index.fields.map(f => f.fieldPath), ["environment", "packageName", "refundCheckState", "refundCheckAt"]);
+      assert.ok(index.fields.every(f => f.order === "ASCENDING"));
+    } else assert.deepEqual(index.fields.slice(0, 2).map(f => f.fieldPath), ["environment", "recoveryShard"]);
+  }
   for (const [collection, state, time] of [["jobs", "status", "createdAt"], ["storyCreditIntents", "status", "createdAt"], ["googlePlayProviderActions", "state", "recoveryAt"]]) {
     assert.ok(signatures.includes(`${collection}:environment:ASCENDING,recoveryShard:ASCENDING,${state}:ASCENDING,${time}:ASCENDING`));
     assert.ok(signatures.includes(`${collection}:environment:ASCENDING,recoveryShard:ASCENDING,${state}:ASCENDING`));

@@ -3,16 +3,17 @@ import { addSpend } from "../middleware/budget-guard.js";
 import { assertUid } from "./security-contracts.js";
 
 const NANO = 1e9;
+const POLICY = "warning_only";
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const liability = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const month = value => typeof value === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/u.test(value);
 const nanoGbp = (tokens, rate, fx) => Math.ceil(tokens * rate * fx * 1000);
+const checkedSum = (a, b) => { const sum = a + b; if (!integer(sum)) fail("STORY_BUDGET_STATE_INVALID"); return sum; };
 
-/** A conservative byte-based upper estimate, NEVER chars/4 or an English-only
- * heuristic. Includes system/schema/config/contents and 1024 framing tokens.
- * Text-only, one candidate, no tools/cache/grounding/media: reject extensions.
- * This is a software envelope, not a provider tokenizer or an invoice guarantee.
+/** Conservative UTF-8 software input bound, not a tokenizer/invoice guarantee.
+ * Includes system/schema/contents and 1024 framing tokens. Structural limits
+ * remain hard: text only, one candidate, no tools/cache/grounding/media.
  */
 export function boundRequestInput(request) {
   const c = request.config || {};
@@ -24,21 +25,25 @@ export function boundRequestInput(request) {
   return bound;
 }
 
-/** Durable callbacks reserve BEFORE network. Ambiguous/missing usage retains the
- * full reservation. Crashes can waste allocation but cannot replenish it. Each
- * retry needs its own reservation. State is trusted server data, never payload.
+/** Every transport attempt reserves BEFORE network. Unknown/crashed attempts
+ * retain their full allocation. Targets NEVER reject a story or refund spend.
+ * Security, request shape, configuration review and durable CAS still fail closed.
  */
 export function createStoryBudget({ env = process.env, now = Date.now, state = {}, reserve = async () => {}, logger = record => console.log(JSON.stringify(record)) } = {}) {
   const cap = Number(env.AI_STORY_MAX_GBP ?? STORY_BUDGET_ENV.AI_STORY_MAX_GBP);
   const fx = Number(env.AI_GBP_PER_USD ?? STORY_BUDGET_ENV.AI_GBP_PER_USD);
   const validUntil = Date.parse(`${env.AI_PRICE_VALID_UNTIL || STORY_BUDGET_ENV.AI_PRICE_VALID_UNTIL}T00:00:00Z`);
-  if (!(cap > 0 && cap <= STORY_MAX_GBP) || !(fx >= 0.85 && fx <= 10) || !Number.isFinite(validUntil) || validUntil > Date.parse('2027-01-26T00:00:00Z')) fail("STORY_BUDGET_CONFIG_INVALID");
+  if ((env.AI_STORY_BUDGET_POLICY ?? STORY_BUDGET_ENV.AI_STORY_BUDGET_POLICY) !== POLICY || !(cap > 0 && cap <= STORY_MAX_GBP) || !(fx >= 0.85 && fx <= 10) || !Number.isFinite(validUntil) || validUntil > Date.parse('2027-01-26T00:00:00Z')) fail("STORY_BUDGET_CONFIG_INVALID");
   const limit = Math.floor(cap * NANO);
   let allocated = state.allocatedNanoGbp ?? 0;
   let overrun = state.usageOverrunNanoGbp ?? 0;
-  let blocked = state.blocked === true;
-  if (!integer(allocated) || allocated > limit || !liability(overrun)) fail("STORY_BUDGET_STATE_INVALID");
-  const calls = []; let busy = false;
+  // Old cost-only blocked flags are ignored, never job status/security/leases.
+  let attempts = state.attempts ?? 0;
+  let unknown = state.unknownUsageAttempts ?? 0;
+  let actual = state.actualEstimatedNanoGbp ?? (state.actualEstimatedGbpCost === undefined ? 0 : Math.round(state.actualEstimatedGbpCost * NANO));
+  let input = state.inputTokens ?? 0, thinking = state.thinkingTokens ?? 0, output = state.outputTokens ?? 0;
+  if (!integer(allocated) || !liability(overrun) || !liability(actual) || [attempts, unknown, input, thinking, output].some(v => !integer(v)) || unknown > attempts) fail("STORY_BUDGET_STATE_INVALID");
+  let busy = false, loggerFailures = 0, selected = 0;
   const priceFor = model => {
     if (now() >= validUntil) fail("STORY_PRICING_REVIEW_REQUIRED");
     if ((env.GOOGLE_CLOUD_LOCATION || "global") !== "global") fail("STORY_PRICING_REGION_UNREVIEWED");
@@ -46,46 +51,49 @@ export function createStoryBudget({ env = process.env, now = Date.now, state = {
     if (!price) fail("STORY_MODEL_UNPRICED");
     return price;
   };
-  const snapshot = () => ({ version: 1, allocatedNanoGbp: allocated, estimatedGbpCost: allocated / NANO, ceilingGbp: cap, gbpPerUsdAssumption: fx,
-    blocked, usageOverrunNanoGbp: overrun, estimatedLiabilityGbp: (allocated + overrun) / NANO,
-    actualEstimatedGbpCost: calls.reduce((sum, c) => sum + (c.actualEstimatedNanoGbp || 0), 0) / NANO,
-    inputTokens: calls.reduce((sum, c) => sum + (c.inputTokens || 0), 0), thinkingTokens: calls.reduce((sum, c) => sum + (c.thinkingTokens || 0), 0), outputTokens: calls.reduce((sum, c) => sum + (c.outputTokens || 0), 0),
-    unknownUsageAttempts: calls.filter(c => c.usageKnown !== true).length, attempts: calls.length });
+  const snapshot = () => ({ version: 2, policy: POLICY, allocatedNanoGbp: allocated, estimatedGbpCost: allocated / NANO,
+    ceilingGbp: cap, targetGbp: cap, gbpPerUsdAssumption: fx, blocked: false,
+    usageOverrunNanoGbp: overrun, estimatedLiabilityGbp: (allocated + overrun) / NANO,
+    actualEstimatedNanoGbp: actual, actualEstimatedGbpCost: actual / NANO,
+    inputTokens: input, thinkingTokens: thinking, outputTokens: output,
+    unknownUsageAttempts: unknown, attempts, targetExceeded: allocated + overrun > limit,
+    selectedEnvelopeNanoGbp: selected, transportAttempts: 3, selectedRetryEnvelopeNanoGbp: selected * 3,
+    envelopeTargetExceeded: selected * 3 + allocated + overrun > limit, loggerFailures });
+  const log = record => {
+    // Observability is never allowed to discard a provider result/saved story.
+    try { Promise.resolve(logger(record)).catch(() => { loggerFailures++; }); } catch { loggerFailures++; }
+  };
+  const warn = reason => log({ event: "story.cost_warning", severity: "WARNING", policy: POLICY, reason,
+    targetNanoGbp: limit, allocatedNanoGbp: allocated, actualEstimatedNanoGbp: actual,
+    usageOverrunNanoGbp: overrun, estimatedLiabilityNanoGbp: allocated + overrun,
+    selectedEnvelopeNanoGbp: selected, selectedRetryEnvelopeNanoGbp: selected * 3,
+    transportAttempts: 3, attempts, unknownUsageAttempts: unknown });
   return {
     snapshot,
     preflightWriter(model) {
-      if (blocked) fail("STORY_COST_BLOCKED");
       const p = priceFor(model);
       if (p.tier !== "flash") fail("STORY_WRITER_FLASH_REQUIRED");
-      // Preserve the complete 750–1050-unit multilingual story contract. Do not
-      // silently shrink it to fit a misleading successful budget simulation.
-      if (nanoGbp(STORY_CALL_LIMITS.writer.maxOutputTokens, p.output, fx) > limit - allocated) fail("STORY_BUDGET_INFEASIBLE");
+      const outputOnlyNanoGbp = nanoGbp(STORY_CALL_LIMITS.writer.maxOutputTokens, p.output, fx);
+      return { policy: POLICY, outputOnlyNanoGbp, targetExceeded: allocated + overrun + outputOnlyNanoGbp > limit };
     },
     preflightPipeline(writerModel, helperModel = env.GEMINI_HELPER_MODEL ?? STORY_BUDGET_ENV.GEMINI_HELPER_MODEL) {
-      if (blocked) fail("STORY_COST_BLOCKED");
       if (busy) fail("STORY_BUDGET_CONCURRENT_CALL");
       const writer = priceFor(writerModel);
       if (writer.tier !== "flash") fail("STORY_WRITER_FLASH_REQUIRED");
       const helper = priceFor(helperModel);
       if (helper.tier !== "helper") fail("STORY_HELPER_LITE_REQUIRED");
-      // Screen BEFORE planning/provider/memory work: the writer-only check is
-      // NOT a full-story affordability promise. Include the selected complete
-      // planning/writer/critic + eligible one-polish/recritic branch and each
-      // call's full input envelope. Recritic reuses the real critic cap. At
-      // £0.055 mandatory/selected output-only (£0.0419509/£0.0525674) fit,
-      // but mandatory/selected full-input (£0.10044178/£0.12776996) do not.
-      // This is admission only, not a reservation or permission to skip gates.
-      // Each actual attempt/retry still needs its own durable beforeAttempt.
-      const stages = ["planning", "writer", "critic", "polish", "critic"];
-      const complete = stages.reduce((sum, stage) => {
+      // Complete selected planning/writer/critic/polish/recritic envelope and
+      // THREE independent transport attempts per stage, with full input/caps.
+      // At FX .85: £.12776996 selected / £.38330988 retries, NOT a 10p ceiling.
+      selected = ["planning", "writer", "critic", "polish", "critic"].reduce((sum, stage) => {
         const p = stage === "writer" ? writer : helper;
-        return sum + nanoGbp(STORY_INPUT_TOKEN_CEILING, p.input, fx)
-          + nanoGbp(STORY_CALL_LIMITS[stage].maxOutputTokens, p.output, fx);
+        return checkedSum(sum, nanoGbp(STORY_INPUT_TOKEN_CEILING, p.input, fx) + nanoGbp(STORY_CALL_LIMITS[stage].maxOutputTokens, p.output, fx));
       }, 0);
-      if (!integer(complete) || complete > limit - allocated) fail("STORY_BUDGET_INFEASIBLE");
+      const report = { event: "story_budget_preflight", severity: selected * 3 + allocated + overrun > limit ? "warning" : "info", ...snapshot() };
+      if (report.envelopeTargetExceeded) warn("selected_transport_envelope_above_target");
+      return report;
     },
     async beforeAttempt(request, stage) {
-      if (blocked) fail("STORY_COST_BLOCKED");
       if (busy) fail("STORY_BUDGET_CONCURRENT_CALL");
       busy = true;
       try {
@@ -93,16 +101,17 @@ export function createStoryBudget({ env = process.env, now = Date.now, state = {
         const bound = boundRequestInput(request);
         const maxOutput = request.config?.maxOutputTokens;
         if (!integer(maxOutput) || maxOutput < 1 || !Object.hasOwn(STORY_CALL_LIMITS, stage) || maxOutput > STORY_CALL_LIMITS[stage].maxOutputTokens) fail("STORY_OUTPUT_TOKEN_LIMIT");
+        if (stage === "writer" ? p.tier !== "flash" : p.tier !== "helper") fail(stage === "writer" ? "STORY_WRITER_FLASH_REQUIRED" : "STORY_HELPER_LITE_REQUIRED");
+        if (request.config?.thinkingConfig?.thinkingLevel !== p.thinkingLevel || request.config?.thinkingConfig?.thinkingBudget !== undefined) fail("STORY_BUDGET_UNSUPPORTED_REQUEST");
         const cost = nanoGbp(bound, p.input, fx) + nanoGbp(maxOutput, p.output, fx);
-        if (!integer(cost) || allocated + cost > limit) fail("STORY_COST_LIMIT");
-        const next = allocated + cost;
-        // The callback must atomically compare the trusted persisted allocation.
-        // Failed/uncertain writes abort before a provider request can be made.
+        if (!integer(cost)) fail("STORY_BUDGET_STATE_INVALID");
+        const next = checkedSum(allocated, cost);
+        // Failed/uncertain writes abort BEFORE provider dispatch, never skip CAS.
         const receipt = await reserve({ previousNanoGbp: allocated, allocatedNanoGbp: next, ceilingNanoGbp: limit, stage });
-        allocated = next;
-        const call = { stage, model: request.model, bound, maxOutput, cost, usageKnown: false };
-        calls.push(call);
-        let observed = false; let reconciled = false; let finishing;
+        allocated = next; attempts++; unknown++;
+        if (allocated + overrun > limit) warn("story_target_exceeded");
+        const call = { usageKnown: false, usageExceededEnvelope: false };
+        let observed = false, reconciled = false, finishing;
         return {
           async finish(response) {
             if (finishing) return finishing;
@@ -110,31 +119,30 @@ export function createStoryBudget({ env = process.env, now = Date.now, state = {
               if (!observed) {
                 observed = true;
                 const u = response?.usageMetadata;
-                const prompt = u?.promptTokenCount, thoughts = u?.thoughtsTokenCount, output = u?.candidatesTokenCount;
-                if (integer(prompt) && integer(thoughts) && integer(output)) {
-                  call.inputTokens = prompt; call.thinkingTokens = thoughts; call.outputTokens = output;
-                  call.usageKnown = true;
-                  call.actualEstimatedNanoGbp = nanoGbp(prompt, p.input, fx) + nanoGbp(thoughts + output, p.output, fx);
-                  if (prompt > bound || thoughts + output > maxOutput) {
-                    // Keep the allocation truthful; separately retain uncapped
-                    // estimated liability and poison job/month before acceptance.
-                    blocked = true; call.usageExceededEnvelope = true;
-                    overrun += Math.max(0, call.actualEstimatedNanoGbp - cost);
-                  }
+                const prompt = u?.promptTokenCount, thoughts = u?.thoughtsTokenCount, candidates = u?.candidatesTokenCount;
+                if (integer(prompt) && integer(thoughts) && integer(candidates) && integer(thoughts + candidates)
+                    && integer(input + prompt) && integer(thinking + thoughts) && integer(output + candidates)) {
+                  Object.assign(call, { inputTokens: prompt, thinkingTokens: thoughts, outputTokens: candidates, usageKnown: true,
+                    actualEstimatedNanoGbp: nanoGbp(prompt, p.input, fx) + nanoGbp(thoughts + candidates, p.output, fx) });
+                  unknown--; input += prompt; thinking += thoughts; output += candidates; actual += call.actualEstimatedNanoGbp;
+                  call.usageExceededEnvelope = prompt > bound || thoughts + candidates > maxOutput;
+                  if (call.usageExceededEnvelope) overrun += Math.max(0, call.actualEstimatedNanoGbp - cost);
                 }
-                // Never release reservations, even on death or unknown usage.
+                // Never release reservations, including missing usage/cancellation.
                 addSpend(cost / NANO / fx);
-                logger({ event: "story_token_cost", stage, model: request.model, ...snapshot(), usageKnown: call.usageKnown,
-                  inputTokenUpperBound: bound, combinedOutputTokenCap: maxOutput, usageExceededEnvelope: call.usageExceededEnvelope === true });
+                // Detailed token telemetry is informational; warning events above
+                // contain only costs/counts, never tokens/identity/request text.
+                log({ event: "story_token_cost", severity: "INFO",
+                  stage, model: request.model, ...snapshot(), usageKnown: call.usageKnown,
+                  inputTokenUpperBound: bound, combinedOutputTokenCap: maxOutput, usageExceededEnvelope: call.usageExceededEnvelope });
+                if (call.usageExceededEnvelope || allocated + overrun > limit) warn(call.usageExceededEnvelope ? "provider_usage_envelope_exceeded" : "story_target_exceeded");
               }
-              if (call.usageExceededEnvelope) {
-                // Failed persistence remains retryable with the ORIGINAL receipt
-                // and usage, including finish() from an error/cancellation path.
-                if (!reconciled) {
-                  await reserve.reconcileBreach?.(receipt, { actualEstimatedNanoGbp: call.actualEstimatedNanoGbp });
-                  reconciled = true;
-                }
-                fail("STORY_USAGE_ENVELOPE_EXCEEDED");
+              if (!reconciled) {
+                // Settlement is idempotent and uses the ORIGINAL trusted receipt.
+                // Only persistence/security conflicts can throw, never cost targets.
+                if (reserve.reconcileUsage) await reserve.reconcileUsage(receipt, call);
+                else if (call.usageExceededEnvelope) await reserve.reconcileBreach?.(receipt, { actualEstimatedNanoGbp: call.actualEstimatedNanoGbp });
+                reconciled = true;
               }
             })();
             try { return await finishing; } finally { finishing = undefined; }
@@ -145,8 +153,8 @@ export function createStoryBudget({ env = process.env, now = Date.now, state = {
   };
 }
 
-// A finite story job can straddle one UTC month boundary. Fail closed rather
-// than grow its map indefinitely or move historical spend to a newer month.
+// Finite jobs straddle at most one UTC month boundary. Reject corrupt maps;
+// never move historical spend into a new month or reset a resumed allocation.
 function monthAllocations(budget, currentMonth) {
   if (budget.monthKey !== undefined && !month(budget.monthKey)) fail("STORY_BUDGET_STATE_INVALID");
   const amounts = { ...(budget.monthAllocationsNanoGbp || (budget.allocatedNanoGbp ? { [budget.monthKey]: budget.allocatedNanoGbp } : {})) };
@@ -156,75 +164,124 @@ function monthAllocations(budget, currentMonth) {
   return amounts;
 }
 
-/** Reservation tied to an active worker lease on the existing private job doc.
- * Full allocation survives worker crashes/redelivery; it is NOT reset at retry.
- * The returned receipt is trusted only by this factory, never by client input.
+/** Cost flags are migrated ONLY inside private cost ledgers. Lease/status,
+ * owner/environment fences and account-deletion tombstones remain mandatory.
  */
-export function createJobCostReservation({ db, jobId, workerId, environment, now = Date.now }) {
+export function createJobCostReservation({ db, jobId, workerId, environment, now = Date.now, logger = record => console.log(JSON.stringify(record)) }) {
   const receipts = new WeakSet();
-  const reserve = async ({ previousNanoGbp, allocatedNanoGbp, ceilingNanoGbp }) => {
+  const monthlyWarning = record => {
+    try { Promise.resolve(logger({ event: "story.cost_warning", severity: "WARNING", policy: POLICY,
+      reason: "utc_month_target_exceeded", ...record })).catch(() => {}); } catch { /* Logging cannot undo committed accounting. */ }
+  };
+  const reserve = async ({ previousNanoGbp, allocatedNanoGbp, ceilingNanoGbp, stage }) => {
     const receipt = await db.runTransaction(async tx => {
       const ref = db.collection("jobs").doc(jobId); const snap = await tx.get(ref);
       const d = snap.exists ? snap.data() : null;
       if (!d || (d.environment || "production") !== environment || d.status !== "running" || d.workerId !== workerId || Number(d.leaseUntil || 0) <= now()) fail("JOB_LEASE_LOST");
       const budget = d.storyCostBudget || {};
-      if (budget.blocked === true) fail("STORY_COST_BLOCKED");
-      if (!integer(previousNanoGbp) || !integer(allocatedNanoGbp) || !integer(ceilingNanoGbp) || ceilingNanoGbp > Math.floor(STORY_MAX_GBP * NANO)
-        || (budget.allocatedNanoGbp ?? 0) !== previousNanoGbp || allocatedNanoGbp > ceilingNanoGbp) fail("STORY_BUDGET_STATE_CONFLICT");
+      if (!integer(previousNanoGbp) || !integer(allocatedNanoGbp) || !integer(ceilingNanoGbp) || ceilingNanoGbp < 1 || ceilingNanoGbp > Math.floor(STORY_MAX_GBP * NANO)
+        || (budget.allocatedNanoGbp ?? 0) !== previousNanoGbp || allocatedNanoGbp <= previousNanoGbp) fail("STORY_BUDGET_STATE_CONFLICT");
       assertUid(d.uid);
       const monthKey = new Date(now()).toISOString().slice(0, 7);
       const amounts = monthAllocations(budget, monthKey);
       if ((await tx.get(db.collection("accountDeletions").doc(d.uid))).exists) fail("ACCOUNT_DELETING");
       const monthlyRef = db.collection("users").doc(d.uid).collection("aiCostBudgets").doc(`${environment}-${monthKey}`);
-      const monthly = await tx.get(monthlyRef);
-      const monthlyBudget = monthly.exists ? monthly.data() : {};
-      if (monthlyBudget.blocked === true) fail("STORY_COST_BLOCKED");
+      const monthly = await tx.get(monthlyRef); const monthlyBudget = monthly.exists ? monthly.data() : {};
       const previousMonthly = monthly.exists ? monthlyBudget.allocatedNanoGbp : 0;
       const delta = allocatedNanoGbp - previousNanoGbp;
-      if (!integer(previousMonthly) || !integer(delta) || delta < 1 || previousMonthly + delta > MONTHLY_STORY_MAX_NANO_GBP) fail("STORY_MONTHLY_COST_LIMIT");
-      amounts[monthKey] = (amounts[monthKey] || 0) + delta;
-      // Failed stories/refunded credits do NOT refund provider allocation.
-      tx.set(monthlyRef, { version: 1, monthKey, environment, allocatedNanoGbp: previousMonthly + delta, ceilingNanoGbp: MONTHLY_STORY_MAX_NANO_GBP, updatedAt: now() }, { merge: true });
-      tx.update(ref, { storyCostBudget: { ...budget, version: 1, monthKey: budget.monthKey || monthKey, monthAllocationsNanoGbp: amounts, allocatedNanoGbp, ceilingNanoGbp }, updatedAt: now() });
-      return Object.freeze({ uid: d.uid, monthKey, attempt: String(allocatedNanoGbp), reservedNanoGbp: delta, allocatedNanoGbp });
+      if (!integer(previousMonthly) || !integer(delta)) fail("STORY_BUDGET_STATE_INVALID");
+      const nextMonthly = checkedSum(previousMonthly, delta);
+      if (!liability(budget.usageOverrunNanoGbp ?? 0) || !liability(monthlyBudget.usageOverrunNanoGbp ?? 0)) fail("STORY_BUDGET_STATE_INVALID");
+      amounts[monthKey] = checkedSum(amounts[monthKey] || 0, delta);
+      const attempt = String(allocatedNanoGbp);
+      const attemptUsage = { ...(budget.attemptUsage || {}) };
+      if (Object.hasOwn(attemptUsage, attempt)) fail("STORY_BUDGET_STATE_CONFLICT");
+      attemptUsage[attempt] = { monthKey, stage: stage || "unknown", reservedNanoGbp: delta, usageKnown: false, settled: false };
+      const counters = ledgerCounters(budget, monthlyBudget);
+      // Failed/refunded stories do NOT refund allocations. Crossing £.10/£3
+      // persists warning state and honest liability, never a blocked flag.
+      tx.set(monthlyRef, { version: 2, policy: POLICY, blocked: false, monthKey, environment,
+        allocatedNanoGbp: nextMonthly, ceilingNanoGbp: MONTHLY_STORY_MAX_NANO_GBP,
+        estimatedLiabilityNanoGbp: nextMonthly + (monthlyBudget.usageOverrunNanoGbp || 0),
+        targetExceeded: nextMonthly + (monthlyBudget.usageOverrunNanoGbp || 0) > MONTHLY_STORY_MAX_NANO_GBP,
+        ...counters.monthly, attempts: counters.monthly.attempts + 1, unknownUsageAttempts: counters.monthly.unknownUsageAttempts + 1, updatedAt: now() }, { merge: true });
+      tx.update(ref, { storyCostBudget: { ...budget, version: 2, policy: POLICY, blocked: false,
+        monthKey: budget.monthKey || monthKey, monthAllocationsNanoGbp: amounts, allocatedNanoGbp, ceilingNanoGbp,
+        estimatedLiabilityNanoGbp: allocatedNanoGbp + (budget.usageOverrunNanoGbp || 0), targetExceeded: allocatedNanoGbp + (budget.usageOverrunNanoGbp || 0) > ceilingNanoGbp,
+        ...counters.job, attempts: counters.job.attempts + 1, unknownUsageAttempts: counters.job.unknownUsageAttempts + 1, attemptUsage }, updatedAt: now() });
+      return { receipt: Object.freeze({ uid: d.uid, monthKey, attempt, reservedNanoGbp: delta, allocatedNanoGbp }),
+        monthlyLiabilityNanoGbp: nextMonthly + (monthlyBudget.usageOverrunNanoGbp || 0) };
     }, { maxAttempts: 3 });
-    receipts.add(receipt);
-    return receipt;
+    receipts.add(receipt.receipt);
+    if (receipt.monthlyLiabilityNanoGbp > MONTHLY_STORY_MAX_NANO_GBP) monthlyWarning({ targetNanoGbp: MONTHLY_STORY_MAX_NANO_GBP,
+      estimatedLiabilityNanoGbp: receipt.monthlyLiabilityNanoGbp });
+    return receipt.receipt;
   };
-  reserve.reconcileBreach = async (receipt, { actualEstimatedNanoGbp }) => {
-    if (!receipt || !receipts.has(receipt) || !liability(actualEstimatedNanoGbp)) fail("STORY_BUDGET_STATE_INVALID");
+  const settle = async (receipt, usage, breachOnly = false) => {
+    if (!receipt || !receipts.has(receipt) || (usage.usageKnown && !liability(usage.actualEstimatedNanoGbp))) fail("STORY_BUDGET_STATE_INVALID");
     return db.runTransaction(async tx => {
       const ref = db.collection("jobs").doc(jobId); const snap = await tx.get(ref);
-      // Deletion must never recreate a job, monthly ledger or personal data.
-      if (!snap.exists) return;
+      if (!snap.exists) return; // Deletion must never recreate personal data.
       const d = snap.data();
       if (d.uid !== receipt.uid || (d.environment || "production") !== environment) fail("STORY_BUDGET_STATE_CONFLICT");
       if ((await tx.get(db.collection("accountDeletions").doc(receipt.uid))).exists) return;
-      const budget = d.storyCostBudget || {};
-      const amounts = monthAllocations(budget, receipt.monthKey);
+      const budget = d.storyCostBudget || {}; const amounts = monthAllocations(budget, receipt.monthKey);
       if ((budget.allocatedNanoGbp ?? 0) < receipt.allocatedNanoGbp || (amounts[receipt.monthKey] || 0) < receipt.reservedNanoGbp) fail("STORY_BUDGET_STATE_CONFLICT");
       const monthlyRef = db.collection("users").doc(receipt.uid).collection("aiCostBudgets").doc(`${environment}-${receipt.monthKey}`);
-      const monthly = await tx.get(monthlyRef);
-      if (!monthly.exists) fail("STORY_BUDGET_STATE_CONFLICT");
+      const monthly = await tx.get(monthlyRef); if (!monthly.exists) fail("STORY_BUDGET_STATE_CONFLICT");
       const monthlyBudget = monthly.data();
       if (!integer(monthlyBudget.allocatedNanoGbp) || monthlyBudget.allocatedNanoGbp < amounts[receipt.monthKey]
         || !liability(budget.usageOverrunNanoGbp ?? 0) || !liability(monthlyBudget.usageOverrunNanoGbp ?? 0)) fail("STORY_BUDGET_STATE_INVALID");
       const breaches = budget.usageBreaches || {};
-      if (Object.hasOwn(breaches, receipt.attempt)) {
-        if (breaches[receipt.attempt].actualEstimatedNanoGbp !== actualEstimatedNanoGbp || !budget.blocked || !monthlyBudget.blocked) fail("STORY_BUDGET_STATE_CONFLICT");
-        return; // Idempotent even after an ambiguous successful commit.
+      const attemptUsage = { ...(budget.attemptUsage || {}) }; const previous = attemptUsage[receipt.attempt];
+      if (!previous || previous.reservedNanoGbp !== receipt.reservedNanoGbp || previous.monthKey !== receipt.monthKey) fail("STORY_BUDGET_STATE_CONFLICT");
+      const record = { ...previous, settled: true, usageKnown: usage.usageKnown === true, usageExceededEnvelope: usage.usageExceededEnvelope === true };
+      if (record.usageKnown) record.actualEstimatedNanoGbp = usage.actualEstimatedNanoGbp;
+      if (!breachOnly && record.usageKnown) for (const key of ["inputTokens", "thinkingTokens", "outputTokens"]) {
+        if (!integer(usage[key])) fail("STORY_BUDGET_STATE_INVALID"); record[key] = usage[key];
       }
-      const extra = Math.max(0, actualEstimatedNanoGbp - receipt.reservedNanoGbp);
+      if (previous.settled) {
+        if (JSON.stringify(previous) !== JSON.stringify(record)) fail("STORY_BUDGET_STATE_CONFLICT");
+        return; // Idempotent after an ambiguous successful commit.
+      }
+      const extra = record.usageExceededEnvelope ? Math.max(0, usage.actualEstimatedNanoGbp - receipt.reservedNanoGbp) : 0;
       const jobOverrun = (budget.usageOverrunNanoGbp || 0) + extra;
       const monthlyOverrun = (monthlyBudget.usageOverrunNanoGbp || 0) + extra;
-      // Deliberately independent of status, worker and lease: a reserved attempt
-      // can settle after cancellation, terminalization or worker replacement.
-      tx.update(monthlyRef, { blocked: true, usageOverrunNanoGbp: monthlyOverrun,
-        estimatedLiabilityNanoGbp: monthlyBudget.allocatedNanoGbp + monthlyOverrun, updatedAt: now() });
-      tx.update(ref, { storyCostBudget: { ...budget, blocked: true, usageOverrunNanoGbp: jobOverrun,
+      const counters = ledgerCounters(budget, monthlyBudget);
+      for (const row of [counters.job, counters.monthly]) if (record.usageKnown) {
+        if (row.unknownUsageAttempts < 1) fail("STORY_BUDGET_STATE_CONFLICT");
+        row.unknownUsageAttempts--; row.actualEstimatedNanoGbp += usage.actualEstimatedNanoGbp;
+        for (const key of ["inputTokens", "thinkingTokens", "outputTokens"]) row[key] = checkedSum(row[key], record[key] || 0);
+      }
+      attemptUsage[receipt.attempt] = record;
+      // Settlement is independent of terminal status/current worker lease:
+      // a dispatched provider result may arrive after cancellation/replacement.
+      tx.update(monthlyRef, { policy: POLICY, blocked: false, usageOverrunNanoGbp: monthlyOverrun, ...counters.monthly,
+        estimatedLiabilityNanoGbp: monthlyBudget.allocatedNanoGbp + monthlyOverrun,
+        targetExceeded: monthlyBudget.allocatedNanoGbp + monthlyOverrun > MONTHLY_STORY_MAX_NANO_GBP, updatedAt: now() });
+      tx.update(ref, { storyCostBudget: { ...budget, policy: POLICY, blocked: false, usageOverrunNanoGbp: jobOverrun, ...counters.job,
         estimatedLiabilityNanoGbp: budget.allocatedNanoGbp + jobOverrun,
-        usageBreaches: { ...breaches, [receipt.attempt]: { monthKey: receipt.monthKey, reservedNanoGbp: receipt.reservedNanoGbp, actualEstimatedNanoGbp } } }, updatedAt: now() });
-    }, { maxAttempts: 3 });
+        targetExceeded: budget.allocatedNanoGbp + jobOverrun > (budget.ceilingNanoGbp || Math.floor(STORY_MAX_GBP * NANO)), attemptUsage,
+        ...(record.usageExceededEnvelope ? { usageBreaches: { ...breaches, [receipt.attempt]: { monthKey: receipt.monthKey, reservedNanoGbp: receipt.reservedNanoGbp, actualEstimatedNanoGbp: usage.actualEstimatedNanoGbp } } } : {}) }, updatedAt: now() });
+      return monthlyBudget.allocatedNanoGbp + monthlyOverrun;
+    }, { maxAttempts: 3 }).then(monthlyLiabilityNanoGbp => {
+      if (monthlyLiabilityNanoGbp > MONTHLY_STORY_MAX_NANO_GBP) monthlyWarning({ targetNanoGbp: MONTHLY_STORY_MAX_NANO_GBP,
+        estimatedLiabilityNanoGbp: monthlyLiabilityNanoGbp });
+    });
   };
+  reserve.reconcileUsage = (receipt, usage) => settle(receipt, usage);
+  // Compatibility with callers holding the original trusted per-attempt receipt.
+  reserve.reconcileBreach = (receipt, { actualEstimatedNanoGbp }) => settle(receipt,
+    { usageKnown: true, usageExceededEnvelope: true, actualEstimatedNanoGbp }, true);
   return reserve;
+}
+
+function ledgerCounters(job, monthly) {
+  const counters = budget => {
+    const row = Object.fromEntries(["attempts", "unknownUsageAttempts", "inputTokens", "thinkingTokens", "outputTokens", "actualEstimatedNanoGbp"].map(key => [key, budget[key] ?? 0]));
+    if ([row.attempts, row.unknownUsageAttempts, row.inputTokens, row.thinkingTokens, row.outputTokens].some(v => !integer(v))
+      || row.unknownUsageAttempts > row.attempts || !liability(row.actualEstimatedNanoGbp)) fail("STORY_BUDGET_STATE_INVALID");
+    return row;
+  };
+  return { job: counters(job), monthly: counters(monthly) };
 }
