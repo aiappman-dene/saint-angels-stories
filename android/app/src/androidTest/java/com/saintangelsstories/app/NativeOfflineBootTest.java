@@ -162,7 +162,9 @@ public class NativeOfflineBootTest {
             if (last.optBoolean("value")) {
                 if (!imported) {
                     // Read the real shipped singleton; do not seed/replace any Auth state.
-                    execute("window.__nativeOfflineProbe = {}; import('/modules/app-state.js')"
+                    // WebView evaluateJavascript has an about:blank script base,
+                    // so dynamic imports require the actual absolute app origin.
+                    execute("window.__nativeOfflineProbe = {}; import(location.origin + '/modules/app-state.js')"
                             + ".then(m => { window.__nativeOfflineProbe.state = m.state; })"
                             + ".catch(e => { window.__nativeOfflineProbe.error = String(e); }); return true;");
                     imported = true;
