@@ -116,7 +116,10 @@ public class NativeOfflineBootTest {
                 try {
                     write("final-dom.json", execute("return {url: location.href, ready: document.readyState, "
                             + "title: document.title, text: document.body?.innerText.slice(0, 400), "
-                            + "probeError: window.__nativeOfflineProbe?.error};").toString(2));
+                            + "probeError: window.__nativeOfflineProbe?.error, "
+                            + "probeStartup: window.__nativeOfflineProbe?.state?.startupState, "
+                            + "probePage: window.__nativeOfflineProbe?.state?.currentPage, "
+                            + "authHeight: document.getElementById('authScreen')?.getBoundingClientRect().height};").toString(2));
                     screenshot("final.png");
                 } finally {
                     scenario.close();
@@ -170,7 +173,7 @@ public class NativeOfflineBootTest {
                     imported = true;
                 }
                 last = execute("const p = window.__nativeOfflineProbe; const s = p?.state; "
-                        + "const a = document.getElementById('pageAuth'); return !p?.error && "
+                        + "const a = document.getElementById('authScreen'); return !p?.error && "
                         + "s?.startupState === 'signed-out' && s.currentUser === null && "
                         + "s.currentPage === 'auth' && a && !a.classList.contains('hidden') && "
                         + "a.getBoundingClientRect().height > 0;");

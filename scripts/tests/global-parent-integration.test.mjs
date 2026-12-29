@@ -87,6 +87,12 @@ test('clean debug builds require matching existing native Firebase registration 
   assert.doesNotMatch(native, /device\.contains\(/);
   assert.ok(native.includes("import(location.origin + '/modules/app-state.js')"));
   assert.ok(!native.includes("import('/modules/app-state.js')"));
+  const index = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+  assert.match(index, /id="authScreen"/);
+  assert.match(app, /auth: "authScreen"/);
+  assert.ok(native.includes("document.getElementById('authScreen')"));
+  assert.ok(!native.includes("document.getElementById('pageAuth')"));
 });
 
 test('clean-checkout Android assets include all tracked licensed font faces and no blanket public ignore', () => {
