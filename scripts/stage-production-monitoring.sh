@@ -4,6 +4,14 @@
 set -euo pipefail
 umask 077
 
+# Full shelf manifests cover both environments, independent Scheduler failure,
+# durable pending-job oldest age and complete-scan heartbeat absence. Default
+# remains local generation; no existing policies, channels or backups deleted.
+if [[ -n "${SHELF_READY_CONFIG:-}" ]]; then
+  SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  exec node "$SCRIPT_DIR/../infra/shelf/stage-monitoring.mjs" "$@"
+fi
+
 fail() { echo "ERROR: $*" >&2; exit 2; }
 PROJECT_ID="${GCP_PROJECT_ID:-saint-angels-stories}"
 REGION="${GCP_REGION:-europe-west2}"

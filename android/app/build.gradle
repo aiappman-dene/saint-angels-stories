@@ -38,6 +38,14 @@ def requestedVersionCode = System.getenv('ANDROID_VERSION_CODE') ?: '1'
 if (!requestedVersionCode.isInteger() || requestedVersionCode.toLong() <= 0 || requestedVersionCode.toLong() > 2100000000L) {
     throw new GradleException('ANDROID_VERSION_CODE must be an integer between 1 and 2100000000.')
 }
+def nativeBillingEnabled = (System.getenv('GOOGLE_PLAY_BILLING_ENABLED') ?: 'false') == 'true'
+if (nativeBillingEnabled && (
+        !isReleaseTask ||
+        System.getenv('ALLOW_BILLABLE_CLOUD_OPERATIONS') != 'true' ||
+        System.getenv('SHELF_COMMERCE_APPROVED') != 'true' ||
+        java.time.Instant.now().isBefore(java.time.Instant.parse('2027-01-26T00:00:00Z')))) {
+    throw new GradleException('Native commerce requires an approved post-lock customer release build.')
+}
 
 android {
     namespace = "com.saintangelsstories.app"
@@ -72,9 +80,9 @@ android {
         versionCode configuredVersionCode.toInteger()
         versionName configuredVersionName
         buildConfigField "boolean", "ADMIN_APP", "false"
-        // £0 spend lock: only a separately authorised post-lock source change
-        // may enable native billing. Runtime options cannot override this gate.
-        buildConfigField "boolean", "GOOGLE_PLAY_BILLING_ENABLED", "false"
+        // Defaults off. The approved future cutover builds a commerce-enabled
+        // customer release after the date/budget gate above; no source edit needed.
+        buildConfigField "boolean", "GOOGLE_PLAY_BILLING_ENABLED", nativeBillingEnabled.toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

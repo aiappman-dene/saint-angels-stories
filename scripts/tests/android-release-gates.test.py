@@ -222,7 +222,11 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertIn("ANDROID_VERSION_CODE: ${{ needs.allocate-version.outputs.version_code }}", text)
             self.assertNotRegex(text, r"ANDROID_VERSION_CODE:.*run_number")
             self.assertIn('test "$RESERVED_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"', text)
-            self.assertIn('GOOGLE_PLAY_BILLING_ENABLED: "false"', text)
+            if workflow == "android-release.yml":
+                self.assertIn("GOOGLE_PLAY_BILLING_ENABLED: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_billing && 'true' || 'false' }}", text)
+                self.assertRegex(text, r"enable_billing:[\s\S]*?default: false")
+            else:
+                self.assertIn('GOOGLE_PLAY_BILLING_ENABLED: "false"', text)
             self.assertIn('GOOGLE_PLAY_RTDN_ENABLED: "false"', text)
             self.assertIn("run: python3 scripts/tests/android-release-gates.test.py", text)
             # Execute the actual partial-rerun guard, not just a regex assertion.
@@ -234,9 +238,28 @@ class WorkflowContractTests(unittest.TestCase):
         for name in ("android-release.yml", "build-android-aab.yml"):
             text = (ROOT / ".github/workflows" / name).read_text()
             self.assertIn("PLAY_UPLOAD_CERT_SHA256: ${{ secrets.PLAY_UPLOAD_CERT_SHA256 }}", text)
-            self.assertIn("window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = false;", text)
+            if name == "android-release.yml":
+                self.assertIn('window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = ${process.env.GOOGLE_PLAY_BILLING_ENABLED === "true"};', text)
+            else:
+                self.assertIn("window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = false;", text)
             self.assertIn("python3 scripts/android/validate-signing-certificate.py --keystore release.jks", text)
             self.assertLess(text.index("validate-signing-certificate.py"), text.index("run: ./gradlew"))
+
+    def test_actual_commerce_source_guard_and_native_date_budget_guards_fail_closed(self):
+        text = (ROOT / ".github/workflows/android-release.yml").read_text()
+        block = text.split("      - name: Assert exact source and optional commerce authorization\n", 1)[1].split("      - name:", 1)[0]
+        code = "\n".join(line[10:] for line in block.split("        run: |\n", 1)[1].splitlines() if line.startswith("          "))
+        head = run(["git", "rev-parse", "HEAD"], cwd=ROOT).stdout.strip()
+        common = {"EXPECTED_COMMIT": head, "GOOGLE_PLAY_BILLING_ENABLED": "false", "ALLOW_BILLABLE_CLOUD_OPERATIONS": "false"}
+        self.assertEqual(run(["bash", "-c", code], cwd=ROOT, env=common, check=False).returncode, 0)
+        for overrides in ({"EXPECTED_COMMIT": "0" * 40}, {"EXPECTED_COMMIT": "not-a-sha"},
+                          {"GOOGLE_PLAY_BILLING_ENABLED": "true"}, {"GOOGLE_PLAY_BILLING_ENABLED": "true", "EXPECTED_COMMIT": ""}):
+            self.assertNotEqual(run(["bash", "-c", code], cwd=ROOT, env={**common, **overrides}, check=False).returncode, 0)
+        gradle = (ROOT / "android/app/build.gradle").read_text()
+        self.assertIn("System.getenv('GOOGLE_PLAY_BILLING_ENABLED') ?: 'false'", gradle)
+        for guard in ("!isReleaseTask", "System.getenv('ALLOW_BILLABLE_CLOUD_OPERATIONS') != 'true'",
+                      "System.getenv('SHELF_COMMERCE_APPROVED') != 'true'", "2027-01-26T00:00:00Z"):
+            self.assertIn(guard, gradle)
 
     def test_actual_runtime_writers_stamp_version_disable_billing_and_preserve_firebase(self):
         def node_step(text, name):

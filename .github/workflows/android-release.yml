@@ -2,6 +2,15 @@ name: Android Release
 
 on:
   workflow_dispatch:
+    inputs:
+      enable_billing:
+        description: Build commerce-enabled customer release after approved post-lock cutover
+        type: boolean
+        default: false
+      expected_commit:
+        description: Exact approved 40-character source commit (required for commerce)
+        type: string
+        default: ""
   push:
     branches: [main]
     paths:
@@ -63,7 +72,8 @@ jobs:
       APP_ENV: production
       OTA_ENABLED: ${{ vars.OTA_ENABLED || secrets.OTA_ENABLED || 'false' }}
       ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}
-      GOOGLE_PLAY_BILLING_ENABLED: "false"
+      GOOGLE_PLAY_BILLING_ENABLED: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_billing && 'true' || 'false' }}
+      SHELF_COMMERCE_APPROVED: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_billing && 'true' || 'false' }}
       GOOGLE_PLAY_RTDN_ENABLED: "false"
       ANDROID_VERSION_CODE: ${{ needs.allocate-version.outputs.version_code }}
       ANDROID_VERSION_NAME: ${{ needs.allocate-version.outputs.version_name }}
@@ -73,6 +83,21 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Assert exact source and optional commerce authorization
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -n "$EXPECTED_COMMIT"; then
+            [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          fi
+          if test "$GOOGLE_PLAY_BILLING_ENABLED" = true; then
+            test -n "$EXPECTED_COMMIT"
+            node scripts/assert-cloud-spend-authorized.mjs
+          fi
 
       - name: Reject stale reservation on partial rerun
         env:
@@ -122,6 +147,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare loopback Firestore test tooling (no cloud access)
+        run: bash scripts/prepare-local-emulator-tests.sh
+
       - name: Write Firebase configuration
         shell: bash
         run: |
@@ -144,7 +172,7 @@ jobs:
             appId,
           };
           if (Object.values(config).some((value) => !value)) throw new Error("GOOGLE_SERVICES_JSON is missing required Firebase values");
-          fs.writeFileSync("public/runtime-config.js", `// Generated for the production native Android build.\nwindow.SAINT_ANGELS_ENVIRONMENT = "production";\nwindow.SAINT_ANGELS_APP_VERSION = ${JSON.stringify(process.env.ANDROID_VERSION_NAME)};\nwindow.API_BASE_URL = ${JSON.stringify(process.env.CLOUD_RUN_URL.replace(/\/$/, ""))};\nwindow.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = false;\nwindow.SAINT_ANGELS_OTA_ENABLED = ${process.env.OTA_ENABLED === "true"};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(process.env.OTA_MANIFEST_URL || "")};\nwindow.SAINT_ANGELS_OTA_CHANNEL = "production";\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(config, null, 2)};\n`);
+          fs.writeFileSync("public/runtime-config.js", `// Generated for the production native Android build.\nwindow.SAINT_ANGELS_ENVIRONMENT = "production";\nwindow.SAINT_ANGELS_APP_VERSION = ${JSON.stringify(process.env.ANDROID_VERSION_NAME)};\nwindow.API_BASE_URL = ${JSON.stringify(process.env.CLOUD_RUN_URL.replace(/\/$/, ""))};\nwindow.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = ${process.env.GOOGLE_PLAY_BILLING_ENABLED === "true"};\nwindow.SAINT_ANGELS_OTA_ENABLED = ${process.env.OTA_ENABLED === "true"};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(process.env.OTA_MANIFEST_URL || "")};\nwindow.SAINT_ANGELS_OTA_CHANNEL = "production";\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(config, null, 2)};\n`);
           NODE
 
       - name: Enforce spend lock before any OTA credentials or upload

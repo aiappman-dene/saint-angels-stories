@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "projectId": "saint-angels-stories",
+  "projectNumber": "243378344172",
+  "region": "europe-west2",
+  "approvedCommit": "",
+  "image": "",
+  "notificationChannel": "",
+  "monitoringOwnerEmail": "",
+  "security": {
+    "androidPackage": "com.saintangelsstories.app",
+    "firebaseAndroidAppId": "",
+    "playAppSigningSha1": [],
+    "playAppSigningSha256": [],
+    "androidApiKeyResource": "",
+    "webApiKeyResource": "",
+    "webAllowedReferrers": [],
+    "apiTargets": [
+      "identitytoolkit.googleapis.com",
+      "securetoken.googleapis.com",
+      "firebaseappcheck.googleapis.com",
+      "firestore.googleapis.com",
+      "firebaseinstallations.googleapis.com"
+    ],
+    "registrationProof": "",
+    "webCompatibilityProof": ""
+  },
+  "environments": {
+    "staging": {
+      "api": "story-api-staging",
+      "worker": "story-worker-staging",
+      "apiUrl": "",
+      "workerUrl": "",
+      "runtimeServiceAccount": "story-worker-staging@saint-angels-stories.iam.gserviceaccount.com",
+      "taskServiceAccount": "story-worker-staging@saint-angels-stories.iam.gserviceaccount.com",
+      "schedulerServiceAccount": "",
+      "queue": "story-generation-staging",
+      "queueShardCount": 1,
+      "apiBounds": {
+        "minInstances": 0,
+        "maxInstances": 3,
+        "concurrency": 40,
+        "timeoutSeconds": 195,
+        "cpu": "1",
+        "memory": "512Mi"
+      },
+      "workerBounds": {
+        "minInstances": 0,
+        "maxInstances": 3,
+        "concurrency": 3,
+        "timeoutSeconds": 180,
+        "cpu": "1",
+        "memory": "1Gi"
+      },
+      "queueBounds": {
+        "maxDispatchesPerSecond": 1,
+        "maxConcurrentDispatches": 9,
+        "maxAttempts": 5,
+        "maxRetrySeconds": 1800,
+        "minBackoffSeconds": 1,
+        "maxBackoffSeconds": 300,
+        "maxDoublings": 8
+      },
+      "proofFile": "",
+      "replayServiceAccount": "",
+      "proofInputsFile": ""
+    },
+    "production": {
+      "api": "saint-angels-stories-api",
+      "worker": "saint-angels-stories-worker",
+      "apiUrl": "",
+      "workerUrl": "",
+      "runtimeServiceAccount": "saint-angels-stories-api@saint-angels-stories.iam.gserviceaccount.com",
+      "taskServiceAccount": "saint-angels-stories-api@saint-angels-stories.iam.gserviceaccount.com",
+      "schedulerServiceAccount": "",
+      "queue": "story-generation-production",
+      "queueShardCount": 1,
+      "apiBounds": {
+        "minInstances": 0,
+        "maxInstances": 3,
+        "concurrency": 40,
+        "timeoutSeconds": 195,
+        "cpu": "1",
+        "memory": "512Mi"
+      },
+      "workerBounds": {
+        "minInstances": 0,
+        "maxInstances": 3,
+        "concurrency": 3,
+        "timeoutSeconds": 180,
+        "cpu": "1",
+        "memory": "1Gi"
+      },
+      "queueBounds": {
+        "maxDispatchesPerSecond": 1,
+        "maxConcurrentDispatches": 9,
+        "maxAttempts": 5,
+        "maxRetrySeconds": 1800,
+        "minBackoffSeconds": 1,
+        "maxBackoffSeconds": 300,
+        "maxDoublings": 8
+      },
+      "proofFile": "",
+      "replayServiceAccount": "",
+      "proofInputsFile": ""
+    }
+  },
+  "approvals": {
+    "budget": false,
+    "iamReviewed": false,
+    "securityEnforcement": false,
+    "registryStorageCosts": false,
+    "schedulerCosts": false,
+    "monitoringCosts": false
+  },
+  "commerce": {
+    "enabled": false,
+    "companyName": "",
+    "companiesHouseNumber": "",
+    "supportEmail": "",
+    "legalPublicationProof": "",
+    "playDeveloperAccountId": "",
+    "playAppSigningProof": "",
+    "providerAccessProof": "",
+    "rtdnTopic": "",
+    "rtdnSubscription": "",
+    "rtdnServiceAccount": "",
+    "rtdnAudience": "",
+    "products": {
+      "monthly_subscription_599": 30,
+      "starter_3_stories_099": 3
+    },
+    "proofFile": "",
+    "ownerApproved": false
+  },
+  "firebaseCliVersion": "",
+  "proofRunner": {
+    "builtin": true
+  }
+}

@@ -1,0 +1,103 @@
+name: Shelf Ready Cutover
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Future approved cloud apply (otherwise local plan only)"
+        type: boolean
+        default: false
+      expected_commit:
+        description: "Reviewed immutable full source SHA; required for apply"
+        type: string
+        default: ""
+      enable_billing:
+        description: "Optional production commerce settings; requires all legal/Play/native/provider proof gates"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saint-angels-stories-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: inputs.apply != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Local plan only (no credentials)
+        run: |
+          bash scripts/deploy-shelf-ready.sh --output /tmp/shelf-plan
+          node --test scripts/tests/shelf-infrastructure.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shelf-local-plan
+          path: /tmp/shelf-plan
+
+  cutover:
+    if: github.event_name == 'workflow_dispatch' && inputs.apply == true
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      ENABLE_BILLING: ${{ inputs.enable_billing }}
+      SHELF_READY_CONFIG_JSON: ${{ secrets.SHELF_READY_CONFIG_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enforce actual date and budget before any cloud authentication
+        run: node scripts/assert-cloud-spend-authorized.mjs
+      - name: Validate immutable source and complete approved owner configuration
+        env:
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPECTED_COMMIT" && test "$EXPECTED_COMMIT" = "$DISPATCH_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test -n "$SHELF_READY_CONFIG_JSON"
+          umask 077
+          printf '%s\n' "$SHELF_READY_CONFIG_JSON" > /tmp/shelf-owner.json
+          node scripts/shelf-preflight.mjs --strict --config /tmp/shelf-owner.json --expected-commit "$EXPECTED_COMMIT"
+          # A proof runner is reviewed source, not arbitrary secret-injected code.
+          # It must exist in this exact checkout with its configured SHA256.
+          node --input-type=module -e 'import {readConfig} from "./infra/shelf/config.mjs"; import {validateProofRunner} from "./infra/shelf/cutover.mjs"; validateProofRunner(readConfig("/tmp/shelf-owner.json"));'
+      - name: Authenticate only after all local gates
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
+          service_account: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Install reviewed pinned Firebase CLI on GitHub runner (not Cloud Build)
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p 'JSON.parse(require("fs").readFileSync("/tmp/shelf-owner.json")).firebaseCliVersion')"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --global "firebase-tools@$VERSION"
+      - name: Deploy staging then production with independent proofs, optionally commerce
+        run: |
+          set -euo pipefail
+          ARGS=(--apply --config /tmp/shelf-owner.json --expected-commit "$EXPECTED_COMMIT" --output /tmp/shelf-plan)
+          if [ "$ENABLE_BILLING" = true ]; then ARGS+=(--commerce); fi
+          bash scripts/deploy-shelf-ready.sh "${ARGS[@]}"
+      - name: Remove local owner configuration
+        if: always()
+        run: rm -f /tmp/shelf-owner.json

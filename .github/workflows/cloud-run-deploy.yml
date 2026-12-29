@@ -1,216 +1,92 @@
 name: Cloud Run Deploy
 
+# No push trigger: source publication never authenticates to or mutates cloud.
 on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: "Check existing production health and OIDC without build, deployment or configuration changes"
+        description: "Local plan only by default; false requests approved staging+production cutover"
         type: boolean
         default: true
-  push:
-    branches: [main]
-    paths:
-      - "server.js"
-      - "services/**"
-      - "middleware/**"
-      - "config/**"
-      - "stripe.js"
-      - "story-engine/**"
-      - "cache/**"
-      - "package.json"
-      - "package-lock.json"
-      - "public/admin.html"
-      - "public/admin.js"
-      - "public/admin.css"
-      - "public/app.js"
-      - "public/index.html"
-      - "public/firebase-init.js"
-      - "public/modules/auth.js"
-      - "public/styles/**"
-      - "public/static-localization.js"
-      - "public/modules/i18n.js"
-      - "public/modules/settings-i18n.js"
-      - "public/modules/runtime-catalog.js"
-      - "public/modules/everlasting-engine.js"
-      - "public/modules/children.js"
-      - "public/privacy.html"
-      - "public/terms.html"
-      - "public/trust.html"
-      - "public/delete-account.html"
-      - "DEPLOY.md"
-      - "deploy.env.example"
-      - "firebase.json"
-      - ".firebaserc"
-      - "firestore.rules"
-      - "firestore.indexes.json"
-      - "Dockerfile"
-      - ".github/workflows/cloud-run-deploy.yml"
+      expected_commit:
+        description: "Reviewed immutable full source SHA; required for cloud apply"
+        type: string
+        default: ""
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: saint-angels-stories-cloud-run
   cancel-in-progress: false
 
-env:
-  PROJECT_ID: saint-angels-stories
-  REGION: europe-west2
-  SERVICE: saint-angels-stories-api
-  WORKER_SERVICE: saint-angels-stories-worker
-  REPOSITORY: saint-angels-stories
-  IMAGE: europe-west2-docker.pkg.dev/saint-angels-stories/saint-angels-stories/saint-angels-stories-api:${{ github.sha }}
-  RUNTIME_SERVICE_ACCOUNT: saint-angels-stories-api@saint-angels-stories.iam.gserviceaccount.com
-  GITHUB_WIF_PROVIDER: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
-  GITHUB_DEPLOY_SERVICE_ACCOUNT: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
-  VERIFY_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_only }}
-
 jobs:
+  plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_only == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Local preflight (no cloud credentials or requests)
+        run: node scripts/shelf-preflight.mjs --output /tmp/shelf-plan
+
   deploy:
-    # Source pushes must never cause automatic billable cloud work.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_only == false
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 30
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      SHELF_READY_CONFIG_JSON: ${{ secrets.SHELF_READY_CONFIG_JSON }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Enforce cloud spending lock before authentication or live verification
-        env:
-          ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enforce cloud spending lock before authentication
         run: node scripts/assert-cloud-spend-authorized.mjs
-
+      - name: Complete source/config preflight before authentication
+        env:
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPECTED_COMMIT" && test "$EXPECTED_COMMIT" = "$DISPATCH_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test -n "$SHELF_READY_CONFIG_JSON"
+          umask 077
+          printf '%s\n' "$SHELF_READY_CONFIG_JSON" > /tmp/shelf-owner.json
+          node scripts/shelf-preflight.mjs --strict --config /tmp/shelf-owner.json --expected-commit "$EXPECTED_COMMIT"
+          node --input-type=module -e 'import {readConfig} from "./infra/shelf/config.mjs"; import {validateProofRunner} from "./infra/shelf/cutover.mjs"; validateProofRunner(readConfig("/tmp/shelf-owner.json"));'
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ env.GITHUB_WIF_PROVIDER }}
-          service_account: ${{ env.GITHUB_DEPLOY_SERVICE_ACCOUNT }}
-
-      - name: Set up Google Cloud CLI
-        uses: google-github-actions/setup-gcloud@v2
-        with:
-          project_id: ${{ env.PROJECT_ID }}
-
-      - name: Configure Docker authentication
-        if: env.VERIFY_ONLY != 'true'
-        run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
-
-      - name: Run repository tests
-        run: |
-          npm ci
-          npm test
-
-      - name: Deploy Firestore rules and indexes
-        if: env.VERIFY_ONLY != 'true'
+          workload_identity_provider: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
+          service_account: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Install reviewed pinned Firebase CLI
         run: |
           set -euo pipefail
-          export GOOGLE_CLOUD_QUOTA_PROJECT="$PROJECT_ID"
-          npx --yes firebase-tools@latest deploy \
-            --only firestore:rules,firestore:indexes \
-            --project="$PROJECT_ID" \
-            --non-interactive
-
-      - name: Build and push container
-        if: env.VERIFY_ONLY != 'true'
-        run: |
-          set -euo pipefail
-          docker build --tag "$IMAGE" .
-          docker push "$IMAGE"
-
-      - name: Deploy Cloud Run service
-        if: env.VERIFY_ONLY != 'true'
-        run: |
-          set -euo pipefail
-          cat > /tmp/cloud-run-env.yaml <<EOF
-          NODE_ENV: production
-          FIREBASE_PROJECT_ID: "$PROJECT_ID"
-          GCP_PROJECT_ID: "$PROJECT_ID"
-          GOOGLE_CLOUD_PROJECT: "$PROJECT_ID"
-          GOOGLE_CLOUD_LOCATION: global
-          GEMINI_MODEL: gemini-3.5-flash
-          ALLOWED_ORIGINS: "https://localhost,capacitor://localhost"
-          ADMIN_EMAILS: aiappman@gmail.com
-          ADMIN_DIAGNOSTICS_ENABLED: "false"
-          REQUIRE_AUTH_FOR_AI_ROUTES: "true"
-          REQUIRE_APP_CHECK: "true"
-          GOOGLE_PLAY_PACKAGE_NAME: com.saintangelsstories.app
-          GOOGLE_PLAY_BILLING_ENABLED: "false"
-          EOF
-          SECRET_PAIRS=()
-          for SECRET_NAME in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
-            if gcloud secrets describe "$SECRET_NAME" --project="$PROJECT_ID" >/dev/null 2>&1; then
-              SECRET_PAIRS+=("$SECRET_NAME=$SECRET_NAME:latest")
-            fi
-          done
-          if ((${#SECRET_PAIRS[@]})); then
-            SECRET_VALUE=$(IFS=,; echo "${SECRET_PAIRS[*]}")
-            SECRET_FLAG=("--update-secrets=$SECRET_VALUE")
-          else
-            SECRET_FLAG=()
-          fi
-          # Mobile clients send Firebase ID tokens in Authorization; Cloud Run
-          # edge IAM must not consume that header before Express verifies it.
-          gcloud run deploy "$SERVICE" \
-            --project="$PROJECT_ID" \
-            --region="$REGION" \
-            --image="$IMAGE" \
-            --service-account="$RUNTIME_SERVICE_ACCOUNT" \
-            --platform=managed \
-            --allow-unauthenticated \
-            --no-invoker-iam-check \
-            --min=0 \
-            --max=3 \
-            --update-env-vars="^|^NODE_ENV=production|FIREBASE_PROJECT_ID=$PROJECT_ID|GCP_PROJECT_ID=$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GOOGLE_CLOUD_LOCATION=global|GEMINI_MODEL=gemini-3.5-flash|ALLOWED_ORIGINS=https://localhost,capacitor://localhost|ADMIN_EMAILS=aiappman@gmail.com|ADMIN_DIAGNOSTICS_ENABLED=false|REQUIRE_AUTH_FOR_AI_ROUTES=true|REQUIRE_APP_CHECK=true|GOOGLE_PLAY_PACKAGE_NAME=com.saintangelsstories.app|GOOGLE_PLAY_BILLING_ENABLED=false|GOOGLE_PLAY_RTDN_ENABLED=false" \
-            "${SECRET_FLAG[@]}" \
-            --quiet
-          gcloud run deploy "$WORKER_SERVICE" \
-            --project="$PROJECT_ID" \
-            --region="$REGION" \
-            --image="$IMAGE" \
-            --service-account="$RUNTIME_SERVICE_ACCOUNT" \
-            --platform=managed \
-            --no-allow-unauthenticated \
-            --min=0 \
-            --max=3 \
-            --update-env-vars="NODE_ENV=production,FIREBASE_PROJECT_ID=$PROJECT_ID,GCP_PROJECT_ID=$PROJECT_ID,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=global,SERVICE_ROLE=worker,STORY_ENVIRONMENT=production,WORKER_OIDC_SERVICE_ACCOUNT=$RUNTIME_SERVICE_ACCOUNT,REQUIRE_AUTH_FOR_AI_ROUTES=true,REQUIRE_APP_CHECK=true,GEMINI_MODEL=gemini-3.5-flash,GOOGLE_PLAY_BILLING_ENABLED=false,GOOGLE_PLAY_RTDN_ENABLED=false" \
-            --quiet
-
-      - name: Set BASE_URL and verify health
-        run: |
-          set -euo pipefail
-          BASE_URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
-          test -n "$BASE_URL" || { echo "Cloud Run did not return a service URL" >&2; exit 1; }
-          WORKER_URL="$(gcloud run services describe "$WORKER_SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
-          test -n "$WORKER_URL" || { echo "Cloud Run did not return a worker URL" >&2; exit 1; }
-          if [ "$VERIFY_ONLY" != true ]; then
-            gcloud run services update "$SERVICE" \
-              --project="$PROJECT_ID" \
-              --region="$REGION" \
-              --update-env-vars="BASE_URL=$BASE_URL,ADMIN_ORIGINS=$BASE_URL" \
-              --quiet
-            gcloud run services update "$WORKER_SERVICE" \
-              --project="$PROJECT_ID" \
-              --region="$REGION" \
-              --update-env-vars="BASE_URL=$WORKER_URL,WORKER_OIDC_AUDIENCE=$WORKER_URL" \
-              --quiet
-          fi
-          curl --fail --silent --show-error "$BASE_URL/health"
-          curl --retry 5 --retry-delay 4 --max-time 20 --fail --silent --show-error "$BASE_URL/ready"
-          # Federated deployment credentials are not an identity-token account.
-          # Mint only a runtime ID token via IAM Credentials; the deployer needs
-          # roles/iam.serviceAccountOpenIdTokenCreator on this runtime account.
-          WORKER_TOKEN="$(curl --fail --silent --show-error \
-            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
-            -H "Content-Type: application/json" \
-            --data "{\"audience\":\"$WORKER_URL\",\"includeEmail\":true}" \
-            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$RUNTIME_SERVICE_ACCOUNT:generateIdToken" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
-          test -n "$WORKER_TOKEN"
-          echo "::add-mask::$WORKER_TOKEN"
-          curl --fail --silent --show-error -H "Authorization: Bearer $WORKER_TOKEN" "$WORKER_URL/health"
-          curl --fail --silent --show-error "$BASE_URL/privacy-policy" >/dev/null
-          curl --fail --silent --show-error "$BASE_URL/delete-account" >/dev/null
-          echo "BASE_URL=$BASE_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo "Cloud Run URL: $BASE_URL"
+          VERSION="$(node -p 'JSON.parse(require("fs").readFileSync("/tmp/shelf-owner.json")).firebaseCliVersion')"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --global "firebase-tools@$VERSION"
+      - name: Deploy approved prebuilt image to both environments
+        # API edge --allow-unauthenticated; app Auth/AppCheck strict. Private
+        # worker --no-allow-unauthenticated and strict configured OIDC.
+        # Exact min0, CPU, concurrency and max bounds live in infra/shelf/config.mjs.
+        # No paid Cloud Build; use an approved GitHub/container build + image push
+        # separately, with registry storage/egress costs explicitly approved.
+        run: bash scripts/deploy-shelf-ready.sh --apply --config /tmp/shelf-owner.json --expected-commit "$EXPECTED_COMMIT" --output /tmp/shelf-plan
+      - name: Remove local owner configuration
+        if: always()
+        run: rm -f /tmp/shelf-owner.json

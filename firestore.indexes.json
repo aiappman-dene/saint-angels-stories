@@ -4,36 +4,478 @@
       "collectionGroup": "jobs",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "ASCENDING" }
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "jobs",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "environment", "order": "ASCENDING" },
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "ASCENDING" }
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "jobs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "storyCreditIntents",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "environment", "order": "ASCENDING" },
-        { "fieldPath": "status", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "ASCENDING" }
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "googlePlayProviderActions",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "state", "order": "ASCENDING" },
-        { "fieldPath": "leaseUntil", "order": "ASCENDING" }
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "state",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "state",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "environment",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryShard",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "state",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "recoveryAt",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "startedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "completedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "refundedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "leaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "lastHeartbeatAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "refundAttemptAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "refundLeaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "recoveryLeaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "recoveryLastAttemptAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "nextRecoveryAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "payload",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "acceptedResult",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "everlastingThread",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "story",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "attachedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "completedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "refundedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "refundAttemptAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "refundLeaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "recoveryLeaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "recoveryLastAttemptAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyCreditIntents",
+      "fieldPath": "nextRecoveryAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "fieldPath": "leaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "fieldPath": "nextAttemptAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "fieldPath": "recoveryAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayProviderActions",
+      "fieldPath": "purchaseToken",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyIdempotency",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "creditRefunds",
+      "fieldPath": "refundedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "generationLocks",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "generationLocks",
+      "fieldPath": "expiresAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "generationLocks",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "userRateLimits",
+      "fieldPath": "windowStart",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "userRateLimits",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "userRateLimits",
+      "fieldPath": "expiresAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "userRateLimits",
+      "fieldPath": "dailyDate",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "billing",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyTerminalFailures",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyRecoveryShards",
+      "fieldPath": "leaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "storyRecoveryShards",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayEntitlements",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayPurchaseTokens",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "users",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "children",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "everlastingThread",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "everlastingThread",
+      "fieldPath": "chapters",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "everlastingThread",
+      "fieldPath": "recentChapters",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "everlastingThread",
+      "fieldPath": "pendingChapter",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "leaseUntil",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "nextAttemptAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "recoveryAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "classified",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "googlePlayRtdnRetries",
+      "fieldPath": "payloadHash",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "billing",
+      "fieldPath": "purchaseToken",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "stagingBilling",
+      "fieldPath": "purchaseToken",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "stagingBilling",
+      "fieldPath": "updatedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "billing",
+      "fieldPath": "renewalStoppedAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "stagingBilling",
+      "fieldPath": "renewalStoppedAt",
+      "indexes": []
+    }
+  ]
 }

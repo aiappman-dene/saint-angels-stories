@@ -9,6 +9,11 @@ const otaChannel = String(process.env.OTA_CHANNEL || environment).trim() || envi
 const otaEnabled = String(process.env.OTA_ENABLED || "").trim().toLowerCase();
 const billingEnabled = String(process.env.GOOGLE_PLAY_BILLING_ENABLED || "false").trim().toLowerCase();
 if (!["true", "false"].includes(billingEnabled)) throw new Error("GOOGLE_PLAY_BILLING_ENABLED must be true or false.");
+if (billingEnabled === "true") {
+  if (process.env.SHELF_COMMERCE_APPROVED !== "true") throw new Error("Commerce build approval is required.");
+  const { assertCloudSpendingAuthorized } = await import("./assert-cloud-spend-authorized.mjs");
+  assertCloudSpendingAuthorized();
+}
 if (otaEnabled !== "true" && otaEnabled !== "false") throw new Error("Set OTA_ENABLED=true with OTA_MANIFEST_URL, or OTA_ENABLED=false to disable OTA explicitly.");
 if (otaEnabled === "true" && !/^https:\/\//i.test(otaManifestUrl)) throw new Error("OTA_ENABLED=true requires OTA_MANIFEST_URL to be an HTTPS URL.");
 if (otaEnabled === "false" && otaManifestUrl) throw new Error("OTA_ENABLED=false requires OTA_MANIFEST_URL to be empty.");

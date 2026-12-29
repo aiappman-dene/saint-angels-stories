@@ -11,6 +11,7 @@ import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBe
 import { requestedStoryCompanions } from "./localized-story-quality.js";
 import { buildStoryMemoryContext, normalizeCoreCanon, normalizeHeroState } from "./story-memory.js";
 import { DREAM_SEED_BANK } from "./dream-seed-bank.js";
+import { generateContentWithRetry, providerDeadline } from "./provider-retry.js";
 
 export const GEMINI_MODEL = STORY_GEMINI_MODEL;
 // A lower temperature keeps the structured bedtime contract more consistent,
@@ -249,7 +250,13 @@ export function normalizeStoryResult(value, inputs = {}) {
   } };
 }
 
-export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [], signal } = {}) {
+export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [], signal, deadlineAt, providerDeadlineAt } = {}) {
+  // Compute once, not once per planning/prose/retry. The parent supplies the
+  // original full job deadline across quality repairs; standalone calls retain
+  // the same 180s total / 20s finalization reserve defaults.
+  const cutoff = providerDeadline({ deadlineAt, providerDeadlineAt });
+  const retryOptions = { signal, deadlineAt, providerDeadlineAt: cutoff };
+  if (signal?.aborted || Date.now() >= cutoff) throw Object.assign(new Error("SERVER_TIMEOUT"), { code: "SERVER_TIMEOUT" });
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const fullHeroState = inputs.heroState || inputs.storyMemory?.heroState || {};
@@ -325,11 +332,11 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     "The Story Bible must distinguish protagonist want from protagonist need, define a flaw that genuinely causes trouble in Act 2, define one world rule or limitation that preserves stakes, and list immutable visual/voice traits. The Beat Sheet must contain 6–10 beats; every beat needs emotional change, an obstacle or reversal, and one concrete sensory detail or visual gag. Return JSON only.",
   ].join("\n");
   if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-  const planningResponse = repair ? null : await ai.models.generateContent({
+  const planningResponse = repair ? null : await generateContentWithRetry(ai, {
     model: GEMINI_MODEL,
     contents: planningPrompt,
     config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 4096, abortSignal: signal },
-  });
+  }, retryOptions);
   const lockedPlan = repair || parseBoundedJson(planningResponse.text, 12000);
   const lockedStoryBible = normalizeStoryBible(lockedPlan.storyBible);
   const lockedBeatSheet = normalizeBeatSheet(lockedPlan.beatSheet);
@@ -345,7 +352,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       `EDIT THESE SCENE NUMBERS: ${JSON.stringify(repair.rewriteScenes)}. Return genuinely revised prose for these scenes, not the unchanged rejected version.`,
       "If an unrequested companion is reported, remove every mention and action of that unapproved character from the editable prose. Let the child perform the relevant investigation and solution; do not substitute a different invented companion or disguise the same one.",
     ].join("\n");
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry(ai, {
       model: GEMINI_MODEL,
       contents: [
         "DRAFT-PRESERVING REPAIR: Repair ONLY the targeted prose scenes of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation. The supplied editorial feedback must cause an actual scene-level correction.",
@@ -358,7 +365,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
         "Keep the short accessible sentences and paragraph breaks. Return JSON containing only all five complete sections, with each targeted scene repaired to its measured budget and all other sections reproduced verbatim. The runtime recounts and independently rejudges the entire chapter; short, padded, unsafe or weak prose is rejected.",
       ].join("\n\n"),
       config: { systemInstruction: repairContract, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
-    });
+    }, retryOptions);
     const expanded = parseBoundedJson(response.text, 50000);
     if (!Array.isArray(expanded.sections) || expanded.sections.length !== 5
       || Array.from(expanded.sections).some((section) => typeof section !== "string" || !section.trim())) {
@@ -409,7 +416,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].join("\n");
   try {
     if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: `${systemPrompt}\n\n${activeContract}`, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal } });
+    const response = await generateContentWithRetry(ai, { model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: `${systemPrompt}\n\n${activeContract}`, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal } }, retryOptions);
     const candidate = parseBoundedJson(response.text, 50000);
     candidate.storyBible = lockedStoryBible;
     candidate.beatSheet = lockedBeatSheet;

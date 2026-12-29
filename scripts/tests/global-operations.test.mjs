@@ -7,6 +7,10 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { RUNTIME_LIMITS } from "../../config/runtime-limits.js";
 import { acquireGenerationSlot } from "../../middleware/queue-guard.js";
+import { recoveryShardFor } from "../../services/job-shards.js";
+import { createStoryRecoveryExecutor } from "../../services/story-recovery.js";
+import { assertUid, assertDocumentId, assertOwnedChild } from "../../services/security-contracts.js";
+import { cancelGooglePlayAccountSubscriptions } from "../../services/account-subscriptions.js";
 
 // Never import server.js: its boot dispatchers can contact deployed services.
 // Extract unchanged production functions/handlers and supply only local dependencies.
@@ -23,13 +27,14 @@ function functionSource(name) {
 }
 function context(overrides = {}) {
   const logs = [];
-  const c = vm.createContext({ console, crypto, Date, RUNTIME_LIMITS, acquireGenerationSlot, INSTANCE_ID: "operations-worker", JOB_LEASE_MS: 45000, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
+  const c = vm.createContext({ console, crypto, Date, RUNTIME_LIMITS, acquireGenerationSlot, recoveryShardFor, createStoryRecoveryExecutor, assertUid, assertDocumentId, assertOwnedChild, dispatchRecoveredPendingJob: async () => false, INSTANCE_ID: "operations-worker", JOB_LEASE_MS: 45000, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
+    cancelGooglePlayAccountSubscriptions, googlePlayApi: {}, process: { env: { GOOGLE_PLAY_BILLING_ENABLED: "false" } },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: "jobs", USER_RATE_COLLECTION: "userRateLimits",
     USER_LOCKS_COLLECTION: "generationLocks", RUNTIME_ENVIRONMENT: "production", JOB_STALE_MS: 1000,
     JOB_HEARTBEAT_MS: 100000, processingJobs: new Set(), jobStore: new Map(),
     logEvent: message => logs.push(message), releaseGenerationLock: async () => {},
     hasFirebaseAdminConfigured: () => true, ...overrides });
-  for (const name of ["billingLedgerRef", "readBillingBuckets", "idempotencyDocId", "consumeStory", "refundStory", "generateWithTimeout", "failJob", "loadJob", "sweepStalePendingJobs", "processFirestoreJob", "requireAiAuth", "requireAppCheck"]) {
+  for (const name of ["billingLedgerRef", "billingProfileRef", "readBillingBuckets", "idempotencyDocId", "consumeStory", "refundStory", "generateWithTimeout", "failJob", "loadJob", "sweepStalePendingJobs", "processFirestoreJob", "requireAiAuth", "requireAppCheck"]) {
     vm.runInContext(`${name} = (${functionSource(name)});`, c);
   }
   Object.assign(c, overrides);
@@ -144,7 +149,7 @@ emuTest("Firestore rules isolate owner, child thread and jobs and deny financial
   assert.equal((await getDoc(doc(a, "users/owner-a"))).exists(), true);
   for (const client of [b, anon]) for (const p of ["users/owner-a", "jobs/private-a", "users/owner-a/children/child-a/everlastingThread/current"]) await assert.rejects(getDoc(doc(client, p)), /permission/i);
   assert.equal((await getDoc(doc(a, "jobs/private-a"))).exists(), true);
-  await setDoc(doc(a, "users/owner-a/children/child-a/everlastingThread/current"), { canon: "owner edited" });
+  await assert.rejects(setDoc(doc(a, "users/owner-a/children/child-a/everlastingThread/current"), { canon: "owner edited" }), /permission/i);
   await assert.rejects(setDoc(doc(b, "users/owner-a/children/child-a/everlastingThread/current"), { canon: "attacker" }), /permission/i);
   await assert.rejects(updateDoc(doc(a, "users/owner-a"), { monthlyRemaining: 100 }), /permission/i);
   await assert.rejects(setDoc(doc(a, "users/owner-a/billing/ledger"), { monthlyRemaining: 100 }), /permission/i);
@@ -210,6 +215,8 @@ emuTest("actual sweeper retries transient refund failure and cannot refund twice
   c.refundStory = async (...args) => { if (++attempts === 1) throw Error("synthetic transient Firestore failure"); return refund(...args); };
   await c.sweepStalePendingJobs(); let job = (await db.doc("jobs/stale-a").get()).data();
   assert.equal(job.status, "refundPending"); assert.equal(job.refundedAt, undefined);
+  assert.ok(job.nextRecoveryAt > Date.now(), "failed recovery persists bounded backoff");
+  await db.doc("jobs/stale-a").update({ nextRecoveryAt: Date.now() - 1 });
   await c.sweepStalePendingJobs(); job = (await db.doc("jobs/stale-a").get()).data();
   assert.equal(job.status, "failed"); assert.ok(job.refundedAt);
   await c.sweepStalePendingJobs(); assert.equal(attempts, 2);
@@ -320,6 +327,8 @@ emuTest("orphan debit crash intent is durable, refund retryable and idempotent",
   const refund = c.refundStory; let attempts = 0;
   c.refundStory = async (...args) => { if (++attempts === 1) throw Error("synthetic transient"); return refund(...args); };
   await c.sweepStalePendingJobs(); assert.equal((await intent.get()).data().status, "refundPending");
+  assert.ok((await intent.get()).data().nextRecoveryAt > Date.now());
+  await intent.update({ nextRecoveryAt: Date.now() - 1 });
   await c.sweepStalePendingJobs(); await c.sweepStalePendingJobs();
   assert.equal((await intent.get()).data().status, "refunded");
   assert.equal((await db.doc("users/owner-a").get()).data().starterCredits, 2); assert.equal(attempts, 2);

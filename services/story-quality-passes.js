@@ -1,4 +1,5 @@
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
+import { generateContentWithRetry } from "./provider-retry.js";
 
 export const REQUIRED_STORY_MODEL = "gemini-3.5-flash";
 export const STORY_GEMINI_MODEL = process.env.GEMINI_MODEL || REQUIRED_STORY_MODEL;
@@ -96,11 +97,11 @@ function parseBoundedJson(value, maxChars = 8000) {
   try { return JSON.parse(text.slice(start, end + 1)); } catch { throw new Error("CRITIC_JSON_INVALID"); }
 }
 
-export async function criticStory({ story, sections, storyBible, beatSheet, language = "en-GB", requestContext = {}, signal } = {}) {
+export async function criticStory({ story, sections, storyBible, beatSheet, language = "en-GB", requestContext = {}, signal, deadlineAt, providerDeadlineAt } = {}) {
   if (!isVertexConfigured()) throw new Error("VERTEX_AI_UNAVAILABLE");
   const ai = createVertexClient();
   if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry(ai, {
     model: STORY_GEMINI_MODEL,
     contents: [
       "You are the independent Saint Angels Stories quality critic. Do not rewrite the story. Score the draft honestly and conservatively.",
@@ -114,7 +115,7 @@ export async function criticStory({ story, sections, storyBible, beatSheet, lang
       "Score Stakes, Pacing, Emotional Payoff, Dialogue, and Originality from 1 to 10. Any score below 7 fails. Identify only the weakest scene numbers and give precise rewrite instructions. Check for cliché summary morals, labelled emotion instead of physical action/subtext, flat or interchangeable dialogue, smooth sailing without reversals, and repetition. Return JSON only.",
     ].join("\n\n"),
     config: { responseMimeType: "application/json", responseSchema: CRITIC_SCHEMA, temperature: 0.1, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 900, abortSignal: signal },
-  });
+  }, { signal, deadlineAt, providerDeadlineAt });
   const result = normalizeCritic(parseBoundedJson(response.text));
   if (!result.specificCritique || !Number.isFinite(result.weakestScore)) throw new Error("CRITIC_JSON_INVALID");
   return result;

@@ -1,3 +1,4 @@
+import { SecurityContractError, internalOidcRequirements, assertVerifiedInternalClaims } from '../../services/security-contracts.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -198,11 +199,16 @@ test('STATIC Android HTTPS, backup, mixed-content and R8 guards are present', ()
   assert.match(read('android/app/proguard-rules.pro'), /-keep class com\.saintangelsstories\.app\.\*\*/);
 });
 
-test('STATIC £0 deployment configuration keeps billing and RTDN false', () => {
+test('STATIC deployment is manual and refuses cloud auth before explicit budget/source/config guards', () => {
   const source = read('.github/workflows/cloud-run-deploy.yml');
-  assert.equal((source.match(/GOOGLE_PLAY_BILLING_ENABLED=false/g) || []).length, 2);
-  assert.equal((source.match(/GOOGLE_PLAY_RTDN_ENABLED=false/g) || []).length, 2);
-  assert.equal((source.match(/--min=0/g) || []).length, 2);
+  assert.doesNotMatch(source, /\n  push:/);
+  assert.match(source, /default: true/);
+  assert.match(source, /ALLOW_BILLABLE_CLOUD_OPERATIONS.*false/);
+  assert.ok(source.indexOf('node scripts/assert-cloud-spend-authorized.mjs') < source.indexOf('google-github-actions/auth@'));
+  assert.match(source, /EXPECTED_COMMIT/);
+  const deploy = read('infra/shelf/config.mjs');
+  assert.match(deploy, /GOOGLE_PLAY_BILLING_ENABLED[^\n]*false/);
+  assert.match(deploy, /GOOGLE_PLAY_RTDN_ENABLED[^\n]*false/);
 });
 
 test('LOCAL strict Auth rejects missing bearer before any Firebase access', async () => {
@@ -220,28 +226,36 @@ test('LOCAL strict Auth rejects missing bearer before any Firebase access', asyn
   assert.equal(firebaseCalls, 0);
 });
 
-test('LOCAL actual RTDN OIDC function enforces bearer, configured audience and verified caller', async () => {
-  const start = server.indexOf('async function verifyPubSubOidcRequest(');
-  const end = server.indexOf('// Pub/Sub pushes an OIDC bearer token.', start);
-  let calls = 0, payload = { email: 'push@local.invalid', email_verified: true };
-  const context = vm.createContext({
-    process: { env: { GOOGLE_PLAY_RTDN_AUDIENCE: 'https://local.invalid/', GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT: 'push@local.invalid' } },
-    pubSubOidcVerifier: { verifyIdToken: async options => {
-      calls++;
-      assert.equal(options.audience, 'https://local.invalid');
-      return { getPayload: () => payload };
+test('LOCAL actual RTDN OIDC verifies signature before strict audience/issuer/caller/time claims', async () => {
+  const account = 'push@local-project.iam.gserviceaccount.com';
+  const now = Math.floor(Date.now() / 1000);
+  const valid = { iss: 'https://accounts.google.com', aud: 'https://local.invalid', email: account,
+    email_verified: true, sub: '123456789012345678901', iat: now - 5, exp: now + 3600 };
+  let calls = 0, payload = valid;
+  const context = vm.createContext({ SecurityContractError, internalOidcRequirements, assertVerifiedInternalClaims,
+    process: { env: { GOOGLE_PLAY_RTDN_AUDIENCE: 'https://local.invalid/', GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT: account } },
+    internalOidcVerifier: { verifyIdToken: async options => {
+      calls++; assert.equal(options.audience, 'https://local.invalid');
+      assert.equal(options.idToken, 'local.oidc.test'); return { getPayload: () => payload };
     } },
   });
-  vm.runInContext(server.slice(start, end) + '\nglobalThis.auditOidc = verifyPubSubOidcRequest;', context);
-  await assert.rejects(context.auditOidc({ get: () => '' }), /TOKEN_MISSING/);
+  for (const name of ['verifyInternalOidcRequest', 'verifyPubSubOidcRequest']) {
+    const start = server.indexOf(`async function ${name}(`);
+    const end = server.indexOf('\n}', start) + 2;
+    vm.runInContext(server.slice(start, end), context);
+  }
+  const req = authorization => ({ method: 'POST', headers: authorization ? { authorization } : {}, rawHeaders: [] });
+  await assert.rejects(context.verifyPubSubOidcRequest(req()), /TOKEN_INVALID/);
   assert.equal(calls, 0);
-  await context.auditOidc({ get: () => 'Bearer local-oidc-test' });
-  for (const invalid of [{ email: 'other@local.invalid', email_verified: true }, { email: 'push@local.invalid', email_verified: false }]) {
+  await context.verifyPubSubOidcRequest(req('Bearer local.oidc.test'));
+  for (const invalid of [{ ...valid, email: 'other@local-project.iam.gserviceaccount.com' },
+    { ...valid, email_verified: false }, { ...valid, iss: 'https://invalid.example' },
+    { ...valid, aud: 'https://wrong.invalid' }, { ...valid, exp: now - 1 }]) {
     payload = invalid;
-    await assert.rejects(context.auditOidc({ get: () => 'Bearer local-oidc-test' }), /CALLER_REJECTED/);
+    await assert.rejects(context.verifyPubSubOidcRequest(req('Bearer local.oidc.test')), /CLAIMS_INVALID/);
   }
   context.process.env.GOOGLE_PLAY_RTDN_AUDIENCE = '';
-  await assert.rejects(context.auditOidc({ get: () => 'Bearer local-oidc-test' }), /CONFIG_MISSING/);
+  await assert.rejects(context.verifyPubSubOidcRequest(req('Bearer local.oidc.test')), /CONFIG_INVALID/);
 });
 
 test('REGRESSION official RTDN subscription notification codes match Google definitions', pendingReview, () => {
@@ -550,7 +564,13 @@ test('REGRESSION frontend passes SHA256 authenticated UID binding and retains pe
 });
 
 test('STATIC native build lock prevents client construction and launch; Billing 8 APIs and clean retry are wired', () => {
-  assert.match(read('android/app/build.gradle'), /"GOOGLE_PLAY_BILLING_ENABLED", "false"/);
+  const nativeGate = read('android/app/build.gradle');
+  assert.match(nativeGate, /GOOGLE_PLAY_BILLING_ENABLED'\) \?: 'false'/);
+  assert.match(nativeGate, /!isReleaseTask/);
+  assert.match(nativeGate, /ALLOW_BILLABLE_CLOUD_OPERATIONS/);
+  assert.match(nativeGate, /SHELF_COMMERCE_APPROVED/);
+  assert.match(nativeGate, /2027-01-26T00:00:00Z/);
+  assert.match(nativeGate, /"GOOGLE_PLAY_BILLING_ENABLED", nativeBillingEnabled\.toString\(\)/);
   assert.match(java, /if \(!BuildConfig\.GOOGLE_PLAY_BILLING_ENABLED[^\n]*return;[\s\S]*BillingClient\.newBuilder/);
   assert.match(java, /enablePendingPurchases\(PendingPurchasesParams\.newBuilder\(\)\.enableOneTimeProducts\(\)\.build\(\)\)/);
   assert.match(java, /getProductDetailsList\(\)/); assert.match(java, /enableAutoServiceReconnection\(\)/);

@@ -1,76 +1,134 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
 
-    // Each user can read their own profile. Client writes are restricted to
-    // profile and story-state fields; entitlements and billing state are server-only.
+    function activeOwner(userId) {
+      // A deleted Auth token can remain valid briefly. A retained server-owned
+      // tombstone must also prevent profile recreation during/after deletion.
+      return isOwner(userId)
+        && !exists(/databases/$(database)/documents/accountDeletions/$(userId));
+    }
+
+    function optionalText(data, key, max) {
+      return !(key in data) || (data[key] is string && data[key].size() <= max);
+    }
+
+    function optionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function validChild(child) {
+      // Root children[] is parent-editable descriptive data, NOT the separate
+      // server-owned users/{uid}/children/{id} memory document or thread.
+      // Keep this bounded four-item allowlist deliberately cheap: API input
+      // validation owns descriptive text bounds; deeply revalidating every
+      // nested field here exceeds Firestore's 1000-expression write budget.
+      return child is map
+        && child.keys().hasOnly(['id', 'name', 'age', 'gender', 'interests', 'appearance', 'appearanceProfile', 'pet', 'bestFriend', 'favToy', 'includeClassicTales', 'familyMagic'])
+        && (!('id' in child) || (child.id is string && child.id.matches('^[A-Za-z0-9_-]{1,80}$')))
+        && (!('name' in child) || child.name is string)
+        && (!('includeClassicTales' in child) || child.includeClassicTales is bool);
+    }
+
+    function validChildren(children) {
+      return children is list && children.size() <= 4
+        && (children.size() < 1 || validChild(children[0]))
+        && (children.size() < 2 || validChild(children[1]))
+        && (children.size() < 3 || validChild(children[2]))
+        && (children.size() < 4 || validChild(children[3]));
+    }
+
+    function validAccessibility(data) {
+      return data is map
+        && data.keys().hasOnly(['dyslexia', 'neuro', 'neurodivergent', 'dyslexiaMode', 'neurodivergentMode'])
+        && optionalBool(data, 'dyslexia') && optionalBool(data, 'neuro')
+        && optionalBool(data, 'neurodivergent') && optionalBool(data, 'dyslexiaMode')
+        && optionalBool(data, 'neurodivergentMode');
+    }
+
+    function validSensitivity(data) {
+      return data is map && data.keys().hasOnly(['avoidTopics', 'gentleOnly'])
+        && optionalBool(data, 'gentleOnly')
+        && (!('avoidTopics' in data) || (data.avoidTopics is list && data.avoidTopics.size() <= 12));
+    }
+
+    function validProfileFields(data, changed) {
+      // Validate changed keys only: an old server-managed field or legacy
+      // profile value must not block an unrelated legitimate preference save.
+      return (!changed.hasAny(['email']) || optionalText(data, 'email', 254))
+        && (!changed.hasAny(['children']) || !('children' in data) || validChildren(data.children))
+        && (!changed.hasAny(['storyDialect']) || optionalText(data, 'storyDialect', 20))
+        && (!changed.hasAny(['storyLocale']) || optionalText(data, 'storyLocale', 20))
+        && (!changed.hasAny(['language']) || !('language' in data) || data.language == null || (data.language is string && data.language.size() <= 20))
+        && (!changed.hasAny(['welcomeShown']) || optionalBool(data, 'welcomeShown'))
+        && (!changed.hasAny(['shareAnonymousThemes']) || optionalBool(data, 'shareAnonymousThemes'))
+        && (!changed.hasAny(['includeClassicTales']) || optionalBool(data, 'includeClassicTales'))
+        && (!changed.hasAny(['accessibility']) || !('accessibility' in data) || validAccessibility(data.accessibility))
+        && (!changed.hasAny(['storySensitivity']) || !('storySensitivity' in data) || validSensitivity(data.storySensitivity))
+        && (!changed.hasAny(['streaks']) || !('streaks' in data) || data.streaks is map)
+        && (!changed.hasAny(['series']) || !('series' in data) || data.series is map)
+        && (!changed.hasAny(['library']) || !('library' in data) || data.library is list)
+        && (!changed.hasAny(['continuation']) || !('continuation' in data) || data.continuation == null || data.continuation is map);
+    }
+
+    function validProfileUpdate() {
+      let data = request.resource.data;
+      let changed = data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+        'email', 'children', 'storyDialect', 'storyLocale', 'language',
+        'welcomeShown', 'streaks', 'series', 'library', 'continuation',
+        'shareAnonymousThemes', 'storySensitivity', 'includeClassicTales', 'accessibility'
+      ]) && validProfileFields(data, changed);
+    }
+
     match /users/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null
-        && request.auth.uid == userId
+      allow read: if isOwner(userId);
+      allow create: if activeOwner(userId)
         && request.resource.data.keys().hasOnly([
           'email', 'children', 'storyDialect', 'storyLocale', 'language',
           'createdAt', 'welcomeShown', 'streaks', 'series', 'library',
-          'trial', 'continuation', 'shareAnonymousThemes', 'storySensitivity'
-        ]);
-      allow update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'email', 'children', 'storyDialect', 'storyLocale', 'language',
-          'welcomeShown', 'streaks', 'series', 'library', 'trial',
-          'continuation', 'shareAnonymousThemes', 'storySensitivity'
-        ]);
+          'continuation', 'shareAnonymousThemes', 'storySensitivity',
+          'includeClassicTales', 'accessibility', 'subscribed'
+        ])
+        // Current email signup sends subscribed:false. It may NEVER grant
+        // access or be changed by a client, even to another false value.
+        && (!('subscribed' in request.resource.data) || request.resource.data.subscribed == false)
+        && (!('createdAt' in request.resource.data) || request.resource.data.createdAt is timestamp || (request.resource.data.createdAt is string && request.resource.data.createdAt.size() <= 40))
+        && validProfileFields(request.resource.data, request.resource.data.keys());
+      allow update: if activeOwner(userId)
+        && validProfileUpdate();
+      allow delete: if false;
+    }
+
+    match /users/{userId}/children/{childId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
     }
 
     match /users/{userId}/children/{childId}/everlastingThread/{threadId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
+      // ALL canonical facts and controls use authenticated server transport.
+      // Even the owner cannot rewrite, rewind, replace, or delete this ledger.
+      allow write: if false;
     }
 
-    // Stories are persisted client-side (localStorage / IndexedDB).
-    // Collection is locked — re-enable with uid-scoping if server-side
-    // story persistence is added in future.
-    match /stories/{storyId} {
-      allow read, write: if false;
-    }
-
-    // Anonymous, broad theme counts only. Cloud Run Admin SDK writes these;
-    // the app may read them for inspiration but cannot alter the pool.
     match /globalKeywords/{keyword} {
       allow read: if request.auth != null;
       allow write: if false;
     }
 
-    // Job records (created by the server when a /generate request starts).
-    // The owning user can poll their own jobs; nobody else can read or
-    // mutate them. The server uses Admin SDK which bypasses these rules.
     match /jobs/{jobId} {
       allow read: if request.auth != null && request.auth.uid == resource.data.uid;
       allow write: if false;
     }
 
-    // Stripe event deduplication records — server-only via Admin SDK.
-    match /stripeEvents/{eventId} {
-      allow read, write: if false;
-    }
-
-    // Guest one-off purchase claim records — server-only via Admin SDK.
-    match /guestOneoffClaims/{sessionId} {
-      allow read, write: if false;
-    }
-
-    // Financial allocation records are server-only. The client never reads
-    // processor details, reserves, or profit calculations directly.
-    match /financialLedger/{eventId} {
-      allow read, write: if false;
-    }
-
-    // Per-user persistent rate limit windows — server-only via Admin SDK.
-    match /userRateLimits/{userId} {
-      allow read, write: if false;
-    }
-
-    // Per-user generation lock records — server-only via Admin SDK.
-    match /generationLocks/{userId} {
+    // Financial, entitlement, recovery, deletion, terminal/archive, idempotency
+    // and any future collections are server-only unless explicitly allowed.
+    // Admin SDK bypasses these rules; application authorization is still required.
+    match /{document=**} {
       allow read, write: if false;
     }
   }

@@ -116,6 +116,8 @@ test('actual CI helper requires every emulator result, zero bad counters and ret
   }
   assert.match(readFileSync(fixture.env.CALL_LOG, 'utf8'), /firebase emulators:exec --only firestore --project demo-saint-angels-operations --config .* --non-interactive npm run test/);
   assert.match(readFileSync(fixture.env.CALL_LOG, 'utf8'), /--non-interactive npm run build/);
+  put(fixture.env.FIXTURE_TRANSCRIPT, goodTranscript() + 'ok 99 - EMULATED independent shelf security suite\n');
+  assert.equal(fixture.run().status, 0, 'Additional passing emulator suites must not masquerade as missing operations tests');
   const bad = [
     ...['fail', 'cancelled', 'skipped', 'todo'].map(metric => goodTranscript().replace(`# ${metric} 0`, `# ${metric} 1`)),
     goodTranscript().replace('# skipped 0\n', ''),

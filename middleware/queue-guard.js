@@ -8,7 +8,7 @@ export function getActiveGenerations() { return activeGenerations; }
 // Per-instance bound on actual provider work, including private workers and
 // recovery. Release belongs to work completion, never to an HTTP response.
 export function acquireGenerationSlot() {
-  if (activeGenerations >= RUNTIME_LIMITS.maxConcurrentRequests) return null;
+  if (activeGenerations >= RUNTIME_LIMITS.maxConcurrentGenerations) return null;
   activeGenerations += 1;
   let released = false;
   return () => {
@@ -19,7 +19,10 @@ export function acquireGenerationSlot() {
 }
 
 export function queueGuard(req, res, next) {
-  if (activeRequests >= RUNTIME_LIMITS.maxConcurrentRequests) {
+  const queued = process.env.STORY_QUEUE_ENABLED === "true" || process.env.STAGING_QUEUE_MODE === "true";
+  const admissionLimit = queued ? RUNTIME_LIMITS.maxConcurrentQueuedRequests : RUNTIME_LIMITS.maxConcurrentRequests;
+  if (activeRequests >= admissionLimit) {
+    res.setHeader?.("Retry-After", "2");
     return res.status(503).json({ error: "Server is busy. Please try again in a moment.", reason: "queue_full" });
   }
   activeRequests += 1;
@@ -29,6 +32,8 @@ export function queueGuard(req, res, next) {
     if (released) return;
     released = true;
     activeRequests -= 1;
+    res.removeListener?.("finish", responseRelease);
+    res.removeListener?.("close", responseRelease);
   };
   // Synchronous fallback owns admission until generation and finalization end,
   // even if the client disconnects or request-timeout sends an early response.

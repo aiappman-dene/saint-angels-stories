@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { storyQueueIds } from "./queue-routing.js";
 
 // Cloud Run sets NODE_ENV=production for both production and staging images.
 // An explicit staging service role must therefore take precedence so staging
@@ -15,6 +16,8 @@ const queuePrefix = environment === "production" ? "story-generation-production"
 export const STORY_TASK_QUEUE_CONFIG = Object.freeze({
   environment,
   queueId: queuePrefix,
+  shardCount: Number(process.env.STORY_QUEUE_SHARD_COUNT || 1),
+  queueIds: storyQueueIds(environment, Number(process.env.STORY_QUEUE_SHARD_COUNT || 1)),
   location: process.env.CLOUD_TASKS_LOCATION || "europe-west2",
   maxDispatchesPerSecond: 25,
   maxConcurrentDispatches: 100,

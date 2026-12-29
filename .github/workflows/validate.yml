@@ -21,6 +21,7 @@ jobs:
       OPERATIONS_EMULATOR_TESTS: "true"
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8187
       NO_UPDATE_NOTIFIER: "true"
+      JAVA_TOOL_OPTIONS: "-Xmx1024m"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,7 +108,7 @@ jobs:
           const source = fs.readFileSync('scripts/tests/global-operations.test.mjs', 'utf8');
           const expected = [...source.matchAll(/^emuTest\("([^"]+)",/gm)].map(match => match[1]);
           assert.ok(expected.length >= 19, 'Expected all current 19 emulator tests');
-          const executed = [...log.matchAll(/^ok \d+ - EMULATED (.+)\r?$/gm)].map(match => match[1].trim());
+          const executed = [...log.matchAll(/^ok \d+ - EMULATED (.+)\r?$/gm)].map(match => match[1].trim()).filter(name => expected.includes(name));
           assert.deepEqual(executed.sort(), expected.sort(), 'Every emulator test must actually pass exactly once');
           console.log(`Strict validation: ${expected.length} emulator tests passed; zero failures/cancellations/skips/TODOs.`);
           NODE

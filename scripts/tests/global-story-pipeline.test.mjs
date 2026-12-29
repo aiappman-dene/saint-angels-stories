@@ -1,3 +1,4 @@
+import { createStoryTaskEnqueuer } from '../../services/story-queue.js';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { RUNTIME_LIMITS } from '../../config/runtime-limits.js';
@@ -11,6 +12,8 @@ import { body, validationResult } from 'express-validator';
 import { protos } from '@google-cloud/tasks';
 import * as everlasting from '../../services/everlasting-request.js';
 import * as memory from '../../services/story-memory.js';
+import { recoveryShardFor } from '../../services/job-shards.js';
+import { assertUid, assertDocumentId, assertOwnedChild } from '../../services/security-contracts.js';
 import { STORY_LANGUAGES, countContentWords, isContentLanguage, normalizeContentLanguage } from '../../public/modules/story-locale.js';
 import { scoreLocalizedStoryQuality } from '../../services/localized-story-quality.js';
 import { normalizeCritic } from '../../services/story-quality-passes.js';
@@ -59,7 +62,7 @@ function firestore(initial = {}, { retry = false } = {}) {
 function runtime(overrides = {}) {
   const logs = [];
   const context = vm.createContext({
-    console, crypto, normalizeContentLanguage, countContentWords, RUNTIME_LIMITS, acquireGenerationSlot, ...everlasting, ...memory,
+    console, crypto, recoveryShardFor, assertUid, assertDocumentId, assertOwnedChild, normalizeContentLanguage, countContentWords, RUNTIME_LIMITS, acquireGenerationSlot, ...everlasting, ...memory,
     FieldValue: { increment: value => ({ __increment: value }) },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: 'jobs', USER_LOCKS_COLLECTION: 'generationLocks',
     RUNTIME_ENVIRONMENT: 'production', INSTANCE_ID: 'offline-worker', JOB_LEASE_MS: 45000, JOB_HEARTBEAT_MS: 15000,
@@ -71,7 +74,7 @@ function runtime(overrides = {}) {
     runStoryPipeline: async () => { throw Error('FORBIDDEN_NO_AI'); },
     ...overrides,
   });
-  for (const name of ['billingLedgerRef', 'readBillingBuckets', 'idempotencyDocId', 'stableRequestFingerprint', 'consumeStory', 'refundStory', 'createJob', 'claimFirestoreJob', 'getChildStoryMemory', 'persistStoryMemory', 'resolveJob', 'failJob', 'releaseGenerationLock', 'generateWithTimeout', 'processFirestoreJob', 'normalizeGenerateMode']) vm.runInContext(`${name} = (${serverFunction(name)});`, context);
+  for (const name of ['billingLedgerRef', 'billingProfileRef', 'readBillingBuckets', 'idempotencyDocId', 'stableRequestFingerprint', 'consumeStory', 'refundStory', 'createJob', 'claimFirestoreJob', 'getChildStoryMemory', 'persistStoryMemory', 'resolveJob', 'failJob', 'releaseGenerationLock', 'generateWithTimeout', 'processFirestoreJob', 'normalizeGenerateMode']) vm.runInContext(`${name} = (${serverFunction(name)});`, context);
   Object.assign(context, overrides);
   return { context, logs };
 }
@@ -213,13 +216,18 @@ test('actual output summary normalization enforces sixty locale-aware words', ()
   record('continuity summary sixty-word cap', 'PASS', 'Normalized summary stays within sixty-word output contract.', { words, characters: result.continuitySummary.length });
 });
 
-test('task deadline survives installed Cloud Tasks protobuf roundtrip', () => {
-  const start = queueSource.indexOf('  const task = {'); const end = queueSource.indexOf('\n  try {', start);
-  const task = vm.runInNewContext(queueSource.slice(start, end) + '\ntask;', { taskName: 'projects/offline/locations/europe-west2/queues/q/tasks/t', workerUrl: 'https://worker.example.test', serviceAccountEmail: 'offline@example.test', payload: { jobId: crypto.randomUUID() }, Buffer });
+test('task deadline survives installed Cloud Tasks protobuf roundtrip', async () => {
+  let task;
+  const enqueuer = createStoryTaskEnqueuer({ enabled: () => true,
+    queueConfig: { environment: 'production', queueId: 'story-generation-production', location: 'europe-west2', deadLetterQueueId: 'story-generation-production-dlq' },
+    client: { queuePath: () => 'projects/offline-project/locations/europe-west2/queues/story-generation-production',
+      createTask: async request => { task = request.task; return [{ name: task.name }]; } } });
+  await enqueuer.enqueue({ projectId: 'offline-project', workerUrl: 'https://worker.example.test',
+    serviceAccountEmail: 'offline@offline-project.iam.gserviceaccount.com', jobId: crypto.randomUUID(), uid: 'synthetic-owner', idempotencyKey: 'synthetic-request-00001' });
   const Type = protos.google.cloud.tasks.v2.Task;
   const encoded = Type.toObject(Type.decode(Type.encode(Type.fromObject(task)).finish()));
   assert.equal(task.dispatchDeadline.seconds, 180); assert.equal(Number(encoded.dispatchDeadline.seconds), 180); assert.equal(encoded.httpRequest.dispatchDeadline, undefined);
-  record('Cloud Tasks 180-second dispatch deadline wire contract', 'PASS', 'Actual top-level dispatch deadline survives SDK encode/decode; no task was enqueued.', { task, encoded });
+  record('Cloud Tasks 180-second dispatch deadline wire contract', 'PASS', 'Actual injected enqueue request survives SDK encode/decode; zero real task requests.', { task, encoded });
 });
 
 test('actual consumption and refund transactions are idempotent across concurrent local duplicate calls', async () => {
@@ -299,10 +307,10 @@ test('worker generation deadline reserves twenty seconds and a depleted budget m
 });
 
 test('worker auth and model defaults remain source-only contracts, never live proof', () => {
-  assert.match(source, /verifyIdToken\(\{ idToken: bearer\[1\], audience: expectedAudience \}\)/);
-  assert.match(source, /payload\.email_verified !== true/);
-  const missingAuth = source.match(/if \(!bearer \|\| !expectedAudience \|\| !expectedEmail\) return res\.status\((\d+)\)/);
-  assert.equal(missingAuth?.[1], '401');
+  assert.match(source, /await verifyInternalOidcRequest\(req/);
+  assert.match(source, /internalOidcVerifier\.verifyIdToken/);
+  assert.match(source, /assertVerifiedInternalClaims\(ticket\.getPayload\(\), requirements\)/);
+  assert.match(source, /error\.status === 503 \? 503 : 401/);
   const ai = fs.readFileSync(new URL('../../services/ai-service.js', import.meta.url), 'utf8');
   const critic = fs.readFileSync(new URL('../../services/story-quality-passes.js', import.meta.url), 'utf8');
   assert.doesNotMatch(ai, /gemini-2\.5-flash/); assert.doesNotMatch(critic, /gemini-2\.5-flash/);

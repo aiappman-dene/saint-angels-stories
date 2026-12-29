@@ -10,6 +10,7 @@ import { GEMINI_MODEL } from "./ai-service.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { addSpend } from "../middleware/budget-guard.js";
 import { normalizeProfileLanguage } from "../public/modules/profile-localization.js";
+import { generateContentWithRetry } from "./provider-retry.js";
 
 const FIELDS = new Set(["interests", "appearance", "customIdea", "heroIdea"]);
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,7 +43,7 @@ async function configuredTranslate({ text, language }) {
   if (!isVertexConfigured()) throw new Error("unavailable");
   addSpend(ESTIMATED_CALL_COST); // reserve even failures against existing cap
   const ai = createVertexClient({ httpOptions: { timeout: 10000 } });
-  const response = await ai.models.generateContent({
+  const response = await generateContentWithRetry(ai, {
     model: GEMINI_MODEL,
     contents: JSON.stringify({ language, text }),
     config: {
@@ -52,7 +53,7 @@ async function configuredTranslate({ text, language }) {
       responseSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
       maxOutputTokens: 800,
     },
-  });
+  }, { providerDeadlineAt: Date.now() + 10000 });
   return JSON.parse(response.text || "{}").text;
 }
 

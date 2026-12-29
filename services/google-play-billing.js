@@ -68,3 +68,20 @@ export function classifyRtdnEvent(notification) {
   if (notification?.pendingRefundReviewNotification) return { kind: "refund_review", action: "review_required", ...notification.pendingRefundReviewNotification };
   return { kind: "unknown", action: "unknown" };
 }
+
+// Match the server's STORY_ENVIRONMENT / SERVICE_ROLE contract.
+export function billingEnvironment(environment = process.env.STORY_ENVIRONMENT === "staging" || process.env.SERVICE_ROLE === "staging" ? "staging" : "production") {
+  if (!["staging", "production"].includes(environment)) throw new Error("GOOGLE_PLAY_ENVIRONMENT_INVALID");
+  return environment;
+}
+
+export function assertBillingEnvironment(record, environment) {
+  // Legacy records belong only to production; never adopt them in staging.
+  if (record && (record.environment || "production") !== environment) throw new Error("GOOGLE_PLAY_ENVIRONMENT_MISMATCH");
+}
+
+export function billingRecoveryShard(id) {
+  // Byte-for-byte partition algorithm shared with job-shards.recoveryShardFor.
+  if (typeof id !== "string" || !id || id.length > 1024 || id !== id.trim()) throw new Error("GOOGLE_PLAY_ACTION_ID_INVALID");
+  return crypto.createHash("sha256").update(id).digest().readUInt32BE(0) % 64;
+}

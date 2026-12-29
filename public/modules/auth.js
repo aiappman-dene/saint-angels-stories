@@ -16,6 +16,7 @@ import {
   setDoc,
   auth,
   db,
+  getAppCheckToken,
 } from "../firebase-init.js?v=20260611a";
 import { state } from "./app-state.js";
 import { t } from "./i18n.js";
@@ -331,12 +332,15 @@ export async function confirmDeleteAccount() {
     );
 
     const idToken = await state.currentUser.getIdToken();
+    const appCheckToken = await getAppCheckToken();
+    if (!appCheckToken) throw new Error("APP_CHECK_REQUIRED");
 
     // Server handles: Stripe cancellation, Firestore wipe, Auth deletion
     const apiBase = String(window.API_BASE_URL || "").replace(/\/$/, "");
     const resp = await fetch(`${apiBase}/api/account`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${idToken}` },
+      headers: { Authorization: `Bearer ${idToken}`, "X-Firebase-AppCheck": appCheckToken },
+      signal: AbortSignal.timeout(60000),
     });
 
     if (!resp.ok) {

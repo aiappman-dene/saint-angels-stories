@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import express from 'express';
 import { body, validationResult } from 'express-validator';
 import * as contract from '../../services/everlasting-request.js';
+import { assertUid, assertDocumentId } from '../../services/security-contracts.js';
 import { isContentLanguage } from '../../public/modules/story-locale.js';
 import { normalizeRecentThemes, normalizeDreamKeywords, buildRecentTheme, buildStoryMemoryContext } from '../../services/story-memory.js';
 
@@ -14,7 +15,7 @@ const chainSource=route.match(/\n    (\[\n[\s\S]*?\n    \]),\n    async \(req, r
 assert.ok(chainSource,'must exercise the actual production /generate chains');
 const actualChains=()=>vm.runInNewContext(chainSource,{body,isSupportedStoryLocale:isContentLanguage,isContentLanguage,createEverlastingValidators:contract.createEverlastingValidators});
 const persistenceSource=serverSource.slice(serverSource.indexOf('async function persistStoryMemory('),serverSource.indexOf('\nconst persistEverlastingChapter'));
-const persist=vm.runInNewContext(`(${persistenceSource})`,{...contract,normalizeRecentThemes,normalizeDreamKeywords,buildRecentTheme,logEvent:()=>{}});
+const persist=vm.runInNewContext(`(${persistenceSource})`,{...contract,assertUid,assertDocumentId,normalizeRecentThemes,normalizeDreamKeywords,buildRecentTheme,logEvent:()=>{}});
 const clone=value=>JSON.parse(JSON.stringify(value));
 function firestore(retry=false){
   const records=new Map();

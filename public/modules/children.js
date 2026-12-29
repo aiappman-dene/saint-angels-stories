@@ -34,6 +34,8 @@ let _renderDialectControls = null;
 let _ensureTrialInitialised = null;
 let _renderTrialState = null;
 let _normalizeDialect = null;
+let _getHeaders = null;
+let _apiBase = "";
 let saveChildInFlight = false;
 
 function createChildId() {
@@ -50,6 +52,8 @@ export function configure({
   ensureTrialInitialised,
   renderTrialState,
   normalizeDialect,
+  getHeaders,
+  apiBase = "",
 }) {
   _updateHomeChildCard = updateHomeChildCard;
   _updateStreakDisplay = updateStreakDisplay;
@@ -59,6 +63,8 @@ export function configure({
   _ensureTrialInitialised = ensureTrialInitialised;
   _renderTrialState = renderTrialState;
   _normalizeDialect = normalizeDialect;
+  _getHeaders = getHeaders;
+  _apiBase = String(apiBase).replace(/\/$/, "");
 }
 
 // =============================================================================
@@ -462,7 +468,7 @@ export async function saveChild() {
           e.childName === prev.name ? { ...e, childName: name } : e
         );
       }
-      await setDoc(userRef, updates, { merge: true });
+      await updateDoc(userRef, updates);
     }
 
     // Update the in-memory profile immediately so the UI cannot appear to lose a saved child.
@@ -629,45 +635,43 @@ export async function saveEverlastingThread(childId, threadData, { authoritative
   const ref = everlastingThreadRef(childId);
   // A completed worker already committed this thread transactionally. Cache it,
   // but do not send a stale client snapshot back over the authoritative ledger.
-  if (ref && !authoritative) {
-    const candidate = state.cachedEverlastingThreads[childId];
-    const committed = await runTransaction(db, async transaction => {
-      const snapshot = await transaction.get(ref);
-      const current = normalizeEverlastingThread(snapshot.exists() ? snapshot.data() : {}, child);
-      const next = candidate.chapterCount >= current.chapterCount ? candidate : current;
-      const canon = current.chapterCount ? current.coreCanon : next.coreCanon;
-      const merged = normalizeEverlastingThread({ ...next, coreCanon: canon,
-        heroState: normalizeEverlastingHeroState(next.heroState, { previous: current.heroState, coreCanon: canon }),
-        recentChapters: normalizeRecentChapters([...current.recentChapters, ...next.recentChapters]),
-        ...(Object.hasOwn(threadData, "paused") ? { paused: threadData.paused === true } : {}),
-        ...(Object.hasOwn(threadData, "pendingChapter") && candidate.chapterCount >= current.chapterCount ? { pendingChapter: threadData.pendingChapter } : {}),
-      }, child);
-      transaction.set(ref, merged, { merge: true });
-      return merged;
-    });
-    state.cachedEverlastingThreads[childId] = committed;
-    try { localStorage.setItem(`everlastingThread:${childId}`, JSON.stringify(committed)); } catch {}
+  if (ref && !authoritative && Object.hasOwn(threadData, "paused")) {
+    await requestThreadControl(childId, threadData.paused === true ? "pause" : "resume");
   }
 }
 
+async function requestThreadControl(childId, action) {
+  if (!state.currentUser || typeof _getHeaders !== "function") throw new Error("AUTH_REQUIRED");
+  const headers = await _getHeaders();
+  if (!headers.Authorization || !headers["X-Firebase-AppCheck"]) throw new Error("AUTH_REQUIRED");
+  const response = await fetch(`${_apiBase}/api/children/${encodeURIComponent(childId)}/everlasting`, {
+    method: "POST", headers, body: JSON.stringify({ action }), signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.code || "THREAD_CONTROL_FAILED");
+  if (result.thread) {
+    const child = state.cachedChildren.find(item => item.id === childId) || { id: childId };
+    state.cachedEverlastingThreads[childId] = normalizeEverlastingThread(result.thread, child);
+    try { localStorage.setItem(`everlastingThread:${childId}`, JSON.stringify(state.cachedEverlastingThreads[childId])); } catch {}
+  }
+  return result;
+}
+
 export async function setEverlastingThreadPaused(childId, paused) {
-  await saveEverlastingThread(childId, { paused: Boolean(paused), updatedAt: new Date().toISOString() });
+  await requestThreadControl(childId, paused ? "pause" : "resume");
 }
 
 export async function resetEverlastingThread(childId) {
+  await requestThreadControl(childId, "reset");
   const next = { childId, paused: false, chapterCount: 0, continuitySummary: "", chapters: [], updatedAt: new Date().toISOString() };
   state.cachedEverlastingThreads[childId] = next;
   state.cachedContinuation = null;
   try { localStorage.removeItem(`everlastingThread:${childId}`); } catch {}
-  const ref = everlastingThreadRef(childId);
-  if (ref) await setDoc(ref, next);
-  if (state.currentUser) await updateDoc(doc(db, "users", state.currentUser.uid), { continuation: deleteField() });
 }
 
 export async function deleteEverlastingThread(childId) {
+  await requestThreadControl(childId, "delete");
   delete state.cachedEverlastingThreads[childId];
   if (state.cachedContinuation?.childId === childId) state.cachedContinuation = null;
   try { localStorage.removeItem(`everlastingThread:${childId}`); } catch {}
-  const ref = everlastingThreadRef(childId);
-  if (ref) await deleteDoc(ref);
 }

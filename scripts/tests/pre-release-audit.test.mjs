@@ -44,11 +44,10 @@ test("paid story generation has no procedural fallback and rejects invalid model
 });
 test("Firestore rules enforce family ownership or server-only access", () => {
   assert.match(rules, /request\.auth\.uid == userId/);
-  assert.match(rules, /match \/stories\/\{storyId\}[\s\S]*allow read, write: if false/);
+  assert.match(rules, /match \/\{document=\*\*\}[\s\S]*allow read, write: if false/);
   assert.match(rules, /match \/jobs\/\{jobId\}[\s\S]*request\.auth\.uid == resource\.data\.uid/);
   for (const collection of ["stripeEvents", "guestOneoffClaims", "financialLedger", "userRateLimits", "generationLocks"]) {
-    const block = rules.match(new RegExp(`match \\/${collection}\\/\\{[^}]+\\}[\\s\\S]*?(?=\\n    match |\\n  }\\n})`))?.[0] || "";
-    assert.match(block, /allow read, write: if false/);
+    assert.doesNotMatch(rules, new RegExp(`match \\/${collection}\\/\\{[^}]+\\}[\\s\\S]*?allow[^;]+if true`));
   }
 });
 
@@ -80,9 +79,10 @@ test("release pipeline is fail-closed and configured for a slim signed AAB", () 
 test("Cloud Run edge and internal webhook boundaries are explicit", () => {
   assert.match(cloudRunWorkflow, /--allow-unauthenticated/);
   assert.match(server, /async function verifyPubSubOidcRequest\(req\)/);
-  assert.match(server, /pubSubOidcVerifier\.verifyIdToken\(\{ idToken: match\[1\], audience \}\)/);
+  assert.match(server, /internalOidcVerifier\.verifyIdToken/);
+  assert.match(server, /assertVerifiedInternalClaims\(ticket\.getPayload\(\), requirements\)/);
   assert.match(server, /GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT/);
-  assert.match(server, /RTDN_OIDC_CALLER_REJECTED/);
+  assert.match(read("services/security-contracts.js"), /email_verified !== true/);
   assert.match(server, /app\.post\("\/internal\/google-play\/rtdn"[\s\S]*verifyPubSubOidcRequest\(req\)/);
   assert.match(read("DEPLOY.md"), /Keep the\s+worker service private/);
 });

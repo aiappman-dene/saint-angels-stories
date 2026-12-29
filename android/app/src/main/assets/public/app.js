@@ -1928,13 +1928,7 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.curren
     if (ownerUid !== (state.currentUser?.uid || null)) throw Object.assign(new Error("Story account changed"), { storyStale: true });
     delay = 1500;
     try {
-      const headers = {};
-      if (state.currentUser) {
-        try {
-          const tok = await state.currentUser.getIdToken();
-          if (tok) headers["Authorization"] = `Bearer ${tok}`;
-        } catch {}
-      }
+      const headers = await buildAuthenticatedJsonHeaders();
       const res = await fetch(`${API_BASE}/api/job/${jobId}`, { headers });
       if (res.status === 401 || res.status === 403) {
         throw Object.assign(new Error("AI story generation unavailable"), { terminal: true });
@@ -3855,6 +3849,8 @@ configureChildren({
   ensureTrialInitialised,
   renderTrialState,
   normalizeDialect,
+  getHeaders: buildAuthenticatedJsonHeaders,
+  apiBase: API_BASE,
 });
 
 // Story card click handlers — cards are rendered dynamically by JS, no data-action available

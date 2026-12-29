@@ -2,6 +2,7 @@ import { GEMINI_MODEL } from "./ai-service.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { addSpend } from "../middleware/budget-guard.js";
 import { normalizeContentLanguage, hasEnglishLeak, hasExpectedScript } from "../public/modules/story-locale.js";
+import { generateContentWithRetry, providerDeadline } from "./provider-retry.js";
 
 const TRANSLATION_SCHEMA = {
   type: "object",
@@ -42,12 +43,14 @@ export function validateStoryTranslation(result, original, language) {
 
 // Only called behind Firebase Auth + App Check. No public translation service,
 // shared story pool, persistent prompt logging, or stored-original mutation.
-export async function translateStoryContent({ title, text, language, sourceLanguage = null, preserveNames = [] }, { generateContent, signal } = {}) {
+export async function translateStoryContent({ title, text, language, sourceLanguage = null, preserveNames = [] }, { generateContent, signal, deadlineAt, providerDeadlineAt } = {}) {
   const target = normalizeContentLanguage(language, null);
   if (!target) throw new Error("STORY_LANGUAGE_UNSUPPORTED");
   if (!generateContent && !isVertexConfigured()) throw new Error("AI_UNCONFIGURED");
-  const client = generateContent ? null : createVertexClient();
-  const call = generateContent || client.models.generateContent.bind(client.models);
+  const client = generateContent ? { models: { generateContent } } : createVertexClient();
+  const cutoff = providerDeadline({ deadlineAt, providerDeadlineAt });
+  const retryOptions = { signal, deadlineAt, providerDeadlineAt: cutoff };
+  const call = request => generateContentWithRetry(client, request, retryOptions);
   if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
   const response = await call({
     model: GEMINI_MODEL,
@@ -59,8 +62,8 @@ export async function translateStoryContent({ title, text, language, sourceLangu
       responseMimeType: "application/json",
       responseSchema: TRANSLATION_SCHEMA,
       maxOutputTokens: 10000,
+      abortSignal: signal,
     },
-    ...(signal ? { signal } : {}),
   });
   if (response.candidates?.some((candidate) => candidate.finishReason === "MAX_TOKENS")) throw new Error("STORY_TRANSLATION_INCOMPLETE");
   const result = validateStoryTranslation(parseBoundedJson(response.text, 50000), { title, text, sourceLanguage, preserveNames }, target);
@@ -74,6 +77,7 @@ export async function translateStoryContent({ title, text, language, sourceLangu
       temperature: 0, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json",
       responseSchema: { type: "object", properties: { bodyLanguage: { type: "string" }, titleLanguage: { type: "string" } }, required: ["bodyLanguage", "titleLanguage"] },
       maxOutputTokens: 100,
+      abortSignal: signal,
     },
   });
   const detected = parseBoundedJson(verification.text, 1000);
