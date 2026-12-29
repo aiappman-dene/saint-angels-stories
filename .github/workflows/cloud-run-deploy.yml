@@ -2,6 +2,11 @@ name: Cloud Run Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Check existing production health and OIDC without build, deployment or configuration changes"
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths:
@@ -59,6 +64,7 @@ env:
   RUNTIME_SERVICE_ACCOUNT: saint-angels-stories-api@saint-angels-stories.iam.gserviceaccount.com
   GITHUB_WIF_PROVIDER: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
   GITHUB_DEPLOY_SERVICE_ACCOUNT: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
+  VERIFY_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_only }}
 
 jobs:
   deploy:
@@ -81,6 +87,7 @@ jobs:
           project_id: ${{ env.PROJECT_ID }}
 
       - name: Configure Docker authentication
+        if: env.VERIFY_ONLY != 'true'
         run: gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
 
       - name: Run repository tests
@@ -89,6 +96,7 @@ jobs:
           npm test
 
       - name: Deploy Firestore rules and indexes
+        if: env.VERIFY_ONLY != 'true'
         run: |
           set -euo pipefail
           export GOOGLE_CLOUD_QUOTA_PROJECT="$PROJECT_ID"
@@ -98,12 +106,14 @@ jobs:
             --non-interactive
 
       - name: Build and push container
+        if: env.VERIFY_ONLY != 'true'
         run: |
           set -euo pipefail
           docker build --tag "$IMAGE" .
           docker push "$IMAGE"
 
       - name: Deploy Cloud Run service
+        if: env.VERIFY_ONLY != 'true'
         run: |
           set -euo pipefail
           cat > /tmp/cloud-run-env.yaml <<EOF
@@ -167,19 +177,31 @@ jobs:
           test -n "$BASE_URL" || { echo "Cloud Run did not return a service URL" >&2; exit 1; }
           WORKER_URL="$(gcloud run services describe "$WORKER_SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
           test -n "$WORKER_URL" || { echo "Cloud Run did not return a worker URL" >&2; exit 1; }
-          gcloud run services update "$SERVICE" \
-            --project="$PROJECT_ID" \
-            --region="$REGION" \
-            --update-env-vars="BASE_URL=$BASE_URL,ADMIN_ORIGINS=$BASE_URL" \
-            --quiet
-          gcloud run services update "$WORKER_SERVICE" \
-            --project="$PROJECT_ID" \
-            --region="$REGION" \
-            --update-env-vars="BASE_URL=$WORKER_URL,WORKER_OIDC_AUDIENCE=$WORKER_URL" \
-            --quiet
+          if [ "$VERIFY_ONLY" != true ]; then
+            gcloud run services update "$SERVICE" \
+              --project="$PROJECT_ID" \
+              --region="$REGION" \
+              --update-env-vars="BASE_URL=$BASE_URL,ADMIN_ORIGINS=$BASE_URL" \
+              --quiet
+            gcloud run services update "$WORKER_SERVICE" \
+              --project="$PROJECT_ID" \
+              --region="$REGION" \
+              --update-env-vars="BASE_URL=$WORKER_URL,WORKER_OIDC_AUDIENCE=$WORKER_URL" \
+              --quiet
+          fi
           curl --fail --silent --show-error "$BASE_URL/health"
           curl --retry 5 --retry-delay 4 --max-time 20 --fail --silent --show-error "$BASE_URL/ready"
-          WORKER_TOKEN="$(gcloud auth print-identity-token --audiences="$WORKER_URL")"
+          # Federated deployment credentials are not an identity-token account.
+          # Mint only a runtime ID token via IAM Credentials; the deployer needs
+          # roles/iam.serviceAccountOpenIdTokenCreator on this runtime account.
+          WORKER_TOKEN="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            --data "{\"audience\":\"$WORKER_URL\",\"includeEmail\":true}" \
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$RUNTIME_SERVICE_ACCOUNT:generateIdToken" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+          test -n "$WORKER_TOKEN"
+          echo "::add-mask::$WORKER_TOKEN"
           curl --fail --silent --show-error -H "Authorization: Bearer $WORKER_TOKEN" "$WORKER_URL/health"
           curl --fail --silent --show-error "$BASE_URL/privacy-policy" >/dev/null
           curl --fail --silent --show-error "$BASE_URL/delete-account" >/dev/null

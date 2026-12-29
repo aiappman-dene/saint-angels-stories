@@ -13,7 +13,7 @@ jobs:
     environment: platform-security
     env:
       APP_ENV: production
-      OTA_ENABLED: ${{ secrets.OTA_ENABLED }}
+      OTA_ENABLED: ${{ vars.OTA_ENABLED || secrets.OTA_ENABLED || 'false' }}
       OTA_MANIFEST_URL: ${{ secrets.OTA_MANIFEST_URL }}
       CLOUD_RUN_URL: ${{ secrets.CLOUD_RUN_URL }}
       ANDROID_VERSION_CODE: ${{ github.run_number }}
@@ -28,11 +28,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: gradle
 
       - name: Set up Node.js

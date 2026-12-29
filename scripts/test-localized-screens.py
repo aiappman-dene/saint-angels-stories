@@ -35,9 +35,11 @@ base = f'http://127.0.0.1:{server.server_port}'
 fixture = '''
 const user = { uid: 'synthetic-household', email: 'parent@example.invalid', getIdToken: async ()=>'test-only' };
 const auth = { currentUser: user };
-export const getApps=()=>[], initializeApp=()=>({}), getApp=()=>({}), getAuth=()=>auth, getFirestore=()=>({});
+const app = {};
+export const getApps=()=>[app], initializeApp=()=>app, getApp=()=>app, getAuth=()=>auth, getFirestore=()=>({});
 export const initializeAppCheck=()=>null, ReCaptchaEnterpriseProvider=class {}, CustomProvider=class {}, getToken=async()=>({token:'test-only'});
 export const setPersistence=async()=>{}, browserLocalPersistence={}, EmailAuthProvider={},
+ RecaptchaVerifier=class {}, signInWithPhoneNumber=async()=>({confirm:async()=>({user})}),
  signInWithEmailAndPassword=async()=>({user}),createUserWithEmailAndPassword=signInWithEmailAndPassword,
  reauthenticateWithCredential=async()=>{}, sendPasswordResetEmail=async()=>{}, signOut=async()=>{},
  onAuthStateChanged=(_,cb)=>{setTimeout(()=>cb(user),0);return ()=>{};};
@@ -45,6 +47,8 @@ const profile=window.fixtureProfile ||= { welcomeShown:true, language:localStora
  isPremium:true, storiesRemaining:20, children:[{id:'fixture-hero',name:'Dimitrie',age:5,gender:'boy',interests:'dragons, dinosaurs, pirates, magic'}],library:JSON.parse(localStorage.getItem('qa-saved-stories')||'[]') };
 export const doc=(...args)=>args, getDoc=async()=>({exists:()=>true,data:()=>profile}),
  updateDoc=async(ref,fields)=>Object.assign(profile,fields), setDoc=updateDoc,deleteDoc=async()=>{},
+ enableIndexedDbPersistence=async()=>{},
+ runTransaction=async(_,cb)=>cb({get:getDoc,update:updateDoc,set:setDoc,delete:deleteDoc}),
  collection=(...a)=>a,addDoc=async()=>({id:'fixture'}),query=(...a)=>a,where=(...a)=>a,
  orderBy=(...a)=>a,limit=n=>n,getDocs=async()=>({docs:[],empty:true,forEach:()=>{}}),serverTimestamp=()=>0,
  arrayUnion=(...a)=>a,arrayRemove=(...a)=>a,deleteField=()=>null;'''

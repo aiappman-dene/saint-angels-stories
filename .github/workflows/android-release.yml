@@ -36,7 +36,7 @@ jobs:
       OTA_MANIFEST_URL: ${{ secrets.OTA_MANIFEST_URL }}
       OTA_CHANNEL: production
       APP_ENV: production
-      OTA_ENABLED: ${{ secrets.OTA_ENABLED }}
+      OTA_ENABLED: ${{ vars.OTA_ENABLED || secrets.OTA_ENABLED || 'false' }}
       ANDROID_VERSION_CODE: ${{ github.run_number }}
       ANDROID_VERSION_NAME: "1.0.${{ github.run_number }}"
 
@@ -73,7 +73,11 @@ jobs:
           test -n "$KEY_PASSWORD" || { echo "KEY_PASSWORD is required" >&2; exit 1; }
           test -n "$PLAY_UPLOAD_CERT_SHA256" || { echo "PLAY_UPLOAD_CERT_SHA256 is required" >&2; exit 1; }
           test "$OTA_ENABLED" = true || test "$OTA_ENABLED" = false || { echo "OTA_ENABLED must be true or false" >&2; exit 1; }
-          if [ "$OTA_ENABLED" = true ]; then test -n "$OTA_MANIFEST_URL" || { echo "OTA_MANIFEST_URL is required when OTA_ENABLED=true" >&2; exit 1; }; else test -z "$OTA_MANIFEST_URL" || { echo "OTA_MANIFEST_URL must be empty when OTA_ENABLED=false" >&2; fi
+          if [ "$OTA_ENABLED" = true ]; then
+            test -n "$OTA_MANIFEST_URL" || { echo "OTA_MANIFEST_URL is required when OTA_ENABLED=true" >&2; exit 1; }
+          else
+            test -z "$OTA_MANIFEST_URL" || { echo "OTA_MANIFEST_URL must be empty when OTA_ENABLED=false" >&2; exit 1; }
+          fi
           [[ "$CLOUD_RUN_URL" == https://* ]] || { echo "CLOUD_RUN_URL must be an HTTPS URL" >&2; exit 1; }
           [[ "$CLOUD_RUN_URL" != *staging* ]] || { echo "CLOUD_RUN_URL must not point to staging" >&2; exit 1; }
           [[ "$CLOUD_RUN_URL" != *localhost* ]] || { echo "CLOUD_RUN_URL must not point to localhost" >&2; exit 1; }
@@ -108,14 +112,14 @@ jobs:
           NODE
 
       - name: Authenticate for self-hosted OTA upload
-        if: env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
+        if: env.OTA_ENABLED == 'true' && env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
           service_account: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
 
       - name: Set up Google Cloud CLI for self-hosted OTA upload
-        if: env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
+        if: env.OTA_ENABLED == 'true' && env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: saint-angels-stories
@@ -146,7 +150,7 @@ jobs:
         run: npx cap sync android
 
       - name: Build and upload self-hosted OTA bundle
-        if: env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
+        if: env.OTA_ENABLED == 'true' && env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
         run: |
           set -euo pipefail
           OTA_VERSION="2026.12.15+${GITHUB_RUN_NUMBER}"
