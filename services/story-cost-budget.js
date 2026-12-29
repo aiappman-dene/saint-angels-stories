@@ -1,4 +1,4 @@
-import { STORY_BUDGET_ENV, STORY_MODEL_PRICES, STORY_INPUT_TOKEN_CEILING, STORY_MAX_GBP, STORY_CALL_LIMITS } from "../config/story-budget.js";
+import { STORY_BUDGET_ENV, STORY_MODEL_PRICES, STORY_INPUT_TOKEN_CEILING, STORY_MAX_GBP, STORY_CALL_LIMITS, MONTHLY_STORY_MAX_NANO_GBP } from "../config/story-budget.js";
 import { addSpend } from "../middleware/budget-guard.js";
 import { assertUid } from "./security-contracts.js";
 
@@ -56,7 +56,7 @@ export function createStoryBudget({ env = process.env, now = Date.now, state = {
     preflightWriter(model) {
       if (blocked) fail("STORY_COST_BLOCKED");
       const p = priceFor(model);
-      if (p.tier !== "pro") fail("STORY_WRITER_PRO_REQUIRED");
+      if (p.tier !== "flash") fail("STORY_WRITER_FLASH_REQUIRED");
       // Preserve the complete 750–1050-unit multilingual story contract. Do not
       // silently shrink it to fit a misleading successful budget simulation.
       if (nanoGbp(STORY_CALL_LIMITS.writer.maxOutputTokens, p.output, fx) > limit - allocated) fail("STORY_BUDGET_INFEASIBLE");
@@ -158,10 +158,10 @@ export function createJobCostReservation({ db, jobId, workerId, environment, now
       if (monthlyBudget.blocked === true) fail("STORY_COST_BLOCKED");
       const previousMonthly = monthly.exists ? monthlyBudget.allocatedNanoGbp : 0;
       const delta = allocatedNanoGbp - previousNanoGbp;
-      if (!integer(previousMonthly) || !integer(delta) || delta < 1 || previousMonthly + delta > 645000000) fail("STORY_MONTHLY_COST_LIMIT");
+      if (!integer(previousMonthly) || !integer(delta) || delta < 1 || previousMonthly + delta > MONTHLY_STORY_MAX_NANO_GBP) fail("STORY_MONTHLY_COST_LIMIT");
       amounts[monthKey] = (amounts[monthKey] || 0) + delta;
       // Failed stories/refunded credits do NOT refund provider allocation.
-      tx.set(monthlyRef, { version: 1, monthKey, environment, allocatedNanoGbp: previousMonthly + delta, ceilingNanoGbp: 645000000, updatedAt: now() }, { merge: true });
+      tx.set(monthlyRef, { version: 1, monthKey, environment, allocatedNanoGbp: previousMonthly + delta, ceilingNanoGbp: MONTHLY_STORY_MAX_NANO_GBP, updatedAt: now() }, { merge: true });
       tx.update(ref, { storyCostBudget: { ...budget, version: 1, monthKey: budget.monthKey || monthKey, monthAllocationsNanoGbp: amounts, allocatedNanoGbp, ceilingNanoGbp }, updatedAt: now() });
       return Object.freeze({ uid: d.uid, monthKey, attempt: String(allocatedNanoGbp), reservedNanoGbp: delta, allocatedNanoGbp });
     }, { maxAttempts: 3 });

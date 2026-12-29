@@ -92,7 +92,7 @@ test('scheduler creates independent story and billing executors for every shard 
   }
 });
 
-test('service config preserves strict Auth/AppCheck, Pro/helper budget defaults, billing false and min0 with independent API/worker bounds', () => {
+test('service config preserves strict Auth/AppCheck, Flash/helper budget defaults, billing false and min0 with independent API/worker bounds', () => {
   const c = approvedConfig();
   for (const environment of ['staging', 'production']) {
     for (const role of ['api', 'worker']) {
@@ -101,9 +101,9 @@ test('service config preserves strict Auth/AppCheck, Pro/helper budget defaults,
       assert.equal(vars.REQUIRE_AUTH_FOR_AI_ROUTES, 'true'); assert.equal(vars.REQUIRE_APP_CHECK, 'true');
       assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false'); assert.equal(vars.GOOGLE_PLAY_RTDN_ENABLED, 'false');
       assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
-      assert.equal(vars.GEMINI_MODEL, 'gemini-3.1-pro-preview');
+      assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
       assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
-      assert.equal(vars.AI_STORY_MAX_GBP, '0.0215');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.01');
       assert.equal(vars.AI_GBP_PER_USD, '0.85');
       assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       assert.equal(vars.RECOVERY_REPLAY_SERVICE_ACCOUNT, c.environments[environment].replayServiceAccount); assert.equal(vars.STORY_QUEUE_ENABLED, 'true');
@@ -126,7 +126,7 @@ test('all environment examples match shelf model/budget defaults and keep billin
       assert.equal(example[key], vars[key], `${file}: ${key}`);
     }
     assert.match(source, /Explicit budgeting estimate only, not market FX or a provider GBP invoice rate/);
-    assert.match(source, /BLOCKED: 4096 Pro output tokens alone estimate GBP 0\.0417792 before inputs\/helpers/);
+    assert.match(source, /BLOCKED: 4096 Flash output tokens alone estimate GBP 0\.0313344 before inputs\/helpers/);
   }
 });
 

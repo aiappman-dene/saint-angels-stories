@@ -246,11 +246,11 @@ test('English narrative retained companion names are hard requirements and inter
   // English semantic checks are not claimed as a native-language semantic scorer.
 });
 
-test('writer defaults to Pro and helpers to Flash Lite without environment or availability probes', () => {
+test('writer defaults to Flash and helpers to Flash Lite without environment or availability probes', () => {
   const env = { ...process.env }; delete env.GEMINI_MODEL; delete env.GEMINI_HELPER_MODEL;
   const output = spawnSync(process.execPath, ['--input-type=module', '-e', "globalThis.fetch = () => { throw Error('NETWORK_FORBIDDEN'); }; const {GEMINI_MODEL} = await import('./services/ai-service.js'); const {STORY_GEMINI_MODEL, REQUIRED_STORY_MODEL, STORY_HELPER_MODEL} = await import('./services/story-quality-passes.js'); console.log(JSON.stringify([GEMINI_MODEL, STORY_GEMINI_MODEL, REQUIRED_STORY_MODEL, STORY_HELPER_MODEL]));"], { cwd: new URL('../..', import.meta.url), env, encoding: 'utf8' });
-  assert.equal(output.status, 0, output.stderr); assert.deepEqual(JSON.parse(output.stdout.trim()), ['gemini-3.1-pro-preview', 'gemini-3.1-pro-preview', 'gemini-3.1-pro-preview', 'gemini-3.5-flash-lite']);
-  assert.equal(REQUIRED_STORY_MODEL, 'gemini-3.1-pro-preview'); assert.equal(GEMINI_MODEL, STORY_GEMINI_MODEL);
+  assert.equal(output.status, 0, output.stderr); assert.deepEqual(JSON.parse(output.stdout.trim()), ['gemini-3.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+  assert.equal(REQUIRED_STORY_MODEL, 'gemini-3.5-flash'); assert.equal(GEMINI_MODEL, STORY_GEMINI_MODEL);
   assert.equal(STORY_HELPER_MODEL, 'gemini-3.5-flash-lite');
   for (const file of ['../../services/ai-service.js', '../../services/story-quality-passes.js']) assert.doesNotMatch(fs.readFileSync(new URL(file, import.meta.url), 'utf8'), /gemini-2\.5/u);
 });

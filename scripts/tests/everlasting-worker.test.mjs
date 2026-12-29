@@ -292,7 +292,7 @@ test("both planning and prose preserve exact dream and canon companions with bou
   for (const request of requests) {
     const isPlanning = !request.config.systemInstruction;
     assert.equal(request.model, isPlanning ? STORY_HELPER_MODEL : GEMINI_MODEL);
-    assert.equal(request.model, isPlanning ? "gemini-3.5-flash-lite" : "gemini-3.1-pro-preview");
+    assert.equal(request.model, isPlanning ? "gemini-3.5-flash-lite" : "gemini-3.5-flash");
     assert.deepEqual(request.config.thinkingConfig, { thinkingLevel: isPlanning ? "MINIMAL" : "LOW" });
     assert.equal(request.config.temperature, undefined);
     assert.equal(request.config.maxOutputTokens, 4096);

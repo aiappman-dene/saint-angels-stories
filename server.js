@@ -24,7 +24,7 @@ function logEvent(message, fields = {}) {
   const safeFields = fields && typeof fields === "object" ? fields : {};
   const jobId = safeFields.jobId;
   if (typeof jobId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) record.jobId = jobId;
-  const allowedErrors = new Set(["SERVER_TIMEOUT", "QUALITY_GATE_FAILED", "CHILD_SAFETY_FAILED", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "JOB_LEASE_LOST", "ACCOUNT_DELETING", "REFUND_RETRY_REQUIRED", "STORY_QUEUE_UNAVAILABLE", "STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_PRO_REQUIRED"]);
+  const allowedErrors = new Set(["SERVER_TIMEOUT", "QUALITY_GATE_FAILED", "CHILD_SAFETY_FAILED", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "JOB_LEASE_LOST", "ACCOUNT_DELETING", "REFUND_RETRY_REQUIRED", "STORY_QUEUE_UNAVAILABLE", "STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_FLASH_REQUIRED"]);
   if (allowedErrors.has(safeFields.errorCode)) record.errorCode = safeFields.errorCode;
   if (Number.isFinite(safeFields.durationMs) && safeFields.durationMs >= 0 && safeFields.durationMs <= Number.MAX_SAFE_INTEGER) record.durationMs = Math.round(safeFields.durationMs);
   console.log(JSON.stringify(record));
@@ -2283,7 +2283,7 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
     logEvent(`[JOBS] done job=${jobId}`);
     return true;
   } catch (err) {
-    const safeBudgetFailure = new Set(["STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_PRO_REQUIRED"]).has(err?.code) ? err.code : null;
+    const safeBudgetFailure = new Set(["STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_FLASH_REQUIRED"]).has(err?.code) ? err.code : null;
     logEvent("[JOBS] generation failed", { jobId, errorCode: safeBudgetFailure || err?.code });
     // Accepted prose/checkpoint or uncertain finalization must be replayed,
     // never regenerated or refunded after a possibly committed chapter.
@@ -3273,7 +3273,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const deadlineAt = options.deadlineAt || Date.now() + RUNTIME_LIMITS.maxGenerationSeconds * 1000;
   const providerDeadline = deadlineAt - (RUNTIME_LIMITS.finalizationReserveSeconds || 20) * 1000;
   const costBudget = options.costBudget || createStoryBudget({ state: options.storyCostState, reserve: options.costReservation, logger: record => console.log(JSON.stringify({ ...record, jobId: options.jobId || null })) });
-  // Check before planning or any other provider work. Published Pro output
+  // Check before planning or any other provider work. Published Flash output
   // caps alone currently exceed the requested ceiling: reject without spend,
   // rather than quietly shortening stories or weakening safety/quality gates.
   costBudget.preflightWriter(STORY_GEMINI_MODEL);

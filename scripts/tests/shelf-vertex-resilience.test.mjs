@@ -37,7 +37,7 @@ const proto = Object.getPrototypeOf(new GoogleGenAI({ apiKey: 'offline-only-neve
 function assertStoryStage(request, stage) {
   const isWriter = stage === 'writer';
   assert.equal(request.model, isWriter ? GEMINI_MODEL : STORY_HELPER_MODEL);
-  assert.equal(request.model, isWriter ? 'gemini-3.1-pro-preview' : 'gemini-3.5-flash-lite');
+  assert.equal(request.model, isWriter ? 'gemini-3.5-flash' : 'gemini-3.5-flash-lite');
   assert.deepEqual(request.config.thinkingConfig, { thinkingLevel: isWriter ? 'LOW' : 'MINIMAL' });
   assert.equal(request.config.temperature, undefined);
   assert.equal(request.config.maxOutputTokens, stage === 'critic' ? 900 : 4096);
@@ -306,7 +306,7 @@ test('actual installed SDK 3.6.1 wire call uses mocked auth/fetch, Retry-After a
   const response = await generateContentWithRetry(client, { model: GEMINI_MODEL, contents: 'offline wire contract', config: { responseMimeType: 'application/json' } }, { ...clock, deadlineAt: 160000, random: () => 0 });
   assert.deepEqual(JSON.parse(response.text), { accepted: true }); assert.equal(wire.length, 3);
   assert.deepEqual(clock.sleeps, [1000, 250]);
-  for (const call of wire) { assert.match(call.url, /gemini-3\.1-pro-preview:generateContent/u); assert.equal(JSON.parse(call.init.body).contents[0].parts[0].text, 'offline wire contract'); }
+  for (const call of wire) { assert.match(call.url, /gemini-3\.5-flash:generateContent/u); assert.equal(JSON.parse(call.init.body).contents[0].parts[0].text, 'offline wire contract'); }
 });
 
 test('actual story planning and prose retry independently without replanning an accepted plan or changing output', async t => {

@@ -5,13 +5,14 @@
  * or a Google GBP SKU/invoice guarantee. No discounts/caching/free tiers assumed.
  */
 export const STORY_BUDGET_ENV = Object.freeze({
-  GEMINI_MODEL: "gemini-3.1-pro-preview",
+  GEMINI_MODEL: "gemini-3.5-flash",
   GEMINI_HELPER_MODEL: "gemini-3.5-flash-lite",
-  AI_STORY_MAX_GBP: "0.0215",
+  AI_STORY_MAX_GBP: "0.01",
   AI_GBP_PER_USD: "0.85",
   AI_PRICE_VALID_UNTIL: "2027-01-26",
 });
 export const STORY_MODEL_PRICES = Object.freeze({
+  "gemini-3.5-flash": Object.freeze({ input: 1.50, output: 9, tier: "flash", thinkingLevel: "LOW" }),
   "gemini-3.1-pro-preview": Object.freeze({ input: 2, output: 12, tier: "pro", thinkingLevel: "LOW" }),
   "gemini-4-neon": Object.freeze({ input: 3.75, output: 15, tier: "pro", thinkingLevel: "LOW" }),
   // Neon input reserves the published 1.25x cache-write rate, not a cache discount.
@@ -25,8 +26,9 @@ export const STORY_CALL_LIMITS = Object.freeze({
   polish: Object.freeze({ maxOutputTokens: 4096 }),
 });
 export const STORY_INPUT_TOKEN_CEILING = 32768;
-export const STORY_MAX_GBP = 0.0215;
+export const STORY_MAX_GBP = 0.01;
 export const MONTHLY_STORY_TARGET_GBP = 30 * STORY_MAX_GBP;
+export const MONTHLY_STORY_MAX_NANO_GBP = Math.round(MONTHLY_STORY_TARGET_GBP * 1e9);
 export function storyModelConfig(model) {
   const price = typeof model === "string" && Object.hasOwn(STORY_MODEL_PRICES, model) ? STORY_MODEL_PRICES[model] : null;
   if (!price) throw Object.assign(new Error("STORY_MODEL_UNPRICED"), { code: "STORY_MODEL_UNPRICED" });
