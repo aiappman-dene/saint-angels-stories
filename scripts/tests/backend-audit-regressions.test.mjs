@@ -9,7 +9,8 @@ const localizedStory = Array.from({ length: 5 }, (_, i) => `Sofia notó una luz 
 
 test("localized standard stories use the current 750-1050 word contract", () => {
   const result = scoreLocalizedStoryQuality(localizedStory, { language: "es", length: "medium", name: "Sofia" });
-  assert.equal(result.reasons.includes("produce a complete 750-1050 word story, targeting 800-1000 words, not a fragment"), true);
+  assert.equal(result.passed, false);
+  assert.ok(result.reasons.some(reason => /750-1050 word story, targeting 850-950 locale-aware words/.test(reason)));
 });
 
 test("generation idempotency is queue-independent and request-bound", () => {
@@ -39,7 +40,8 @@ test("quality and safety hardening is fail-closed across fallback and nested pro
   assert.doesNotMatch(server, /return res\.json\(\{ story: req\.body\?\.story/);
   const aiService = fs.readFileSync(new URL("../../services/ai-service.js", import.meta.url), "utf8");
   assert.doesNotMatch(aiService, /local\s+story\s+fallback|safe local fallback|family stories may use 600[–-]1,000 words/);
-  assert.match(aiService, /850[–-]950 space-delimited words/);
+  assert.match(aiService, /850[–-]950 \$\{storyLengthUnit\(inputs.language\)\}/);
+  assert.doesNotMatch(aiService, /850[–-]950 space-delimited words/);
   assert.match(server, /const bounds = \{ min: 750, max: 1050 \}/);
 });
 

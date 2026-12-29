@@ -14,7 +14,8 @@ export const RUNTIME_LIMITS = {
   // Pipeline caps — prevent infinite loops
   maxValidationPasses:     2,
   maxRefinementPasses:     1,
-  maxGenerationSeconds:    30,
+  maxGenerationSeconds:    180,
+  finalizationReserveSeconds: 20,
   maxTokensPerStory:       14000,
 
   // Server concurrency

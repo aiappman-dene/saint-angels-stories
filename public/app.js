@@ -55,7 +55,7 @@ import { configureProfileLocalization, displayProfileInterests, translatePrivate
 // APP CONFIGURATION
 // =============================================================================
 
-const APP_VERSION = "2026.12.11";
+const APP_VERSION = String(window.SAINT_ANGELS_APP_VERSION || "2026.12.29");
 
 // Display-only names stay in memory, never in HTML interpolation or attributes.
 const upsellChildNames = new WeakMap();
@@ -119,6 +119,7 @@ async function showWelcomeScreenIfNeeded(user, userSnap) {
     document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
     const welcomePage = document.getElementById('pageWelcome');
     if (welcomePage) welcomePage.classList.remove('hidden');
+    document.getElementById('bottomNav')?.classList.add('hidden');
 
     // Animate floating stars
     setupWelcomeStars();
@@ -222,10 +223,6 @@ function updateTeddyCounterUI() {
     teddyBtn.appendChild(glow);
   }
   // Low/zero teddy messages
-  const bucketTitle = monthlyStoriesRemaining !== null && bonusStoriesRemaining !== null
-    ? `Monthly: ${monthlyStoriesRemaining} · Bonus: ${bonusStoriesRemaining}`
-    : "";
-  if (bucketTitle) teddyBtn.title = bucketTitle;
   if (teddyCount !== null && teddyCount <= 3) {
     teddyBtn.dataset.i18nTitle = teddyCount === 0 ? "home_no_stories" : "home_low_stories";
     teddyBtn.title = t(teddyBtn.dataset.i18nTitle);
@@ -1231,44 +1228,71 @@ async function recordStoryUsed() {
 
 async function verifyNativePurchase(purchase) {
   if (!IS_NATIVE_ANDROID || !state.currentUser || !purchase?.purchaseToken || !purchase?.productId) return false;
-  const token = await state.currentUser.getIdToken();
-  const purchaseType = purchase.productId === window.SaintAngelsPlayProducts?.subscription ? "subscription" : "pack";
-  const response = await fetch(`${API_BASE}/api/google-play/verify`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      productId: purchase.productId,
-      purchaseToken: purchase.purchaseToken,
-      packageName: purchase.packageName || "com.saintangelsstories.app",
-      purchaseType,
-    }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Google Play purchase verification failed.");
+  const products = { monthly_subscription_599: "subscription", starter_3_stories_099: "pack" };
+  if (!Object.prototype.hasOwnProperty.call(products, purchase.productId)) throw new Error("GOOGLE_PLAY_PRODUCT_INVALID");
+  if (window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED !== true) throw new Error("GOOGLE_PLAY_BILLING_DISABLED");
+  if (purchase.packageName && purchase.packageName !== "com.saintangelsstories.app") throw new Error("GOOGLE_PLAY_PACKAGE_INVALID");
+  const user = state.currentUser;
+  const token = await user.getIdToken();
+  const appCheckToken = await getAppCheckToken();
+  if (!token || !appCheckToken) throw new Error("GOOGLE_PLAY_AUTH_REQUIRED");
+  if (state.currentUser !== user) throw new Error("GOOGLE_PLAY_ACCOUNT_CHANGED");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  let response, data;
+  try {
+    response = await fetch(`${API_BASE}/api/google-play/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Firebase-AppCheck": appCheckToken },
+      signal: controller.signal,
+      body: JSON.stringify({
+        productId: purchase.productId,
+        purchaseToken: purchase.purchaseToken,
+        packageName: "com.saintangelsstories.app",
+        purchaseType: products[purchase.productId],
+      }),
+    });
+    data = await response.json();
+  } finally { clearTimeout(timeout); }
+  if (!response.ok) throw new Error(data?.error || "GOOGLE_PLAY_VERIFICATION_PENDING");
+  if (state.currentUser !== user) throw new Error("GOOGLE_PLAY_ACCOUNT_CHANGED");
+  const balances = ["monthlyRemaining", "bonusCredits", "starterCredits"];
+  if (!data || !balances.some(key => data[key] !== undefined) || balances.some(key => data[key] !== undefined && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0))) {
+    throw new Error("GOOGLE_PLAY_BALANCE_INVALID");
+  }
   if (Number.isFinite(Number(data.monthlyRemaining))) monthlyStoriesRemaining = Number(data.monthlyRemaining);
   if (Number.isFinite(Number(data.bonusCredits))) bonusStoriesRemaining = Number(data.bonusCredits);
-  teddyCount = monthlyStoriesRemaining + bonusStoriesRemaining;
+  teddyCount = Number(monthlyStoriesRemaining || 0) + Number(bonusStoriesRemaining || 0) + Number(data.starterCredits || 0);
   updateTeddyCounterUI();
   await window.SaintAngelsBilling.clearPendingPurchase?.({ purchaseToken: purchase.purchaseToken });
   return true;
 }
 
 async function flushPendingGooglePlayPurchases({ restore = false } = {}) {
-  if (!IS_NATIVE_ANDROID || !state.currentUser) return;
+  if (!IS_NATIVE_ANDROID || !state.currentUser || window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED !== true) return { verified: 0, pending: 0, disabled: true };
+  const summary = { verified: 0, pending: 0, partial: false };
   try {
     const result = restore
       ? await window.SaintAngelsBilling.restorePurchases()
       : await window.SaintAngelsBilling.getPendingPurchases();
     const purchases = Array.isArray(result) ? result : (result?.purchases || []);
+    summary.partial = result?.partial === true || (Array.isArray(result?.errors) && result.errors.length > 0);
     for (const purchase of purchases) {
-      try { await verifyNativePurchase(purchase); } catch (error) {
-        console.warn("[GooglePlay] pending verification deferred:", error.message);
+      try {
+        if (await verifyNativePurchase(purchase)) summary.verified += 1;
+        else summary.pending += 1;
+      } catch {
+        summary.pending += 1;
+        console.warn("[GooglePlay] pending verification deferred; purchase remains saved.");
       }
     }
     await fetchTeddyCount();
-  } catch (error) {
-    console.warn("[GooglePlay] pending purchase scan failed:", error.message);
+  } catch {
+    summary.partial = true;
+    console.warn("[GooglePlay] pending purchase scan failed; purchases remain saved.");
   }
+  if (restore && (summary.pending || summary.partial)) showToast(t("purchase_restore_partial"), "info");
+  return summary;
 }
 
 window.restoreGooglePlayPurchases = () => flushPendingGooglePlayPurchases({ restore: true });
@@ -1281,8 +1305,14 @@ async function handleSubscribe(type = "subscription") {
   const originalKey = btn?.dataset.i18n || (isSub ? "subscribe_home_btn" : "oneoff_home_btn");
   if (btn) { btn.disabled = true; btn.dataset.i18n = "purchase_loading"; btn.textContent = t("purchase_loading"); }
 
+  let nativePurchaseReceived = false;
   try {
-    if (window.requireParentalGate && !window.requireParentalGate("make a purchase")) return;
+    if (typeof window.requireParentalGate !== "function" || !window.requireParentalGate("make a purchase")) return;
+    if (!["subscription", "pack", "oneoff"].includes(type)) throw new Error("GOOGLE_PLAY_PRODUCT_TYPE_INVALID");
+    if (IS_NATIVE_ANDROID && window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED !== true) {
+      showToast(t("purchase_billing_unavailable"), "info");
+      return;
+    }
     const token = state.currentUser ? await state.currentUser.getIdToken() : null;
 
     if (IS_NATIVE_ANDROID) {
@@ -1295,9 +1325,15 @@ async function handleSubscribe(type = "subscription") {
         showToast(t("purchase_login_required"), "info");
         return;
       }
-      const nativePurchaseType = type === "pack" ? "topup" : type;
-      const purchase = await billing.purchase(nativePurchaseType);
-      await verifyNativePurchase(purchase);
+      const user = state.currentUser;
+      if (!user.uid || !window.crypto?.subtle) throw new Error("GOOGLE_PLAY_ACCOUNT_BINDING_UNAVAILABLE");
+      const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(user.uid));
+      const obfuscatedAccountId = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      if (state.currentUser !== user) throw new Error("GOOGLE_PLAY_ACCOUNT_CHANGED");
+      const nativePurchaseType = type === "pack" || type === "oneoff" ? "topup" : "subscription";
+      const purchase = await billing.purchase({ type: nativePurchaseType, obfuscatedAccountId });
+      nativePurchaseReceived = !!purchase?.purchaseToken;
+      if (!await verifyNativePurchase(purchase)) throw new Error("GOOGLE_PLAY_VERIFICATION_PENDING");
       trackEvent("google_play_purchase_verified", { type });
       showToast(t("purchase_verified"), "success");
       return;
@@ -1327,8 +1363,9 @@ async function handleSubscribe(type = "subscription") {
       throw new Error(data.error || "No checkout URL returned");
     }
   } catch (err) {
-    console.error("Checkout error:", err);
-    showPaymentComingSoon();
+    console.warn("[GooglePlay] checkout did not complete verification.");
+    if (IS_NATIVE_ANDROID) showToast(t(nativePurchaseReceived ? "purchase_verification_pending" : "purchase_not_completed"), "info");
+    else showPaymentComingSoon();
   } finally {
     if (btn) { btn.disabled = false; btn.dataset.i18n = originalKey; btn.textContent = t(originalKey); }
   }
@@ -1856,9 +1893,10 @@ function setupReadingModeEvents() {
 // Analytics — fire-and-forget event ping
 // =============================================================================
 
-// Fetch with a hard client-side timeout — matches the 90s server-side budget.
+// Generation may remain synchronous when durable Cloud Tasks routing is disabled.
+// Leave a bounded transport margin beyond the server's 180-second deadline.
 // Merges Content-Type into headers automatically; throws a clear error on timeout.
-async function fetchWithTimeout(url, options = {}, timeoutMs = 90000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 195000) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -2131,6 +2169,7 @@ function refreshWizardLabels() {
     const interest = chip.dataset.interest;
     if (!Object.prototype.hasOwnProperty.call(WIZARD_INTERESTS, interest)) return;
     // Keep canonical data-interest and existing selection intact.
+    chip.dataset.i18n = `interest_${interest}`;
     chip.textContent = `${WIZARD_INTERESTS[interest]} ${t(`interest_${interest}`)}`;
     chip.setAttribute("aria-pressed", String(chip.classList.contains("selected")));
   });
@@ -2505,7 +2544,7 @@ async function generateKeepsake(childName) {
         appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
         personalWorld: buildPersonalWorld(child),
       }),
-    }, 25000);
+    }, 195000);
 
     if (!res.ok) return;
     const initData = await res.json();
@@ -3403,7 +3442,7 @@ async function handleGenerate(input) {
           method: "POST",
           headers: await buildAuthenticatedJsonHeaders(),
           body: JSON.stringify(payload),
-        }, 18000);
+        }, 195000);
         // Only retry on 5xx (server problems). 4xx are definitive — stop immediately.
         if (initResponse.status < 500) break;
         initLastError = new Error(`Server error (${initResponse.status})`);

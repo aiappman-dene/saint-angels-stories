@@ -50,11 +50,12 @@ async function httpValidator(t){
 const child={id:'dimitrie-test',name:'Dimitrie',age:7,interests:['magic','pirates']};
 const initialCanon={coreDream:'being a magician',heroIdentity:'Dimitrie, a kind magician',keyPowers:['starlight magic'],coreItems:['golden wand'],coreCompanions:['Pip the chosen fox']};
 const fixture=(night)=>({jobId:`test-night-${night}`,title:`Synthetic Night ${night}`,language:'en-GB',story:'SYNTHETIC CONTRACT FIXTURE — NOT AN AI STORY.',qualityScore:9,usedSeed:{seedId:`seed-${night}`,setting:`realm-${night}`,category:'magic'},continuitySummary:`Night ${night}: learned spell-${night}, found item-${night}. `+'gentle discovery '.repeat(100),doorwayDiscovery:`A safe golden door to realm-${night+1}.`,heroState:{chapterNumber:99999,powers:[`spell-${night}`],inventory:[`item-${night}`],visitedRealms:[`realm-${night}`]}});
+const STRESS_NIGHTS = 36;
 
-test('Everlasting Nights 1–30: actual HTTP validators, transaction, reload, client reconciliation and memory retention',async t=>{
+test('Everlasting Nights 1–36: actual HTTP validators, transaction, reload, client reconciliation and memory retention',async t=>{
   const send=await httpValidator(t);const db=firestore(true);const path=`users/disposable/children/${child.id}/everlastingThread/current`;
   let client={coreCanon:initialCanon};const rows=[];
-  for(let night=1;night<=30;night++){
+  for(let night=1;night<=STRESS_NIGHTS;night++){
     const request=contract.buildEndlessEverlastingRequest({child,rawThread:clone(client),worldLabel:'Pirate ship',dreamInput:night===1?'being a magician':'unrelated later dream'});
     const payload={...contract.buildEverlastingApiPayload({request,child,language:'en-GB',accessibilityPreferences:{dyslexia:true}}),idempotencyKey:`00000000-0000-4000-8000-${String(night).padStart(12,'0')}`,bedtimeHour:20,safetyPreferences:{gentleOnly:true,avoidTopics:[]}};
     assert.equal(payload.chapterNumber,night);assert.ok(payload.heroState&&typeof payload.heroState==='object');
@@ -80,7 +81,7 @@ test('Everlasting Nights 1–30: actual HTTP validators, transaction, reload, cl
   }
   const final=clone(client);const stale=await persist(db,'disposable',{chapterNumber:1,...{name:child.name,age:'7',childId:child.id,everlastingStory:true}},fixture(1));
   assert.deepEqual(clone(stale),final,'a stale chapter still rejected after its history record is pruned');assert.deepEqual(db.records.get(path),final);
-  const evidence={scope:'Deterministic synthetic contract/state test. Actual Express validators and production transactional persistence, Firestore stub with retry. No Gemini stories and no live Cloud Run requests.',nightsPassed:30,http400s:0,lengthFailures:0,rows,finalThread:final};
+  const evidence={scope:'Deterministic synthetic contract/state test. Actual Express validators and production transactional persistence, Firestore stub with retry. No Gemini stories and no live Cloud Run requests.',nightsPassed:STRESS_NIGHTS,http400s:0,payloadLengthFailures:0,proseLengthQualityAndCritic:'NOT EXECUTED BY THIS STATE HARNESS: synthetic short fixture with supplied score.',rows,finalThread:final};
   if(process.env.EVERLASTING_EVIDENCE_PATH)fs.writeFileSync(process.env.EVERLASTING_EVIDENCE_PATH,JSON.stringify(evidence,null,2)+'\n');
 });
 
@@ -94,9 +95,9 @@ test('Night 1 compatibility null is accepted by actual /generate validators; mal
   assert.equal((await send({...payload,extra:'x'.repeat(11000)})).status,413);
 });
 
-test('Thirty-night payload compaction across all twelve locales and worst-case Unicode ledgers',async t=>{
+test('Thirty-six-night payload compaction across all twelve locales and worst-case Unicode ledgers',async t=>{
   const send=await httpValidator(t);const locales=['en-GB','en-US','fr','de','es','it','pt','ja','zh-CN','hi','ar','ur'];
-  for(const language of locales)for(let night=1;night<=30;night++){
+  for(const language of locales)for(let night=1;night<=STRESS_NIGHTS;night++){
     const glyph=language==='en-GB'?'x':'魔';
     const canon={coreDream:glyph.repeat(240),heroIdentity:glyph.repeat(80),keyPowers:Array.from({length:4},(_,i)=>`${i}${glyph.repeat(47)}`),coreItems:Array.from({length:4},(_,i)=>`I${i}${glyph.repeat(46)}`),coreCompanions:Array.from({length:4},(_,i)=>`C${i}${glyph.repeat(46)}`)};
     const thread={chapterCount:night-1,coreCanon:canon,currentWorld:glyph.repeat(180),heroState:{powers:Array.from({length:1000},(_,i)=>`${i}${glyph.repeat(180)}`),inventory:Array.from({length:1000},(_,i)=>`${i}${glyph.repeat(180)}`),visitedRealms:Array.from({length:100},(_,i)=>`${i}${glyph.repeat(180)}`)},usedSeedIds:Array.from({length:1000},(_,i)=>`${i}${glyph.repeat(120)}`),recentRealms:Array.from({length:24},(_,i)=>`${i}${glyph.repeat(180)}`),recentChapters:Array.from({length:5},(_,i)=>({chapterNumber:Math.max(1,night-5+i),summary:glyph.repeat(120),doorwayDiscovery:glyph.repeat(120),setting:glyph.repeat(80)})),lastCliffhanger:glyph.repeat(240)};

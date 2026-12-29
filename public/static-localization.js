@@ -83,7 +83,8 @@ export function applyStaticLanguage(root = document) {
   // Legal links retain the chosen locale even when storage is unavailable.
   elements("a[href]").forEach(anchor => {
     const url = new URL(anchor.getAttribute("href"), location.href);
-    if (url.origin !== location.origin || !/^\/(privacy-policy|privacy(?:\.html)?|terms(?:\.html)?|trust(?:\.html)?|delete-account(?:\.html)?)\/?$/.test(url.pathname)) return;
+    const appReturn = url.pathname === "/" && anchor.classList.contains("back-link");
+    if (url.origin !== location.origin || (!appReturn && !/^\/(privacy-policy|privacy(?:\.html)?|terms(?:\.html)?|trust(?:\.html)?|delete-account(?:\.html)?)\/?$/.test(url.pathname))) return;
     const isNative = globalThis.Capacitor?.isNativePlatform?.() === true || location.origin === "https://localhost";
     if (isNative) {
       const aliases = { "/privacy-policy": "/privacy.html", "/privacy": "/privacy.html", "/terms": "/terms.html", "/trust": "/trust.html", "/delete-account": "/delete-account.html" };

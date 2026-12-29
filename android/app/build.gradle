@@ -34,6 +34,10 @@ if (isReleaseTask && !keystorePropertiesFile.exists()) {
 if (isReleaseTask && !(System.getenv('ANDROID_VERSION_CODE') ?: '').isInteger()) {
     throw new GradleException('Release builds require a numeric ANDROID_VERSION_CODE supplied by CI.')
 }
+def requestedVersionCode = System.getenv('ANDROID_VERSION_CODE') ?: '1'
+if (!requestedVersionCode.isInteger() || requestedVersionCode.toLong() <= 0 || requestedVersionCode.toLong() > 2100000000L) {
+    throw new GradleException('ANDROID_VERSION_CODE must be an integer between 1 and 2100000000.')
+}
 
 android {
     namespace = "com.saintangelsstories.app"
@@ -61,13 +65,16 @@ android {
         minSdkVersion 24
         targetSdkVersion 36
         // Google Play requires every uploaded release to have a higher versionCode.
-        // CI supplies the monotonically increasing workflow run number; local builds
+        // CI reserves an immutable repository-wide version-code tag; local builds
         // keep a safe default for development and device testing.
         def configuredVersionCode = System.getenv("ANDROID_VERSION_CODE") ?: "1"
         def configuredVersionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0"
         versionCode configuredVersionCode.toInteger()
         versionName configuredVersionName
         buildConfigField "boolean", "ADMIN_APP", "false"
+        // £0 spend lock: only a separately authorised post-lock source change
+        // may enable native billing. Runtime options cannot override this gate.
+        buildConfigField "boolean", "GOOGLE_PLAY_BILLING_ENABLED", "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -94,11 +101,11 @@ android {
         }
     }
 
-    // Upload ProGuard mapping files only when the operator supplies the
-    // optional Google services configuration for a release build.
+    // Packaging must not write to Firebase under the strict £0 lock.
+    // Keep local R8 mapping artifacts, but do not upload them from Gradle.
     if (isCustomerBuild && file('google-services.json').exists()) {
         firebaseCrashlytics {
-            mappingFileUploadEnabled true
+            mappingFileUploadEnabled false
             nativeSymbolUploadEnabled false
         }
     }
@@ -118,7 +125,7 @@ dependencies {
     implementation project(':capacitor-android')
     // Official Firebase SDK; only Play Integrity is packaged, never a debug provider.
     implementation "com.google.firebase:firebase-appcheck-playintegrity:19.0.1"
-    implementation "com.android.billingclient:billing:7.1.1"
+    implementation "com.android.billingclient:billing:8.3.0"
     // Bundled identification; translation sends no family text to a server.
     implementation "com.google.mlkit:language-id:17.0.6"
     implementation "com.google.mlkit:translate:17.0.3"

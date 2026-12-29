@@ -1,41 +1,41 @@
-/**
- * Queue Guard
- *
- * Global concurrent-request cap. Prevents overloading the generation
- * pipeline when traffic spikes. Complements the per-user activeRequests
- * guard already in server.js.
- *
- * Counter is decremented on response finish — leaked connections are
- * handled via the request-timeout middleware.
- */
-
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 
 let activeRequests = 0;
+let activeGenerations = 0;
+export function getActiveRequests() { return activeRequests; }
+export function getActiveGenerations() { return activeGenerations; }
 
-export function getActiveRequests() {
-  return activeRequests;
+// Per-instance bound on actual provider work, including private workers and
+// recovery. Release belongs to work completion, never to an HTTP response.
+export function acquireGenerationSlot() {
+  if (activeGenerations >= RUNTIME_LIMITS.maxConcurrentRequests) return null;
+  activeGenerations += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeGenerations -= 1;
+  };
 }
 
-/**
- * Express middleware — apply to API routes only.
- */
 export function queueGuard(req, res, next) {
   if (activeRequests >= RUNTIME_LIMITS.maxConcurrentRequests) {
-    return res.status(503).json({
-      error: "Server is busy. Please try again in a moment.",
-      reason: "queue_full",
-    });
+    return res.status(503).json({ error: "Server is busy. Please try again in a moment.", reason: "queue_full" });
   }
-
-  activeRequests++;
-
+  activeRequests += 1;
+  let released = false;
+  let held = false;
   const release = () => {
-    activeRequests = Math.max(0, activeRequests - 1);
+    if (released) return;
+    released = true;
+    activeRequests -= 1;
   };
-  res.on("finish", release);
-  res.on("close",  release);
-
+  // Synchronous fallback owns admission until generation and finalization end,
+  // even if the client disconnects or request-timeout sends an early response.
+  req.holdQueueSlot = () => { held = true; return release; };
+  const responseRelease = () => { if (!held) release(); };
+  res.once("finish", responseRelease);
+  res.once("close", responseRelease);
   next();
 }
 

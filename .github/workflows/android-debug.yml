@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_ui_tests:
-        description: "Run guest-only Settings/reader WebView test on a fresh Android emulator"
+        description: "Run narrow native OFFLINE cold-start/assets/restart checks (no Auth or service proof)"
         required: false
         default: false
         type: boolean
@@ -13,6 +13,8 @@ on:
     paths:
       - "android/**"
       - "public/**"
+      - "scripts/android/**"
+      - "scripts/tests/android-release-gates.test.py"
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.json"
@@ -22,17 +24,49 @@ permissions:
   contents: read
 
 jobs:
-  debug-apk:
+  allocate-version:
     runs-on: ubuntu-latest
-    # Preserve the normal 30-minute push/default build budget.
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version_code: ${{ steps.reserve.outputs.version_code }}
+      version_name: ${{ steps.reserve.outputs.version_name }}
+      reservation_ref: ${{ steps.reserve.outputs.reservation_ref }}
+      run_attempt: ${{ steps.reserve.outputs.run_attempt }}
+    steps:
+      - name: Check out allocator
+        uses: actions/checkout@v4
+      - name: Test Android release gates with local fixtures
+        run: python3 scripts/tests/android-release-gates.test.py
+      - name: Reserve shared Android versionCode
+        id: reserve
+        run: python3 scripts/android/allocate-version-code.py
+
+  debug-apk:
+    needs: allocate-version
+    runs-on: ubuntu-latest
+    environment: platform-security
+    # Keep automatic/default builds within the existing 30-minute budget.
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true && 60 || 30 }}
     env:
-      ANDROID_VERSION_CODE: ${{ github.run_number }}
-      ANDROID_VERSION_NAME: "1.0.${{ github.run_number }}"
+      ANDROID_VERSION_CODE: ${{ needs.allocate-version.outputs.version_code }}
+      ANDROID_VERSION_NAME: ${{ needs.allocate-version.outputs.version_name }}
+      OTA_ENABLED: "false"
+      GOOGLE_PLAY_BILLING_ENABLED: "false"
+      GOOGLE_PLAY_RTDN_ENABLED: "false"
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Reject stale reservation on partial rerun
+        env:
+          RESERVED_ATTEMPT: ${{ needs.allocate-version.outputs.run_attempt }}
+        run: |
+          test "$RESERVED_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" || { echo 'BLOCKED: Re-run all jobs to reserve a fresh versionCode; never reuse a failed-job allocation.' >&2; exit 1; }
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -50,6 +84,41 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Write existing native Firebase registration without changing web configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const raw = process.env.GOOGLE_SERVICES_JSON;
+          if (!raw) throw new Error('Native Firebase registration secret required');
+          const config = JSON.parse(raw);
+          const client = config.client?.find(c => c.client_info?.android_client_info?.package_name === 'com.saintangelsstories.app');
+          const context = { window: {} };
+          vm.runInNewContext(fs.readFileSync('public/runtime-config.js', 'utf8'), context);
+          const web = context.window.__FIREBASE_CONFIG__;
+          if (config.project_info?.project_id !== 'saint-angels-stories' || !client || client.client_info?.mobilesdk_app_id !== web?.appId || web?.projectId !== config.project_info.project_id) throw new Error('Native/web Firebase registration mismatch');
+          fs.writeFileSync('android/app/google-services.json', raw, { mode: 0o600 });
+          NODE
+
+      - name: Stamp allocated app display version without changing Firebase or safety defaults
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const file = 'public/runtime-config.js';
+          const source = fs.readFileSync(file, 'utf8');
+          const sandbox = { window: {} };
+          vm.runInNewContext(source, sandbox);
+          if (!sandbox.window.__FIREBASE_CONFIG__?.appId) throw new Error('Shipped Firebase configuration missing');
+          if (sandbox.window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED !== false || sandbox.window.SAINT_ANGELS_OTA_ENABLED !== false) throw new Error('Debug requires shipped billing/OTA explicitly false');
+          if (!process.env.ANDROID_VERSION_NAME) throw new Error('Allocated versionName required');
+          const stamped = source.replace(/^window\.SAINT_ANGELS_APP_VERSION\s*=.*;\s*$/gm, '').trimEnd();
+          fs.writeFileSync(file, `${stamped}\nwindow.SAINT_ANGELS_APP_VERSION = ${JSON.stringify(process.env.ANDROID_VERSION_NAME)};\n`);
+          NODE
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
@@ -60,8 +129,8 @@ jobs:
         working-directory: android
         run: ./gradlew :app:assembleCustomerDebug --no-daemon --stacktrace
 
-      # Upload before ANY optional test setup/build/emulator step. The downloadable
-      # app artifact remains available even when an opted-in test step fails.
+      # Upload before ANY optional setup/build/emulator step. This downloadable
+      # artifact remains available if opted-in offline readiness fails.
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -70,9 +139,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Same runner/keystore as app-debug.apk: no key sharing or app re-signing.
-      # Only assemble the test APK; do not use connectedCheck (the Capacitor
-      # template class is unrelated and has an incorrect package assertion).
+      - name: Require free public Linux x86_64 KVM for offline test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
+        env:
+          REPOSITORY_IS_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          mkdir -p ui-test-results
+          test "$REPOSITORY_IS_PRIVATE" = false || { echo 'BLOCKED: offline checks require free public-repository runners' >&2; exit 1; }
+          test "$(uname -m)" = x86_64 || { echo 'BLOCKED: Linux x86_64 required' >&2; exit 1; }
+          test -c /dev/kvm || { echo 'BLOCKED: KVM unavailable' >&2; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm > ui-test-results/host-kvm.txt
+
       - name: Assemble opt-in instrumentation APK only
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
         working-directory: android
@@ -81,48 +163,33 @@ jobs:
           cp app/build/outputs/apk/customer/debug/app-customer-debug.apk ../ui-test-apk/app-customer-debug.apk
           ./gradlew :app:assembleCustomerDebugAndroidTest --no-daemon --stacktrace
 
-      - name: Enable Linux KVM for opt-in test
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
-        run: |
-          mkdir -p ui-test-results
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run only the opt-in real Android WebView test
+      - name: Run only actual native offline checks
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          # API 35 Google APIs x86_64 supplies modern Chromium WebView. Keep
-          # Internet/DNS enabled for the real Firebase ES imports at bootstrap.
-          # The test blocks subsequent fetch/XHR/beacon traffic before interactions.
+          # AOSP default image supports adb root/su, unlike Google Play images.
+          # Host SDK downloads are allowed; device egress is denied before launch.
           api-level: 35
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
           ram-size: 2048M
           emulator-boot-timeout: 600
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -dns-server 8.8.8.8
-          # Each script line is a separate shell; keep compound commands together.
-          script: |
-            mkdir -p ui-test-results
-            adb shell dumpsys webviewupdate > ui-test-results/webview.txt
-            cat ui-test-results/webview.txt
-            adb logcat -c
-            sha256sum ui-test-apk/app-customer-debug.apk > ui-test-results/tested-apk.sha256
-            adb install -r ui-test-apk/app-customer-debug.apk
-            adb shell pm clear com.saintangelsstories.app
-            adb install -r android/app/build/outputs/apk/androidTest/customerDebug/app-customer-debug-androidTest.apk
-            timeout 480s adb shell am instrument -w -r -e class com.saintangelsstories.app.SettingsWebViewTest -e runSettingsUiTest true com.saintangelsstories.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test-results/instrumentation.txt 2>&1; result=$?; timeout 15s adb logcat -d -v threadtime > ui-test-results/logcat.txt 2>&1 || true; cat ui-test-results/instrumentation.txt; test "$result" -eq 0 && grep -Eq '^OK \(1 test\)' ui-test-results/instrumentation.txt && ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|shortMsg=' ui-test-results/instrumentation.txt
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -accel on
+          script: bash scripts/android/run-native-offline-check.sh
 
-      - name: Upload opt-in emulator test diagnostics even on failure
+      - name: Upload opt-in emulator diagnostics even on failure
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: saint-angels-stories-settings-ui-test-results
+          name: saint-angels-stories-native-offline-test-results
           path: |
             ui-test-results/**
             android/app/build/outputs/apk/androidTest/customer/debug/app-customer-debug-androidTest.apk
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Remove generated native Firebase configuration
+        if: always()
+        run: rm -f android/app/google-services.json

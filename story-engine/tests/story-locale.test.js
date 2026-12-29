@@ -111,7 +111,7 @@ const server = fs.readFileSync(new URL("../../server.js", import.meta.url), "utf
 assert.match(server, /app\.post\("\/api\/story\/translate", corsMiddleware, requireAppCheck, requireAiAuth, polishLimiter/);
 assert.match(server, /function getFirestoreDb\(\)[\s\S]*?getFirebaseAdminInstance\(\)/, "Firestore readiness must initialize the Firebase Admin app before getFirestore()");
 assert.match(server, /normalizeContentLanguage\(req\.body\?\.language \|\| req\.body\?\.dialect\)/, "Guest language takes priority over legacy English dialect");
-assert.match(server, /resolveJob\(jobId, story, title, db, \{ usedSeed, continuitySummary, qualityScore, language: result.language \}\)/);
+assert.match(server, /resolveJob\(jobId, result.story, result.title, db, \{ \.\.\.result, heroState: everlastingThread\?\.heroState \|\| heroState, everlastingThread, deadlineAt, expectedWorkerId: INSTANCE_ID \}\)/);
 assert.match(server, /language: data.language \|\| data.payload\?\.storyInputs\?\.language/);
 const app = fs.readFileSync(new URL("../../public/app.js", import.meta.url), "utf8");
 const library = fs.readFileSync(new URL("../../public/modules/library.js", import.meta.url), "utf8");

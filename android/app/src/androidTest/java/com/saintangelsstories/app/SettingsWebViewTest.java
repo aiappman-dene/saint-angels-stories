@@ -75,7 +75,7 @@ public class SettingsWebViewTest {
             requireJs("Reader uses dyslexia font and calm motion CSS",
                     "const p = document.querySelector('#readingText .story-paragraph'); "
                             + "const css = getComputedStyle(p); "
-                            + "return css.fontFamily.includes('Lexend') && "
+                            + "return css.fontFamily.includes('OpenDyslexic') && "
                             + "css.animationName === 'none' && css.transitionDuration === '0s' && "
                             + "document.querySelectorAll('#readingText .story-paragraph.hidden').length === 0;");
 

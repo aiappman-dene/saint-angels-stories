@@ -20,7 +20,7 @@ test("RTDN subscription renewal is parsed and classified without granting entitl
     subscriptionNotification: { version: "1", notificationType: 2, purchaseToken: "token-123", subscriptionId: "monthly_subscription_599" },
   }), "com.saintangelsstories.app");
   assert.equal(classifyRtdnEvent(parsed.notification).action, "renew");
-  assert.equal(classifyRtdnEvent(parsed.notification).productId, "monthly_subscription_599");
+  assert.equal(classifyRtdnEvent(parsed.notification).productId, null);
   assert.match(parsed.eventId, /^[a-f0-9]{64}$/);
 });
 

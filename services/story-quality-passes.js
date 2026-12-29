@@ -1,5 +1,8 @@
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 
+export const REQUIRED_STORY_MODEL = "gemini-3.5-flash";
+export const STORY_GEMINI_MODEL = process.env.GEMINI_MODEL || REQUIRED_STORY_MODEL;
+
 export const STORY_BIBLE_SCHEMA = {
   type: "object",
   properties: {
@@ -98,11 +101,12 @@ export async function criticStory({ story, sections, storyBible, beatSheet, lang
   const ai = createVertexClient();
   if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
   const response = await ai.models.generateContent({
-    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+    model: STORY_GEMINI_MODEL,
     contents: [
       "You are the independent Saint Angels Stories quality critic. Do not rewrite the story. Score the draft honestly and conservatively.",
       `Language: ${language}. Story Bible: ${JSON.stringify(storyBible)}. Beat Sheet: ${JSON.stringify(beatSheet)}.`,
       `Request: ${JSON.stringify(requestContext)}. Evaluate child-led causal choices, exact Everlasting dream and canon fidelity, age-appropriate vocabulary and the requested accessibility adaptations. Stakes mean a meaningful gentle problem for this child, not danger or adult drama. Interests are optional, never mandatory.`,
+      "IDENTITY CONTRACT: Preserve the exact selected childName and every authorised requestedCompanions name, including participating family and canonical companions. A missing selected child or requested companion is a stakes and emotional-payoff defect below 7 regardless of other strengths. Use the supplied mode and familyMagic context; do not infer companions from interests or demand an unrequested speaker.",
       "For Everlasting chapters, check that the opening honours the supplied current world and fulfils any previous doorway before advancing. A broken continuation, replaced core dream or erased permanent canon is a stakes and emotional-payoff defect below 7, not something to overlook because the prose is pleasant.",
       "Solo stories must not invent companions. Purposeful speech aloud, self-directed questions and spoken plans count as dialogue for a solo child; do not demand a second speaker or reward an unrequested animal, sibling or talking object. With authorised companions, evaluate natural purposeful exchanges while the child remains the solver. Penalise repeated catchphrases and gratuitous self-talk.",
       `There are exactly FIVE prose scenes, numbered 1–5, distinct from the six to ten planning beats. Scene boundaries: ${JSON.stringify((sections || []).map((section, index) => ({ scene: index + 1, opening: String(section).slice(0, 100), ending: String(section).slice(-100) })))}`,

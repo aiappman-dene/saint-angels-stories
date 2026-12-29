@@ -17,8 +17,8 @@
       "size": 675
     },
     "app.js": {
-      "sha256": "d919747ac81bccd616caceaeaf5ed10c43e5f6a3ebe91c4c1789371810a2eee9",
-      "size": 172439
+      "sha256": "5394f8219e1a8bd16fc7c98ebf9e050447b9fd60d89e75864e7b0c0497609a96",
+      "size": 175405
     },
     "assets/bedroom-hero.svg": {
       "sha256": "c6a9a1b289b4658c85e64e53d1687b05bf561d10cab30e049fd738eccb7653b1",
@@ -27,6 +27,26 @@
     "assets/fonts/Lexend-OFL.txt": {
       "sha256": "cdfed8f91b0660b004befb744757918b7c7d40dc2201b6c6d0a86b2fab9408f8",
       "size": 4384
+    },
+    "assets/fonts/OpenDyslexic-Bold.woff2": {
+      "sha256": "b534a0b84ef3cca941ebdb506ce3f4e0010aa4ef881271bac8b6959dbf694fbf",
+      "size": 108068
+    },
+    "assets/fonts/OpenDyslexic-BoldItalic.woff2": {
+      "sha256": "d055755690b99774a69e90600d1efc60b99ce05b3092155165609453b4b81c34",
+      "size": 117844
+    },
+    "assets/fonts/OpenDyslexic-Italic.woff2": {
+      "sha256": "b18685dcb99b4ba903549d215c0ae2ab39a5087097614fd4100ae6d387332b47",
+      "size": 107968
+    },
+    "assets/fonts/OpenDyslexic-OFL.txt": {
+      "sha256": "797cb441b593b3326a69fcf83d84264301d89e8871a75b38bae1d101e922e10c",
+      "size": 4452
+    },
+    "assets/fonts/OpenDyslexic-Regular.woff2": {
+      "sha256": "0441bc21071e42db57c217f93fbc48d3b55a2987c02814c94dc93621c42e8695",
+      "size": 103336
     },
     "assets/fonts/lexend-latin-ext-wght-normal.woff2": {
       "sha256": "b5d815d42066da25e5894bdfe47a415e1f79ef436486e3f843b475806d2e613c",
@@ -65,8 +85,8 @@
       "size": 3921
     },
     "delete-account.html": {
-      "sha256": "0677f59c427b45669cebf153b697347245c4fe3a4fe43bd96e25cf4094cc0721",
-      "size": 2685
+      "sha256": "db7adf66514db86b48a3d1201e623d83036c0ea638ae801844e38eefce962176",
+      "size": 3641
     },
     "error-boundary.js": {
       "sha256": "fa444a8555db5a752840695469fdca9dc4111258dc4544b1c9ccd28a736ea0b3",
@@ -101,8 +121,8 @@
       "size": 64115
     },
     "index.html": {
-      "sha256": "c03f9823eacc3751e0415f98779cd287297f0799f1b311f010e394fbb84c0467",
-      "size": 75410
+      "sha256": "328168b7a5a429c7a79ebdf675037a425c6ed1c10739fe523d6c39d8d75678a7",
+      "size": 75556
     },
     "manifest.json": {
       "sha256": "55b02d20a64bea8b7963900f5b89bde4972ef0ba54ae4bf9f89fbd527535f8c7",
@@ -141,8 +161,8 @@
       "size": 19829
     },
     "modules/runtime-catalog.js": {
-      "sha256": "5157147e87eccf3d61ecb9bc7bcddc8486303b607e0ca264938df3f016fc306b",
-      "size": 927868
+      "sha256": "83f3edf7a6265406393ac10fd6300830c3eff16f1f9a23caf28a3be34e186ff7",
+      "size": 955494
     },
     "modules/safety.js": {
       "sha256": "a37e4977d48fec2879e5e28e0cc27f11d079f99de8304db52ee98c82f8f67d3b",
@@ -157,8 +177,8 @@
       "size": 233527
     },
     "modules/story-locale.js": {
-      "sha256": "662ec9669ec835665b61d29a920c9e841a629472f0c90e37d074f8b2dc318909",
-      "size": 3062
+      "sha256": "b1b05434d9bb6fc05c19961a4916524e27e3beea162d0fcc96cf25c215c373bf",
+      "size": 4888
     },
     "modules/story-reader.js": {
       "sha256": "c84450f8b3faa9b63a52c4821be7a54aed914ccb3a54379e0833fe6a5f5edfda",
@@ -193,8 +213,8 @@
       "size": 1961
     },
     "offline.js": {
-      "sha256": "597eb470c4639ecc5bc02c754bc12d2be7dbc6bf90f51196d1496b55747020a0",
-      "size": 163
+      "sha256": "c92b1c40ada9cf1d1743c1f67bdb711b424b23b6c1925cf2b10662c991c59eae",
+      "size": 618
     },
     "ota-updater.js": {
       "sha256": "8ccbe373571fa5968f5e4a07a450ea3ad6aaa43087d679f71ad4cf435de73af7",
@@ -209,12 +229,12 @@
       "size": 18275
     },
     "runtime-config.js": {
-      "sha256": "f046e4e6050b17c325da858a73255ad3817c368c9d910fb4b12a044254047c81",
-      "size": 661
+      "sha256": "46025ff4ee84c394236d4e11592bd18d6c66d95bf0c644ceb84bf8dc59763c47",
+      "size": 718
     },
     "static-localization.js": {
-      "sha256": "068388fd00b0b7e07d78a3ab0d4aa1e52824e049be812dd0c72d5b708050e7ed",
-      "size": 6133
+      "sha256": "4466b4b07759b1bd8b00ab3d4e2d9a9a2ba0961724a4f7655fe8483cfdc7012b",
+      "size": 6235
     },
     "story-cache.js": {
       "sha256": "0cede68d696bfb8ce2d524adce317129fc1628168fea348b0073323ab3c8546a",
@@ -225,8 +245,8 @@
       "size": 71
     },
     "styles/app-rebuild.css": {
-      "sha256": "6ceafd59cc87ba8afe878f6fe1987347971d858acff76712b6cc8a1713bb76da",
-      "size": 36524
+      "sha256": "0238ae83a4c49588165637499b4b189023636c16e1f4d1cc4fb6bb0d4957487f",
+      "size": 38776
     },
     "styles/base.css": {
       "sha256": "1b3b5103ef2adb142764c1ff0df1c9be9fd48cc38f5e8fe06f6ab44f11f552c9",

@@ -3,14 +3,14 @@ import vm from 'node:vm';
 import { generateStory } from '../../services/ai-service.js';
 import { assessNarrativeQuality } from '../../services/story-narrative-quality.js';
 import { criticStory, buildTargetedRewriteFeedback } from '../../services/story-quality-passes.js';
-import { scoreLocalizedStoryQuality } from '../../services/localized-story-quality.js';
+import { scoreLocalizedStoryQuality, requestedStoryCompanions } from '../../services/localized-story-quality.js';
 import { calculateStoryQuality } from '../../story-engine/analytics/story-quality-engine.js';
 import { PremiumQualityValidator } from '../../story-engine/validation/premium-quality-validator.js';
 import { applyPostProcessing } from '../../story-engine/runtime/story-runtime.js';
 import { applyBedtimeSoftness } from '../../story-engine/orchestration/bedtime-softness-balancer.js';
 import { frameworkLoader } from '../../story-engine/runtime/framework-loader.js';
 import { normalizeStoryOutput, assertStoryQuality } from '../../story-quality.js';
-import { normalizeContentLanguage, isEnglishContent, hasExpectedScript, hasEnglishLeak } from '../../public/modules/story-locale.js';
+import { normalizeContentLanguage, isEnglishContent, hasExpectedScript, hasEnglishLeak, countContentWords } from '../../public/modules/story-locale.js';
 import { RUNTIME_LIMITS } from '../../config/runtime-limits.js';
 const source = fs.readFileSync(new URL('../../server.js', import.meta.url), 'utf8');
 export function serverFunction(name) {
@@ -26,7 +26,7 @@ export function createPipelineContext(overrides = {}) {
     isEnglishContent, hasExpectedScript, hasEnglishLeak, normalizeStoryOutput,
     assertStoryQuality, assessNarrativeQuality, calculateStoryQuality,
     PremiumQualityValidator, applyPostProcessing, applyBedtimeSoftness,
-    scoreLocalizedStoryQuality, criticStory, buildTargetedRewriteFeedback,
+    scoreLocalizedStoryQuality, requestedStoryCompanions, countContentWords, criticStory, buildTargetedRewriteFeedback,
     generateGeminiStory: generateStory, RUNTIME_LIMITS,
     LOCKED_SYSTEM_PROMPT: frameworkLoader.buildGeminiSystemPrompt(), STORY_SYSTEM_PROMPT: '',
     getRecentUsedSeeds: async () => [], getChildStoryMemory: async () => null,

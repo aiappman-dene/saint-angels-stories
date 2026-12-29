@@ -6,12 +6,13 @@ import { normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpected
 import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
-import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint } from "./narrative-engine.js";
-import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet } from "./story-quality-passes.js";
+import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint, createStorySectionBudgets, normalizeChapterSummary, storyLengthUnit } from "./narrative-engine.js";
+import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet, STORY_GEMINI_MODEL } from "./story-quality-passes.js";
+import { requestedStoryCompanions } from "./localized-story-quality.js";
 import { buildStoryMemoryContext, normalizeCoreCanon, normalizeHeroState } from "./story-memory.js";
 import { DREAM_SEED_BANK } from "./dream-seed-bank.js";
 
-export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+export const GEMINI_MODEL = STORY_GEMINI_MODEL;
 // A lower temperature keeps the structured bedtime contract more consistent,
 // reducing avoidable quality-gate failures while preserving creative variety
 // through the independently generated seed dimensions.
@@ -221,9 +222,9 @@ export function normalizeStoryResult(value, inputs = {}) {
   const sections = result.sections.map((section) => section.trim());
   if (sections.length !== 5 || sections.some((section) => hasEnglishLeak(section, language))
       || !hasExpectedScript(sections.join(" "), language)
-      || !validateNarrativeBlueprint(sections, { childName: inputs.name, requireStandardLength: true }).passed) return fail();
+      || !validateNarrativeBlueprint(sections, { childName: inputs.name, language, requireStandardLength: true }).passed) return fail();
   if (!String(result.title || "").trim()) return fail();
-  const summary = String(result.continuitySummary || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3).join(" ").slice(0, 360);
+  const summary = normalizeChapterSummary(result.continuitySummary, language);
   const seed = result.usedSeed || {};
   const base = inputs.seed || createStorySeed(inputs.recentSeeds || []);
   const doorwayDiscovery = cleanSeed(result.doorwayDiscovery, "A warm doorway discovery is waiting for the next night.");
@@ -263,12 +264,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const excludedEverlastingRealms = allExcludedRealms.slice(-8);
   const excludedEverlastingSeeds = allExcludedSeeds.slice(-32);
   const repair = inputs.qualityRepair;
-  const requestedCompanions = [...new Set([
-    ...(inputs.everlastingStory === true ? authoritativeCanon.coreCompanions : []),
-    ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.familyMembers || []).map((member) => member?.name || member).filter(Boolean) : []),
-    ...(inputs.familyMagic?.enabled === true ? (inputs.familyMagic.childParticipants || []) : []),
-    ...(inputs.recurring_character ? [inputs.recurring_character] : []),
-  ].map((value) => String(value).trim()).filter(Boolean))].slice(0, 8);
+  const requestedCompanions = requestedStoryCompanions({ ...inputs, coreCanon: authoritativeCanon });
   const seed = repair?.usedSeed || createStorySeed(recentSeeds, Math.random, { solo: requestedCompanions.length === 0, recentRealms: allExcludedRealms, visitedRealms: normalizedFullHero.visitedRealms, usedSeedIds: allExcludedSeeds });
   const storyMemory = buildStoryMemoryContext({
     recentThemes: inputs.storyMemory?.recentThemes || recentSeeds,
@@ -283,6 +279,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     childName: inputs.name,
     interests: inputs.interests,
     seed,
+    language: inputs.language,
     everlastingStory: inputs.everlastingStory === true,
   });
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
@@ -302,7 +299,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const activeContract = [
     "CURRENT STRUCTURED STORY CONTRACT: These current request-specific rules resolve conflicting older framework examples, lengths and companion suggestions. The safety gate and minimum quality 8/10 remain mandatory.",
     `Write for ${inputs.name}, age ${inputs.age}, in ${inputs.language}. ${ageGuidance(inputs.age)}`,
-    "Write five complete prose scenes, about 170–190 words each, total target 850–950; accepted range 750–1050. Each section contains short paragraphs separated by double newlines, never a single 180-word paragraph. Spoken lines stand alone in paired quotes.",
+    `Write five complete prose scenes, about 170–190 ${storyLengthUnit(inputs.language)} each, total target 850–950; accepted range 750–1050 using the same locale-aware word count. Do not insert unnatural spaces into Japanese or Mandarin. Each section contains short paragraphs separated by double newlines, never a single 180-word paragraph. Spoken lines stand alone in paired locale quotes, including Japanese 「」 or 『』.`,
+    `Continuity summary: at most 60 ${storyLengthUnit(inputs.language)} in ${inputs.language}, in up to three complete sentences. This is only tonight's compact chapter digest; do not replace or shorten immutable Core Canon or the cumulative rolling ledger.`,
     companionContract, speechContract, everlastingCanonPriority,
     inputs.everlastingStory === true ? `EVERLASTING CONTINUATION: This is exactly Night ${everlastingChapter}. Begin in the established world ${JSON.stringify(everlastingWorld)} when supplied. For Night 2 onward, fulfil the previous doorway ${JSON.stringify(normalizedFullHero.activeCliffhanger)} in the opening, naturally retaining existing powers and items ${JSON.stringify(storyMemory.heroState)}. Then travel onward into the selected fresh realm ${JSON.stringify(seed.setting)} without erasing the established world or inventing a different chapter. End with one safe doorway for the next night, followed by rest.` : "",
     "Begin with the child's action and one concrete obstacle. The child tests a first idea; its partial result exposes a limitation; the child changes strategy; the child's next choice resolves that obstacle. State the actual results clearly. No convenient rescuer or unexplained instant magic.",
@@ -339,10 +337,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     throw Object.assign(new Error("STORY_PLAN_INVALID"), { code: "STORY_PLAN_INVALID" });
   }
   if (repair) {
-    const sectionBudgets = repair.sections.map((section, index) => {
-      const words = String(section).trim().split(/\s+/u).filter(Boolean).length;
-      return { scene: index + 1, rewrite: repair.rewriteScenes.includes(index + 1), measuredWords: words, targetWords: repair.repairKind === "length" ? 180 : Math.max(150, Math.min(190, words)), additionalWordsNeeded: repair.repairKind === "length" ? Math.max(0, 180 - words) : 0 };
-    });
+    const sectionBudgets = createStorySectionBudgets(repair.sections, { language: inputs.language, rewriteScenes: repair.rewriteScenes, repairKind: repair.repairKind });
     const repairContract = [
       activeContract,
       "You are an editor correcting a rejected draft, not a copyist. The original prose is editable in the listed scenes; only unlisted scenes are locked. Preserve the user's canon, scene outcomes and metadata, not the draft's rejected defects.",
@@ -355,7 +350,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       contents: [
         "DRAFT-PRESERVING REPAIR: Repair ONLY the targeted prose scenes of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation. The supplied editorial feedback must cause an actual scene-level correction.",
         `REWRITE THESE PROSE SCENE NUMBERS: ${JSON.stringify(repair.rewriteScenes)}. These are editable; replace weak passages with corrected prose. Returning the rejected scenes unchanged is not a repair. Preserve only the unlisted scenes verbatim.`,
-        `MEASURED SECTION BUDGETS: ${JSON.stringify(sectionBudgets)}. ${repair.repairKind === "length" ? "Each of the five sections must be about 180 words, total about 900. If short, add the indicated amount of real scene development; if long, tighten without removing the solution or ending." : "Keep the total within 750–1050 words. Keep strong passages and every untargeted scene EXACTLY unchanged. Scene numbers are the five prose sections, not the planning beats."}`,
+        `MEASURED SECTION BUDGETS: ${JSON.stringify(sectionBudgets)}. All measuredWords, targetWords and additionalWordsNeeded use ${storyLengthUnit(inputs.language)} for ${inputs.language}. ${repair.repairKind === "length" ? "Each of the five sections must be about 180 words in these units, total about 900. If short, add the indicated amount of real scene development; if long, tighten without removing the solution or ending." : "Keep the total within 750–1050 words in these units. Keep strong passages and every untargeted scene EXACTLY unchanged. Scene numbers are the five prose sections, not the planning beats."}`,
         `Feedback: ${String(inputs.qualityGateFeedback || "").slice(0, 2200)}`,
         `Locked Story Bible: ${JSON.stringify(lockedStoryBible)}. Locked Beat Sheet: ${JSON.stringify(lockedBeatSheet)}.`,
         `EXISTING FIVE SCENES: ${JSON.stringify(repair.sections)}`,
@@ -403,7 +398,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       : "",
     repair ? `DRAFT-PRESERVING REPAIR: ${JSON.stringify({ rewriteScenes: repair.rewriteScenes, sections: repair.sections })}. Scene numbers refer to the FIVE prose sections, not the planning beats. Rewrite only the listed scenes, reproducing all other sections exactly. Preserve the same seed, Story Bible, Beat Sheet, Core Canon and target chapter. Return all five complete sections, with updated summary and doorway faithful to the repaired prose. Do not restart with a different adventure.` : "",
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
-    "STANDARD STORY LENGTH: Write 850–950 space-delimited words (target 900). The runtime accepts 750–1,050 only as a safety fallback; deliberately target the 850–950 calibrated range. For Japanese, Mandarin, Arabic, Hindi, and Urdu, produce the calibrated equivalent character length expected by the requested script. Never return a short template, summary, outline, or compressed story. Every one of the five sections must be substantial and advance the plot.",
+    `STANDARD STORY LENGTH: Write 850–950 ${storyLengthUnit(inputs.language)} (target 900). The runtime accepts 750–1,050 only as a safety fallback; deliberately target the 850–950 calibrated range. Japanese and Mandarin use native word segmentation, not character counts or artificial whitespace. Arabic, Hindi and Urdu use naturally space-delimited words, not a character-length substitute. Never return a short template, summary, outline, or compressed story. Every one of the five sections must be substantial and advance the plot.`,
     ageGuidance(inputs.age),
     "NARRATIVE QUALITY CONTRACT: Write a genuinely original, publishable children's chapter with bold cinematic imagination, not a sequence of atmospheric sentences and not a summary. Make the child intuitively heroic through concrete choices, clever problem-solving, and a meaningful gentle risk; adapt the wonder to the child's age, traits, comfort items, and idea without forcing every interest into the plot. Use exactly five substantial sections of roughly 170–190 words each, each with a distinct setting, an active exchange or precise question, a concrete obstacle, and a consequence that changes the next scene. Section 1 must begin in action and establish one unmistakable concrete problem. Section 2 must show the child investigating and making a first choice that causes a partial result or new complication. Section 3 must contain a real reversal: the first idea fails, so the child notices a new clue and changes strategy. Section 4 must show the child making the decisive choice and solving the central problem through skill, kindness, courage, or careful observation. Section 5 must show the consequence, emotional payoff, and a satisfying return to bedtime; for Everlasting Story only, add one warm doorway discovery after the problem is resolved. The child must perform at least three specific actions with visible consequences across the story. Use vivid sensory details, natural spoken dialogue, and escalating wonder without graphic violence, frightening imagery, or chaotic sensory overload. Put each spoken line on its own clean line and keep paragraphs to 2–4 sentences for mobile read-aloud pacing. Never open with 'Once upon a time', 'There was a child named', or a generic quiet-bedroom setup; begin directly in action, a precise sensory detail, or an impossible ordinary moment. Avoid repeated comfort adjectives, filler, unexplained magical objects, convenient instant solutions, and overused words such as 'shimmered' or 'glowed softly'. Do not repeat the same sentence pattern or comfort word more than three times. The ending must resolve the current problem rather than stopping after a discovery, then lower energy into a warm, peaceful bedtime wind-down. Keep the prose vivid, natural, varied, and emotionally precise; make the reader care what happens before the final reassurance.",
     "At each important choice, make the child the explicit subject of a concrete action, followed by its visible result: an observation changes a plan, a test reveals a limitation, and a revised decision solves that limitation. Keep causal links clear, not a list of things happening. Show increasing reassurance through specific physical ease and an earned return to rest. The last paragraph must include a complete, unique sleepy image from this adventure, after the gentle doorway has been discovered; do not finish on an energetic invitation or an unresolved problem.",

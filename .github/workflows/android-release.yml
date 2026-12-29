@@ -9,6 +9,8 @@ on:
       - "public/**"
       - "services/**"
       - "scripts/configure-android.mjs"
+      - "scripts/android/**"
+      - "scripts/tests/android-release-gates.test.py"
       - "capacitor.config.json"
       - "package.json"
       - "package-lock.json"
@@ -16,13 +18,36 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  allocate-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only this job can reserve an immutable tag; no cloud or signing secrets.
+    permissions:
+      contents: write
+    outputs:
+      version_code: ${{ steps.reserve.outputs.version_code }}
+      version_name: ${{ steps.reserve.outputs.version_name }}
+      reservation_ref: ${{ steps.reserve.outputs.reservation_ref }}
+      run_attempt: ${{ steps.reserve.outputs.run_attempt }}
+    steps:
+      - name: Check out allocator
+        uses: actions/checkout@v4
+      - name: Test Android release gates with local fixtures
+        run: python3 scripts/tests/android-release-gates.test.py
+      - name: Reserve shared Android versionCode
+        id: reserve
+        run: python3 scripts/android/allocate-version-code.py
+
   release:
+    needs: allocate-version
     runs-on: ubuntu-latest
     environment: platform-security
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     env:
       CLOUD_RUN_URL: ${{ secrets.CLOUD_RUN_URL }}
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -37,12 +62,23 @@ jobs:
       OTA_CHANNEL: production
       APP_ENV: production
       OTA_ENABLED: ${{ vars.OTA_ENABLED || secrets.OTA_ENABLED || 'false' }}
-      ANDROID_VERSION_CODE: ${{ github.run_number }}
-      ANDROID_VERSION_NAME: "1.0.${{ github.run_number }}"
+      ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}
+      GOOGLE_PLAY_BILLING_ENABLED: "false"
+      GOOGLE_PLAY_RTDN_ENABLED: "false"
+      ANDROID_VERSION_CODE: ${{ needs.allocate-version.outputs.version_code }}
+      ANDROID_VERSION_NAME: ${{ needs.allocate-version.outputs.version_name }}
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Reject stale reservation on partial rerun
+        env:
+          RESERVED_ATTEMPT: ${{ needs.allocate-version.outputs.run_attempt }}
+        run: |
+          test "$RESERVED_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" || { echo 'BLOCKED: Re-run all jobs to reserve a fresh versionCode; never reuse a failed-job allocation.' >&2; exit 1; }
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
@@ -108,8 +144,12 @@ jobs:
             appId,
           };
           if (Object.values(config).some((value) => !value)) throw new Error("GOOGLE_SERVICES_JSON is missing required Firebase values");
-          fs.writeFileSync("public/runtime-config.js", `// Generated for the production native Android build.\nwindow.SAINT_ANGELS_ENVIRONMENT = "production";\nwindow.API_BASE_URL = ${JSON.stringify(process.env.CLOUD_RUN_URL.replace(/\/$/, ""))};\nwindow.SAINT_ANGELS_OTA_ENABLED = ${process.env.OTA_ENABLED === "true"};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(process.env.OTA_MANIFEST_URL || "")};\nwindow.SAINT_ANGELS_OTA_CHANNEL = "production";\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(config, null, 2)};\n`);
+          fs.writeFileSync("public/runtime-config.js", `// Generated for the production native Android build.\nwindow.SAINT_ANGELS_ENVIRONMENT = "production";\nwindow.SAINT_ANGELS_APP_VERSION = ${JSON.stringify(process.env.ANDROID_VERSION_NAME)};\nwindow.API_BASE_URL = ${JSON.stringify(process.env.CLOUD_RUN_URL.replace(/\/$/, ""))};\nwindow.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = false;\nwindow.SAINT_ANGELS_OTA_ENABLED = ${process.env.OTA_ENABLED === "true"};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(process.env.OTA_MANIFEST_URL || "")};\nwindow.SAINT_ANGELS_OTA_CHANNEL = "production";\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(config, null, 2)};\n`);
           NODE
+
+      - name: Enforce spend lock before any OTA credentials or upload
+        if: env.OTA_ENABLED == 'true'
+        run: node scripts/assert-cloud-spend-authorized.mjs
 
       - name: Authenticate for self-hosted OTA upload
         if: env.OTA_ENABLED == 'true' && env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
@@ -128,6 +168,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
           test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 is required" >&2; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.jks
           test -s release.jks || { echo "KEYSTORE_BASE64 did not produce a keystore" >&2; exit 1; }
@@ -142,9 +183,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ACTUAL="$(keytool -list -v -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -cd '[:xdigit:]' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED="$(printf '%s' "$PLAY_UPLOAD_CERT_SHA256" | tr -cd '[:xdigit:]' | tr '[:lower:]' '[:upper:]')"
-          test "${#ACTUAL}" -eq 64 && test "$ACTUAL" = "$EXPECTED" || { echo "Release certificate does not match PLAY_UPLOAD_CERT_SHA256" >&2; exit 1; }
+          python3 scripts/android/validate-signing-certificate.py --keystore release.jks --evidence release-evidence/signing-certificate.json
 
       - name: Sync Capacitor Android project
         run: npx cap sync android
@@ -186,3 +225,15 @@ jobs:
           path: android/app/build/outputs/apk/customer/release/app-customer-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload public signing evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saint-angels-stories-release-signing-evidence
+          path: release-evidence/signing-certificate.json
+          if-no-files-found: warn
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f release.jks android/keystore.properties

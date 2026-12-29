@@ -7,6 +7,8 @@ if (environment !== "staging" && environment !== "production") throw new Error("
 const otaManifestUrl = String(process.env.OTA_MANIFEST_URL || "").trim();
 const otaChannel = String(process.env.OTA_CHANNEL || environment).trim() || environment;
 const otaEnabled = String(process.env.OTA_ENABLED || "").trim().toLowerCase();
+const billingEnabled = String(process.env.GOOGLE_PLAY_BILLING_ENABLED || "false").trim().toLowerCase();
+if (!["true", "false"].includes(billingEnabled)) throw new Error("GOOGLE_PLAY_BILLING_ENABLED must be true or false.");
 if (otaEnabled !== "true" && otaEnabled !== "false") throw new Error("Set OTA_ENABLED=true with OTA_MANIFEST_URL, or OTA_ENABLED=false to disable OTA explicitly.");
 if (otaEnabled === "true" && !/^https:\/\//i.test(otaManifestUrl)) throw new Error("OTA_ENABLED=true requires OTA_MANIFEST_URL to be an HTTPS URL.");
 if (otaEnabled === "false" && otaManifestUrl) throw new Error("OTA_ENABLED=false requires OTA_MANIFEST_URL to be empty.");
@@ -32,7 +34,7 @@ if (missingFirebase.length) {
 await mkdir("public", { recursive: true });
 await writeFile(
   "public/runtime-config.js",
-  `// Generated for the ${environment} native Android build.\nwindow.SAINT_ANGELS_ENVIRONMENT = ${JSON.stringify(environment)};\nwindow.API_BASE_URL = ${JSON.stringify(apiBaseUrl)};\nwindow.SAINT_ANGELS_OTA_ENABLED = ${otaEnabled};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(otaManifestUrl)};\nwindow.SAINT_ANGELS_OTA_CHANNEL = ${JSON.stringify(otaChannel)};\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(firebaseConfig, null, 2)};\n`,
+  `// Generated for the ${environment} native Android build.\nwindow.SAINT_ANGELS_APP_VERSION = ${JSON.stringify(process.env.ANDROID_VERSION_NAME || "2026.12.29")};\nwindow.SAINT_ANGELS_ENVIRONMENT = ${JSON.stringify(environment)};\nwindow.API_BASE_URL = ${JSON.stringify(apiBaseUrl)};\nwindow.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = ${billingEnabled};\nwindow.SAINT_ANGELS_OTA_ENABLED = ${otaEnabled};\nwindow.SAINT_ANGELS_OTA_MANIFEST_URL = ${JSON.stringify(otaManifestUrl)};\nwindow.SAINT_ANGELS_OTA_CHANNEL = ${JSON.stringify(otaChannel)};\nwindow.__FIREBASE_CONFIG__ = ${JSON.stringify(firebaseConfig, null, 2)};\n`,
   "utf8",
 );
 

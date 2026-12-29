@@ -100,12 +100,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .story-mode-card:nth-child(2) { background: linear-gradient(145deg, rgba(84,37,82,.9), rgba(35,21,63,.92)); }
 .story-mode-card:nth-child(3) { background: linear-gradient(145deg, rgba(26,63,106,.9), rgba(18,27,66,.92)); }
 .story-mode-card:nth-child(4) { background: linear-gradient(145deg, rgba(24,83,86,.9), rgba(18,36,70,.92)); }
-.story-mode-header h3 { margin: 8px 0 4px; color: var(--sa-text); font-size: 1rem; }
+.story-mode-header h3 { min-width: 0; overflow-wrap: anywhere; margin: 8px 0 4px; color: var(--sa-text); font-size: 1rem; }
 .story-mode-content p { color: var(--sa-muted); font-size: .78rem; }
 
 /* Shared controls and pages */
 .page-header { display: flex; align-items: center; gap: 12px; padding: max(18px, env(safe-area-inset-top, 0px)) 0 18px; }
-.page-title { flex: 1; text-align: center; font-size: 1.55rem; }
+.page-title { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: center; font-size: 1.55rem; }
 .page-header-spacer { width: 62px; }
 .back-btn { min-width: 62px; padding: 8px 0; text-align: left; }
 .card { padding: 20px; margin-bottom: 14px; }
@@ -129,8 +129,9 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .welcome-logo, .intro-title, .wizard-brand { color: var(--sa-gold-light); font-family: Georgia, serif; }
 .welcome-headline, .intro-title { font-size: clamp(2rem, 9vw, 3rem); line-height: 1.05; }
 .welcome-body, .intro-body, .wizard-hint, .lang-subtitle, .lang-hint { color: var(--sa-muted); }
-.lang-grid, .settings-lang-grid, .wizard-interests { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.lang-btn, .wizard-chip, .wizard-gender-btn { padding: 13px 10px; color: var(--sa-text); border: 1px solid var(--sa-line); border-radius: 14px; background: rgba(255,255,255,.06); cursor: pointer; }
+.lang-grid, .settings-lang-grid, .wizard-interests { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.lang-btn, .wizard-chip, .wizard-gender-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding: 13px 10px; color: var(--sa-text); border: 1px solid var(--sa-line); border-radius: 14px; background: rgba(255,255,255,.06); cursor: pointer; }
+.lang-btn .lang-en, .lang-btn .lang-native { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .lang-btn.active, .lang-btn.selected, .wizard-chip.active, .wizard-chip.selected, .wizard-gender-btn.active, .wizard-gender-btn.selected { color: #171225; border-color: var(--sa-gold); background: var(--sa-gold); box-shadow: 0 8px 18px rgba(246,198,91,.22); }
 .wizard-gender-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
 .wizard-gender-btn { min-height: 58px; font-weight: 900; }
@@ -157,7 +158,7 @@ input:focus, select:focus, textarea:focus, .wizard-input:focus { border-color: v
 .tap-next-btn { min-height: 44px; padding: 10px 16px; border: 1px solid var(--sa-line-gold); border-radius: 12px; color: var(--sa-gold-light); background: transparent; cursor: pointer; }
 .legal-page { min-height: 100dvh; overflow: auto; padding: 24px 18px; background: var(--sa-bg); }
 .legal-shell { max-width: 720px; margin: 0 auto; }
-.legal-card { color: var(--sa-muted); }
+.legal-card { color: var(--sa-muted); overflow-wrap: anywhere; }
 .legal-card h1, .legal-card h2, .legal-card h3 { color: var(--sa-gold-light); font-family: Georgia, serif; }
 
 .everlasting-setup-overlay { position: fixed; inset: 0; z-index: 420; display: grid; place-items: center; padding: 20px; background: rgba(3,4,16,.84); backdrop-filter: blur(12px); }
@@ -354,7 +355,7 @@ body.neuro .everlasting-world-pill:hover, body.neuro .everlasting-world-pill:foc
 .child-list-actions { align-self: start; flex-wrap: wrap; justify-content: flex-end; }
 .everlasting-thread-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: 100%; margin-top: 2px; }
 .everlasting-thread-status { grid-column: 1 / -1; color: var(--sa-gold-light); font-size: .78rem; font-weight: 800; }
-.everlasting-thread-btn { min-width: 0; min-height: 36px; padding: 8px 7px; color: var(--sa-text); border: 1px solid rgba(247, 201, 104, .28); border-radius: 999px; background: rgba(247, 201, 104, .08); font-family: var(--font); font-size: clamp(.62rem, 2.2vw, .76rem); font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.everlasting-thread-btn { min-width: 0; min-height: 44px; padding: 8px 7px; color: var(--sa-text); border: 1px solid rgba(247, 201, 104, .28); border-radius: 999px; background: rgba(247, 201, 104, .08); font-family: var(--font); font-size: clamp(.62rem, 2.2vw, .76rem); font-weight: 800; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
 .everlasting-thread-btn:hover, .everlasting-thread-btn:focus-visible { color: #171225; border-color: var(--sa-gold); background: var(--sa-gold); }
 .everlasting-thread-btn.delete-child-btn:hover, .everlasting-thread-btn.delete-child-btn:focus-visible { color: #fff; border-color: var(--danger); background: rgba(217, 91, 112, .82); }
 body.neuro .everlasting-thread-btn:hover, body.neuro .everlasting-thread-btn:focus-visible { transform: none; }
@@ -411,6 +412,22 @@ body.neuro .everlasting-thread-btn:hover, body.neuro .everlasting-thread-btn:foc
 
 /* Accessibility preferences: preserve the existing layout while changing reading comfort. */
 @font-face {
+  font-family: "OpenDyslexic"; font-style: normal; font-weight: 400;
+  font-display: swap; src: url("../assets/fonts/OpenDyslexic-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "OpenDyslexic"; font-style: normal; font-weight: 700;
+  font-display: swap; src: url("../assets/fonts/OpenDyslexic-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "OpenDyslexic"; font-style: italic; font-weight: 400;
+  font-display: swap; src: url("../assets/fonts/OpenDyslexic-Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "OpenDyslexic"; font-style: italic; font-weight: 700;
+  font-display: swap; src: url("../assets/fonts/OpenDyslexic-BoldItalic.woff2") format("woff2");
+}
+@font-face {
   font-family: "Lexend Reading";
   font-style: normal;
   font-weight: 100 900;
@@ -429,12 +446,32 @@ body.neuro .everlasting-thread-btn:hover, body.neuro .everlasting-thread-btn:foc
 body.dyslexia, body.dyslexia *, body.dyslexia *::before, body.dyslexia *::after,
 .reading-mode.dyslexia, .reading-mode.dyslexia * {
   /* OpenDyslexic is preferred; the remaining fallbacks stay stable offline. */
-  font-family: "OpenDyslexic", "Lexend Reading", Verdana, "Segoe UI", sans-serif !important;
+  font-family: "OpenDyslexic", "Lexend Reading", Verdana, "Segoe UI", "Noto Sans CJK JP", "Noto Sans CJK SC", "Noto Sans Devanagari", "Noto Sans Arabic", sans-serif !important;
   letter-spacing: 0.06em !important;
   word-spacing: 0.16em !important;
-  text-align: left !important;
+  text-align: start !important;
 }
 body.dyslexia .reading-mode, .reading-mode.dyslexia { background: #FAF6EE !important; color: #1F2421 !important; }
+body.dyslexia .reading-content, .reading-mode.dyslexia .reading-content {
+  background: #FAF6EE !important; color: #1F2421 !important; border-color: rgba(31, 36, 33, .3);
+}
+body.dyslexia .reading-title, body.dyslexia .reading-subtitle,
+body.dyslexia .reading-text, .reading-mode.dyslexia .reading-title,
+.reading-mode.dyslexia .reading-subtitle, .reading-mode.dyslexia .reading-text,
+body.dyslexia .reading-mode .back-btn, .reading-mode.dyslexia .back-btn,
+body.dyslexia .reading-tools .mode-toggle, .reading-mode.dyslexia .mode-toggle,
+body.dyslexia .reading-content .share-btn, .reading-mode.dyslexia .share-btn,
+body.dyslexia .tap-next-btn, .reading-mode.dyslexia .tap-next-btn {
+  color: #1F2421 !important; text-shadow: none; opacity: 1;
+}
+body.dyslexia .reading-tools .mode-toggle, .reading-mode.dyslexia .mode-toggle,
+body.dyslexia .reading-content .share-btn, .reading-mode.dyslexia .share-btn,
+body.dyslexia .tap-next-btn, .reading-mode.dyslexia .tap-next-btn {
+  background: #FAF6EE !important; border-color: #1F2421 !important;
+}
+body.dyslexia .reading-content .save-btn, .reading-mode.dyslexia .save-btn {
+  color: #1F2421 !important; background: #f7c968 !important; opacity: 1;
+}
 body.dyslexia .reading-text, .reading-mode.dyslexia .reading-text,
 body.dyslexia .story-paragraph, .reading-mode.dyslexia .story-paragraph,
 body.dyslexia .reading-text, .reading-mode.dyslexia .reading-text { line-height: 1.85 !important; }

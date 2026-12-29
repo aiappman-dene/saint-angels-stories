@@ -1,3 +1,5 @@
+import { countContentWords, pairedSpeechSpans } from "../public/modules/story-locale.js";
+
 const COMFORT_WORDS = ["calm", "quiet", "soft", "gentle", "peaceful", "still", "warm", "glow", "moonlight"];
 const PROBLEM_WORDS = ["lost", "missing", "forgot", "couldn't", "could not", "needed", "problem", "unsure", "worried", "puzzle", "clue", "search", "blocked", "broken", "refused", "jammed", "stuck", "tangled", "locked", "cracked"];
 const RESOLUTION_WORDS = ["solved", "returned", "found", "repaired", "shared", "helped", "opened", "restored", "answered", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "worked again", "swung open", "slid open", "melted", "began to thaw"];
@@ -9,8 +11,8 @@ const CHARACTER_NOUNS = ["sister", "brother", "mother", "father", "mum", "dad", 
 const SUBJECT_VERBS = [...ACTION_WORDS, "watched", "saw", "said", "told", "smiled", "laughed", "waited", "thanked", "stood", "walked", "looked", "nodded", "whispered", "replied", "took", "felt", "stepped", "reached", "leaned", "sat", "realised", "was", "were", "is", "has", "had"];
 const SUBJECT_MODIFIERS = "(?:(?:[\\p{L}]+ly|already|also|then|first|next|finally|still|just|had|has|have)\\s+)*";
 
-function countWords(text) {
-  return String(text || "").trim().split(/\s+/).filter(Boolean).length;
+function countWords(text, language = "en-GB") {
+  return countContentWords(text, language);
 }
 
 function sentences(text) {
@@ -35,25 +37,8 @@ function hasWord(text, word) {
 
 // A single quote may open speech only at a word boundary, never after a
 // letter: contractions and both singular/plural possessives are not dialogue.
-function speechSpans(text) {
-  const spans = [];
-  const closers = { '"': '"', "“": "”", "«": "»", "'": "'", "‘": "’" };
-  const isWord = (character) => /[\p{L}\p{N}_]/u.test(character || "");
-  for (let start = 0; start < text.length; start += 1) {
-    const opener = text[start];
-    const closer = closers[opener];
-    if (!closer || isWord(text[start - 1]) || !text[start + 1] || /\s/.test(text[start + 1])) continue;
-    for (let end = start + 1; end < text.length; end += 1) {
-      if (text[end] !== closer || isWord(text[end + 1])) continue;
-      if ((closer === "'" || closer === "’") && isWord(text[end - 1]) && isWord(text[end + 1])) continue;
-      if (/[\p{L}\p{N}]/u.test(text.slice(start + 1, end))) {
-        spans.push([start, end + 1]);
-        start = end;
-      }
-      break;
-    }
-  }
-  return spans;
+function speechSpans(text, language = "en-GB") {
+  return pairedSpeechSpans(text, language);
 }
 
 function withoutSpeech(text) {
@@ -159,18 +144,22 @@ function repeatedSentenceCount(list) {
  * regenerated, not shown to a child. Optional sections are the actual generator
  * sections; mobile paragraph spacing must never be treated as scene metadata.
  */
-export function assessNarrativeQuality(text, { childName = "", interests = [], requestedCompanions = [], sections, requireStandardLength = false } = {}) {
+export function assessNarrativeQuality(text, { childName = "", interests = [], requestedCompanions = [], sections, requireStandardLength = false, language = "en-GB" } = {}) {
   const value = String(text || "").trim();
   const lower = value.toLowerCase().replace(/’/g, "'");
   const list = sentences(value);
   const defects = [];
   const first = list[0] || "";
   const name = String(childName || "").trim().toLowerCase();
-  const words = countWords(value);
+  const words = countWords(value, language);
   const normalizedInterests = (Array.isArray(interests) ? interests : String(interests || "").split(/[;,]/))
     .map((item) => String(item).trim().toLowerCase()).filter((item) => item.length >= 3).slice(0, 8);
   const allowedCompanions = (Array.isArray(requestedCompanions) ? requestedCompanions : [requestedCompanions])
-    .map((item) => String(item || "").trim().toLowerCase()).filter(Boolean);
+    .map((item) => String(typeof item === "string" ? item : item?.name || "").trim().toLowerCase()).filter(Boolean);
+
+  if (name && !hasWord(lower, name)) defects.push("the selected child must be clearly present");
+  const missingCompanions = allowedCompanions.filter((companion) => !hasWord(lower, companion.replace(/’/g, "'")));
+  if (missingCompanions.length) defects.push(`requested companions must be present: ${missingCompanions.join(", ")}`);
 
   if (/^(once upon a time|there was once|in a quiet|one day)/i.test(first)) {
     defects.push("generic opening; begin with a specific child-led moment");
@@ -178,7 +167,7 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
 
   if (requireStandardLength && words < 750) defects.push(`bedtime stories require at least 750 words (received ${words})`);
   if (requireStandardLength && words > 1050) defects.push(`bedtime stories must stay within 1050 words (received ${words})`);
-  if (requireStandardLength && !speechSpans(value).length && !/^[^\n]{0,80}:/mu.test(value)) defects.push("the story must contain spoken character dialogue");
+  if (requireStandardLength && !speechSpans(value, language).length && !/^[^\n]{0,80}:/mu.test(value)) defects.push("the story must contain spoken character dialogue");
 
   const repeatedSentences = repeatedSentenceCount(list);
   if (repeatedSentences > 0) defects.push("repeated sentences or filler phrases weaken originality");
@@ -224,7 +213,7 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
   }
 
   if (sections !== undefined && (!Array.isArray(sections) || sections.length !== 5
-    || Array.from(sections).some((section) => typeof section !== "string" || countWords(section) < 35))) {
+    || Array.from(sections).some((section) => typeof section !== "string" || countWords(section, language) < 35))) {
     defects.push("the story must contain five substantial sections, each with at least 35 words of developed scene detail");
   }
 
@@ -250,7 +239,7 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     else forms.push(`${interest}s`);
     return forms.some((form) => lower.includes(form));
   });
-  const criticalDefects = defects.filter((defect) => /at least 750|within 1050|spoken character dialogue|clear problem and satisfying resolution|meaningful choices or actions|too compressed|five substantial sections|unrequested companion|repeated sentences or filler|sentence-level repetition/i.test(defect));
+  const criticalDefects = defects.filter((defect) => /at least 750|within 1050|spoken character dialogue|clear problem and satisfying resolution|meaningful choices or actions|too compressed|five substantial sections|selected child must|requested companions must|unrequested companion|repeated sentences or filler|sentence-level repetition/i.test(defect));
   return {
     passed: criticalDefects.length === 0,
     defects,

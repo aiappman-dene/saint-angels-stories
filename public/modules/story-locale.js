@@ -54,3 +54,44 @@ export function hasExpectedScript(text, language) {
   const script = scripts[normalizeContentLanguage(language)];
   return !script || script.test(String(text || ""));
 }
+
+/** Complete, balanced speech spans, using UTF-16 offsets for string slicing.
+ * Native quotes need no surrounding spaces. Apostrophes inside words are not
+ * speech. Nested quotes are returned only when their outer pair also closes.
+ */
+export function pairedSpeechSpans(value, language = "en-GB") {
+  const text = String(value || "");
+  const pairs = { '"': '"', "“": "”", "«": "»", "'": "'", "‘": "’", "„": "“", "‚": "‘", "「": "」", "『": "』" };
+  if (normalizeContentLanguage(language) === "de") pairs["»"] = "«";
+  const closingMarks = new Set(Object.values(pairs));
+  const isWord = (character) => /[\p{L}\p{M}\p{N}_]/u.test(character || "");
+  const spans = [];
+  let stack = [];
+  let start = -1;
+  for (let index = 0; index < text.length; index += 1) {
+    const mark = text[index];
+    // Contractions and possessives must not open or interrupt speech.
+    if ((mark === "'" || mark === "’") && isWord(text[index - 1]) && isWord(text[index + 1])) continue;
+    if (mark === "’" && isWord(text[index - 1]) && stack.at(-1) !== "’") continue;
+    if (stack.length && mark === stack.at(-1)) {
+      stack.pop();
+      if (!stack.length && /[\p{L}\p{N}]/u.test(text.slice(start + 1, index))) spans.push([start, index + 1]);
+      continue;
+    }
+    if (pairs[mark]) {
+      if ((mark === "'" || mark === "‘") && isWord(text[index - 1])) continue;
+      if (!stack.length) start = index;
+      stack.push(pairs[mark]);
+    } else if (closingMarks.has(mark) && stack.length) {
+      // A mismatched closer invalidates this span, rather than pairing it with
+      // a different quote later in the paragraph.
+      stack = [];
+      start = -1;
+    }
+  }
+  return spans;
+}
+
+export function hasPairedStoryDialogue(text, language) {
+  return pairedSpeechSpans(text, language).length > 0;
+}

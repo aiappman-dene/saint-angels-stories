@@ -7,11 +7,24 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   validate:
+    # Public standard Linux runners only; never opt into a billable runner.
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: "true"
+      OPERATIONS_EMULATOR_TESTS: "true"
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8187
+      NO_UPDATE_NOTIFIER: "true"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -19,11 +32,89 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Set up Java 21 for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare standalone loopback emulator tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OPERATIONS_EMULATOR_TOOLS="$RUNNER_TEMP/operations-emulator-tools/node_modules"
+          printf 'OPERATIONS_EMULATOR_TOOLS=%s\n' "$OPERATIONS_EMULATOR_TOOLS" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/operations-emulator-tools" "$RUNNER_TEMP/operations-emulator-config/configstore" validation-results
+          # Keep these compatible versions out of the app's package/lock files.
+          npm install --prefix "$RUNNER_TEMP/operations-emulator-tools" --no-audit --no-fund --save-exact \
+            @firebase/rules-unit-testing@5.0.2 firebase@12.19.0 firebase-tools@15.0.0
+          printf '{"usage":false}\n' > "$RUNNER_TEMP/operations-emulator-config/configstore/firebase-tools.json"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const config = {
+            firestore: {
+              rules: path.join(process.env.GITHUB_WORKSPACE, 'firestore.rules'),
+              indexes: path.join(process.env.GITHUB_WORKSPACE, 'firestore.indexes.json'),
+            },
+            emulators: {
+              firestore: { host: '127.0.0.1', port: 8187 },
+              hub: { host: '127.0.0.1', port: 4487 },
+              logging: { host: '127.0.0.1', port: 4587 },
+              ui: { enabled: false }, singleProjectMode: true,
+            },
+          };
+          const json = JSON.stringify(config, null, 2) + '\n';
+          fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'operations-emulator.json'), json);
+          fs.writeFileSync('validation-results/firebase-emulator-config.json', json);
+          const versions = ['@firebase/rules-unit-testing', 'firebase', 'firebase-tools']
+            .map(name => `${name} ${require(path.join(process.env.OPERATIONS_EMULATOR_TOOLS, name, 'package.json')).version}`);
+          fs.writeFileSync('validation-results/emulator-tool-versions.txt', versions.join('\n') + '\n');
+          NODE
+          cat > "$RUNNER_TEMP/run-emulated-validation.sh" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case "${1:-}" in test|build) ;; *) echo 'Only npm test/build allowed' >&2; exit 2 ;; esac
+          # No login, service account, token, production project or cloud APIs.
+          unset GOOGLE_APPLICATION_CREDENTIALS FIREBASE_TOKEN GOOGLE_OAUTH_ACCESS_TOKEN
+          unset CLOUDSDK_AUTH_ACCESS_TOKEN CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/operations-emulator-config"
+          log="$GITHUB_WORKSPACE/validation-results/npm-$1.log"
+          set +e
+          "$OPERATIONS_EMULATOR_TOOLS/.bin/firebase" emulators:exec \
+            --only firestore --project demo-saint-angels-operations \
+            --config "$RUNNER_TEMP/operations-emulator.json" --non-interactive "npm run $1" 2>&1 | tee "$log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          # tee must not turn a failing npm/emulator process into a green job.
+          if test "${statuses[0]}" -ne 0; then exit "${statuses[0]}"; fi
+          if test "${statuses[1]}" -ne 0; then exit "${statuses[1]}"; fi
+          node --input-type=module - "$log" <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const log = fs.readFileSync(process.argv[2], 'utf8');
+          const totals = [...log.matchAll(/^# tests (\d+)\r?$/gm)];
+          assert.ok(totals.length > 0, 'Missing TAP test totals');
+          for (const metric of ['fail', 'cancelled', 'skipped', 'todo']) {
+            const values = [...log.matchAll(new RegExp(`^# ${metric} (\\d+)\\r?$`, 'gm'))];
+            assert.equal(values.length, totals.length, `Missing ${metric} summary`);
+            assert.ok(values.every(value => Number(value[1]) === 0), `Nonzero ${metric} count`);
+          }
+          assert.doesNotMatch(log, /^(?:not ok\b|(?:ok\b.*)\s#\s*(?:SKIP|TODO)\b)/im);
+          const source = fs.readFileSync('scripts/tests/global-operations.test.mjs', 'utf8');
+          const expected = [...source.matchAll(/^emuTest\("([^"]+)",/gm)].map(match => match[1]);
+          assert.ok(expected.length >= 19, 'Expected all current 19 emulator tests');
+          const executed = [...log.matchAll(/^ok \d+ - EMULATED (.+)\r?$/gm)].map(match => match[1].trim());
+          assert.deepEqual(executed.sort(), expected.sort(), 'Every emulator test must actually pass exactly once');
+          console.log(`Strict validation: ${expected.length} emulator tests passed; zero failures/cancellations/skips/TODOs.`);
+          NODE
+          SCRIPT
+
       - name: Run automated tests
-        run: npm test
+        run: bash "$RUNNER_TEMP/run-emulated-validation.sh" test
 
       - name: Test language switching on rendered mobile screens
         run: |
@@ -32,7 +123,20 @@ jobs:
           CHROME_BIN="$(command -v google-chrome)" "$RUNNER_TEMP/locale-test/bin/python" scripts/test-localized-screens.py
 
       - name: Verify Capacitor project sync
-        run: npm run build
+        # build itself reruns npm test, so it needs the same real emulator gate.
+        run: bash "$RUNNER_TEMP/run-emulated-validation.sh" build
+
+      - name: Upload full validation logs even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-validation-logs
+          path: |
+            validation-results/**
+            firestore-debug.log
+            firebase-debug.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Required runbook files present
         run: |

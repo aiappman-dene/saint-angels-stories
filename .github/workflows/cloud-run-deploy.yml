@@ -68,12 +68,19 @@ env:
 
 jobs:
   deploy:
+    # Source pushes must never cause automatic billable cloud work.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Enforce cloud spending lock before authentication or live verification
+        env:
+          ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}
+        run: node scripts/assert-cloud-spend-authorized.mjs
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2

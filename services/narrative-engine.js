@@ -6,6 +6,8 @@
  * the prose renderer and Valhalla remains the quality contract.
  */
 
+import { countContentWords, normalizeContentLanguage } from "../public/modules/story-locale.js";
+
 export const NARRATIVE_BEATS = Object.freeze([
   Object.freeze({ id: "arrival", purpose: "Start inside a specific child action and establish a concrete desire and problem." }),
   Object.freeze({ id: "investigation", purpose: "Let the child investigate and make a choice that creates a partial result or complication." }),
@@ -29,7 +31,7 @@ function list(value) {
 }
 
 /** Build an explicit, inspectable story plan before prose generation. */
-export function createNarrativeBlueprint({ childName = "the child", interests = [], seed = {}, everlastingStory = false } = {}) {
+export function createNarrativeBlueprint({ childName = "the child", interests = [], seed = {}, everlastingStory = false, language = "en-GB" } = {}) {
   const name = text(childName, 80) || "the child";
   const usableInterests = list(interests).slice(0, 4);
   const interestInstruction = usableInterests.length
@@ -38,6 +40,7 @@ export function createNarrativeBlueprint({ childName = "the child", interests = 
   return {
     version: 1,
     protagonist: name,
+    language: normalizeContentLanguage(language),
     interestInstruction,
     seed: {
       setting: text(seed.setting, 180),
@@ -59,12 +62,13 @@ export function createNarrativeBlueprint({ childName = "the child", interests = 
 }
 
 /** Validate the story as a five-node narrative graph, independent of prose language. */
-export function validateNarrativeBlueprint(sections, { childName = "", requireStandardLength = false } = {}) {
+export function validateNarrativeBlueprint(sections, { childName = "", requireStandardLength = false, language = "en-GB" } = {}) {
   const values = Array.isArray(sections) ? sections.map((section) => text(section, 8000)).filter(Boolean) : [];
   const defects = [];
   if (values.length !== NARRATIVE_BEATS.length) defects.push(`narrative graph requires exactly ${NARRATIVE_BEATS.length} sections`);
+  const sectionWordCounts = values.map((section) => countContentWords(section, language));
   values.forEach((section, index) => {
-    if (section.split(/\s+/).filter(Boolean).length < (requireStandardLength ? 35 : 12)) {
+    if (sectionWordCounts[index] < (requireStandardLength ? 35 : 12)) {
       defects.push(`beat ${index + 1} is too short to be a developed scene`);
     }
   });
@@ -73,7 +77,56 @@ export function validateNarrativeBlueprint(sections, { childName = "", requireSt
     const agencySections = values.filter((section) => section.toLowerCase().includes(name)).length;
     if (agencySections < 3) defects.push("the selected child is not present as the active protagonist across enough beats");
   }
-  return { passed: defects.length === 0, defects, sectionCount: values.length };
+  return { passed: defects.length === 0, defects, sectionCount: values.length, sectionWordCounts, wordCount: countContentWords(values.join("\n\n"), language), language: normalizeContentLanguage(language) };
+}
+
+/** Existing 750–1050 contract: CJK uses native segmented words (the shared
+ * older-WebView estimate when unavailable); other locales use spaced words.
+ */
+export function storyLengthUnit(language) {
+  return ["ja", "zh-CN"].includes(normalizeContentLanguage(language)) ? "native segmented words" : "space-delimited words";
+}
+
+export function createStorySectionBudgets(sections, { language = "en-GB", rewriteScenes = [], repairKind } = {}) {
+  return (Array.isArray(sections) ? sections : []).map((section, index) => {
+    const words = countContentWords(section, language);
+    return { scene: index + 1, rewrite: rewriteScenes.includes(index + 1), language: normalizeContentLanguage(language), lengthUnit: storyLengthUnit(language), measuredWords: words, targetWords: repairKind === "length" ? 180 : Math.max(150, Math.min(190, words)), additionalWordsNeeded: repairKind === "length" ? Math.max(0, 180 - words) : 0 };
+  });
+}
+
+/** A compact chapter digest, NOT the immutable canon or cumulative rolling
+ * ledger. Prefer up to three complete sentences within 60 locale-aware words
+ * and the existing 360-character bound. If the first sentence alone exceeds
+ * the budget, retain a whole-word prefix rather than split a native word.
+ */
+export function normalizeChapterSummary(value, language = "en-GB") {
+  const locale = normalizeContentLanguage(language);
+  const source = String(value || "").trim().replace(/\s+/gu, " ");
+  if (!source) return "";
+  const nativeSentences = typeof Intl.Segmenter === "function"
+    ? [...new Intl.Segmenter(locale, { granularity: "sentence" }).segment(source)].map(({ segment }) => segment.trim()).filter(Boolean)
+    : (source.match(/[^.!?。！？।۔]+[.!?。！？।۔]*|[.!?。！？।۔]+/gu) || [source]).map((sentence) => sentence.trim()).filter(Boolean);
+  const sentences = nativeSentences.flatMap((sentence) => sentence.split(/(?<=[.!?。！？।۔])\s+/u)).filter(Boolean);
+  const withinBudget = (candidate) => candidate.length <= 360 && countContentWords(candidate, locale) <= 60;
+  let summary = "";
+  for (const sentence of sentences.slice(0, 3)) {
+    const next = [summary, sentence].filter(Boolean).join(" ");
+    if (!withinBudget(next)) break;
+    summary = next;
+  }
+  if (summary) return summary;
+  const first = sentences[0] || source;
+  const ends = ["ja", "zh-CN"].includes(locale) && typeof Intl.Segmenter === "function"
+    ? [...new Intl.Segmenter(locale, { granularity: "word" }).segment(first)].filter(({ isWordLike }) => isWordLike).map(({ index, segment }) => index + segment.length)
+    : ["ja", "zh-CN"].includes(locale)
+      ? [...first.matchAll(/[\s\S]/gu)].map(({ index, 0: character }) => index + character.length)
+      : [...first.matchAll(/\S+/gu)].map(({ index, 0: word }) => index + word.length);
+  for (const end of ends) {
+    const next = first.slice(0, end).trim();
+    if (!withinBudget(next)) break;
+    summary = next;
+  }
+  return summary;
 }
 
 /**
@@ -109,6 +162,7 @@ export function formatNarrativeBlueprint(blueprint) {
   return JSON.stringify({
     version: blueprint.version,
     protagonist: blueprint.protagonist,
+    language: blueprint.language,
     interestInstruction: blueprint.interestInstruction,
     seed: blueprint.seed,
     beats: blueprint.beats.map(({ index, id, purpose, agency, transition }) => ({ index, id, purpose, agency, transition })),
