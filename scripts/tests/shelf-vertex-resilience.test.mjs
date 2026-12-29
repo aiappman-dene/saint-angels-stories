@@ -9,15 +9,16 @@ import {
 } from '../../services/provider-retry.js';
 import { createVertexClient } from '../../services/genai-client.js';
 import { generateStory, GEMINI_MODEL } from '../../services/ai-service.js';
-import { criticStory } from '../../services/story-quality-passes.js';
+import { criticStory, STORY_HELPER_MODEL } from '../../services/story-quality-passes.js';
 import { translateStoryContent } from '../../services/story-translation.js';
 
 // GenAI has its own nested google-auth-library version, not the root copy.
 const { GoogleAuth } = createRequire(import.meta.resolve('@google/genai'))('google-auth-library');
-test.beforeEach(t => {
+function denyAuth(t) {
   t.mock.method(GoogleAuth.prototype, 'getRequestHeaders', async () => { throw new Error('LIVE_AUTH_FORBIDDEN'); });
   t.mock.method(GoogleAuth.prototype, 'getApplicationDefaultAsync', async () => { throw new Error('ADC_DISCOVERY_FORBIDDEN'); });
-});
+}
+test.beforeEach(denyAuth);
 // Every SDK call is intercepted before auth/fetch except the explicit SDK wire
 // test, where BOTH auth and fetch are mocked. No live credentials or services.
 const timeout = { code: 'SERVER_TIMEOUT' };
@@ -33,6 +34,14 @@ const fixture = () => ({
 });
 const inputs = { name: 'Dimitrie', age: 7, language: 'en-GB', everlastingStory: true, coreDream: 'being a magician', chapterNumber: 1 };
 const proto = Object.getPrototypeOf(new GoogleGenAI({ apiKey: 'offline-only-never-sent' }).models);
+function assertStoryStage(request, stage) {
+  const isWriter = stage === 'writer';
+  assert.equal(request.model, isWriter ? GEMINI_MODEL : STORY_HELPER_MODEL);
+  assert.equal(request.model, isWriter ? 'gemini-3.1-pro-preview' : 'gemini-3.5-flash-lite');
+  assert.deepEqual(request.config.thinkingConfig, { thinkingLevel: isWriter ? 'LOW' : 'MINIMAL' });
+  assert.equal(request.config.temperature, undefined);
+  assert.equal(request.config.maxOutputTokens, stage === 'critic' ? 900 : 4096);
+}
 function mockModel(t, implementation) {
   t.mock.method(proto, 'generateContentInternal', implementation);
   t.mock.method(proto, 'generateContentWithContinuation', () => { throw new Error('Unbounded SDK continuation must be disabled'); });
@@ -254,7 +263,7 @@ test('wrapper bounds SDK timeout, disables nested retries and continuation, pres
   const result = await generateContentWithRetry(client, original, { ...clock, deadlineAt: 160000, random: () => 0 });
   assert.equal(result.text, '{"text":"ok"}'); assert.equal(requests.length, 2);
   for (const request of requests) {
-    assert.equal(request.model, 'gemini-3.5-flash'); assert.equal(request.contents, original.contents);
+    assert.equal(request.model, original.model); assert.equal(request.contents, original.contents);
     assert.equal(request.config.responseSchema, schema); assert.equal(request.config.temperature, 0.65);
     assert.deepEqual(request.config.httpOptions.retryOptions, { attempts: 1 }); assert.equal(request.config.automaticContinuation, false);
     assert.deepEqual(request.config.httpOptions.headers, { 'x-test': 'retained' });
@@ -297,7 +306,7 @@ test('actual installed SDK 3.6.1 wire call uses mocked auth/fetch, Retry-After a
   const response = await generateContentWithRetry(client, { model: GEMINI_MODEL, contents: 'offline wire contract', config: { responseMimeType: 'application/json' } }, { ...clock, deadlineAt: 160000, random: () => 0 });
   assert.deepEqual(JSON.parse(response.text), { accepted: true }); assert.equal(wire.length, 3);
   assert.deepEqual(clock.sleeps, [1000, 250]);
-  for (const call of wire) { assert.match(call.url, /gemini-3\.5-flash:generateContent/u); assert.equal(JSON.parse(call.init.body).contents[0].parts[0].text, 'offline wire contract'); }
+  for (const call of wire) { assert.match(call.url, /gemini-3\.1-pro-preview:generateContent/u); assert.equal(JSON.parse(call.init.body).contents[0].parts[0].text, 'offline wire contract'); }
 });
 
 test('actual story planning and prose retry independently without replanning an accepted plan or changing output', async t => {
@@ -315,7 +324,11 @@ test('actual story planning and prose retry independently without replanning an 
   assert.equal(plans, 2); assert.equal(prose, 2); assert.equal(calls.length, 4);
   assert.deepEqual(result.sections, draft.sections); assert.deepEqual(result.storyBible, draft.storyBible);
   assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId); assert.equal(result.heroState.chapterNumber, 1);
-  for (const request of calls) { assert.equal(request.model, 'gemini-3.5-flash'); assert.equal(request.config.automaticContinuation, false); assert.ok(request.config.httpOptions.timeout <= 40000); }
+  for (const request of calls) {
+    const stage = request.config.responseSchema.properties.sections ? 'writer' : 'planning';
+    assertStoryStage(request, stage);
+    assert.equal(request.config.automaticContinuation, false); assert.ok(request.config.httpOptions.timeout <= 40000);
+  }
 });
 
 test('600 actual generateStory repairs share pooled SDK client and bounded in-flight attempts with transient recovery', async t => {
@@ -323,6 +336,8 @@ test('600 actual generateStory repairs share pooled SDK client and bounded in-fl
   const seen = new Map(); const clients = new Set(); let active = 0; let peak = 0;
   mockModel(t, async function(request) {
     clients.add(this); const name = request.config.systemInstruction.match(/Write for (Child\d+), age/u)?.[1];
+    assertStoryStage(request, 'repair');
+    assert.deepEqual(Object.keys(request.config.responseSchema.properties), ['sections']);
     assert.ok(name); const count = (seen.get(name) || 0) + 1; seen.set(name, count);
     active++; peak = Math.max(peak, active);
     try { await delay(1); if (count === 1 && Number(name.slice(5)) % 2 === 0) throw transient(429); return { text: JSON.stringify({ sections: draft.sections.map(section => section.replaceAll('Dimitrie', name)) }) }; }
@@ -344,7 +359,7 @@ test('story invalid JSON, invalid plan, invalid sections, safety/auth errors fai
   for (const reply of [{ text: 'not json' }, { text: '{"storyBible":{},"beatSheet":[]}' }]) {
     let calls = 0; mockModel(t, async () => { calls++; return reply; });
     await assert.rejects(generateStory({ runtimeContext: { storyInputs: inputs } }), /MODEL_JSON_INVALID|STORY_PLAN_INVALID/u); assert.equal(calls, 1);
-    t.mock.restoreAll(); noNetwork(t);
+    t.mock.restoreAll(); denyAuth(t); noNetwork(t);
   }
   for (const reply of [new ApiError({ status: 403, message: 'PERMISSION_DENIED' }), { code: 'SAFETY' }, { text: '{"sections":["short"]}' }]) {
     let calls = 0; mockModel(t, async () => { calls++; if (reply instanceof Error || reply.code) throw reply; return reply; });
@@ -353,7 +368,7 @@ test('story invalid JSON, invalid plan, invalid sections, safety/auth errors fai
       else assert.equal(error.code, 'STORY_OUTPUT_INVALID');
       return true;
     });
-    assert.equal(calls, 1); t.mock.restoreAll(); noNetwork(t);
+    assert.equal(calls, 1); t.mock.restoreAll(); denyAuth(t); noNetwork(t);
   }
 });
 
@@ -370,7 +385,9 @@ test('actual critic transient recovery preserves schema and independent minimum-
   mockModel(t, async request => { requests.push(request); if (++calls === 1) throw transient(503); return { text: JSON.stringify({ stakes: 8, pacing: 8, emotionalPayoff: 8, dialogue: 6, originality: 8, weakestScenes: [2], specificCritique: 'Scene 2 dialogue needs meaningful purpose.' }) }; });
   const result = await criticStory({ story: fixture().sections.join('\n\n'), language: 'en-GB', deadlineAt: Date.now() + 60000 });
   assert.equal(calls, 2); assert.equal(result.passed, false); assert.equal(result.weakestScore, 6); assert.deepEqual(result.weakestScenes, [2]);
-  assert.equal(requests[0].config.responseSchema.properties.dialogue.minimum, 1); assert.equal(requests[1].model, 'gemini-3.5-flash');
+  assert.equal(result.overallScore, 7.6);
+  assert.equal(requests[0].config.responseSchema.properties.dialogue.minimum, 1);
+  for (const request of requests) assertStoryStage(request, 'critic');
 });
 
 const originalTranslation = { title: 'The Compass', text: 'Dimitrie tested the compass.\n\nHe chose the safe route.\n\nHe rested at home.', sourceLanguage: 'en-GB', language: 'fr', preserveNames: ['Dimitrie'] };
@@ -384,7 +401,7 @@ test('translation and independent language check both retry with same cutoff and
     if (++translation === 1) throw transient(429); return { text: JSON.stringify(translated) };
   } });
   assert.deepEqual(response, translated); assert.equal(translation, 2); assert.equal(verification, 2);
-  for (const request of requests) { assert.equal(request.model, 'gemini-3.5-flash'); assert.ok(request.config.httpOptions.timeout <= 40000); assert.equal(request.config.automaticContinuation, false); }
+  for (const request of requests) { assert.equal(request.model, GEMINI_MODEL); assert.ok(request.config.httpOptions.timeout <= 40000); assert.equal(request.config.automaticContinuation, false); }
 });
 
 test('translation cancellation during independent verification aborts underlying SDK config signal, without retry', async t => {

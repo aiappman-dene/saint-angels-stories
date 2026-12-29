@@ -5,7 +5,9 @@
  * if the emergency threshold is reached. Resets on server restart —
  * set a proper billing alert in Google Gemini dashboard as the primary guard.
  *
- * addSpend(amount) is called by the AI service after each generation.
+ * addSpend(amount) records conservative attempted-call reservations from the
+ * story-cost budget. Durable per-job/user limits live in story-cost-budget.js;
+ * this process-local counter is telemetry/an optional emergency override only.
  */
 
 let monthlySpend = 0;
@@ -22,7 +24,7 @@ function startOfMonth() {
 }
 
 /**
- * Add estimated spend (USD). Called after each successful generation.
+ * Add conservatively allocated spend (USD), including failed/unknown attempts.
  * @param {number} amount - Estimated cost in USD
  */
 export function addSpend(amount) {

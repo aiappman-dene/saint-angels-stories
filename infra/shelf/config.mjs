@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { storyQueueIds } from '../../services/queue-routing.js';
+import { STORY_BUDGET_ENV } from '../../config/story-budget.js';
 
 export const ENVIRONMENTS = Object.freeze(['staging', 'production']);
 export const RECOVERY_SHARDS = 64;
@@ -111,7 +112,7 @@ export function serviceEnvironment(config, environment, role) {
     NODE_ENV: 'production', APP_ENV: environment, STORY_ENVIRONMENT: environment,
     SERVICE_ROLE: role === 'worker' ? 'worker' : environment === 'staging' ? 'staging' : 'api',
     FIREBASE_PROJECT_ID: config.projectId, GCP_PROJECT_ID: config.projectId, GOOGLE_CLOUD_PROJECT: config.projectId,
-    GOOGLE_CLOUD_LOCATION: 'global', GEMINI_MODEL: 'gemini-3.5-flash',
+    GOOGLE_CLOUD_LOCATION: 'global', ...STORY_BUDGET_ENV,
     REQUIRE_AUTH_FOR_AI_ROUTES: 'true', REQUIRE_APP_CHECK: 'true', ADMIN_DIAGNOSTICS_ENABLED: 'false',
     GOOGLE_PLAY_PACKAGE_NAME: 'com.saintangelsstories.app', GOOGLE_PLAY_BILLING_ENABLED: 'false', GOOGLE_PLAY_RTDN_ENABLED: 'false', GOOGLE_PLAY_ACCOUNT_BINDING_REQUIRED: 'true',
     STORY_QUEUE_ENABLED: 'true', CLOUD_TASKS_LOCATION: config.region, STORY_WORKER_URL: c.workerUrl,

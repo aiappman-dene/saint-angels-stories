@@ -20,6 +20,7 @@ import { normalizeCritic } from '../../services/story-quality-passes.js';
 import { normalizeStoryResult } from '../../services/ai-service.js';
 import { createStoryTaskPayload, taskNameFor } from '../../services/story-task-contract.js';
 import { createPipelineContext, serverFunction } from '../test-helpers/active-story-pipeline.mjs';
+import { createJobCostReservation } from '../../services/story-cost-budget.js';
 
 // Production functions are evaluated in a VM. No server import/startup, ADC,
 // cloud clients, real queue enqueue, Firebase writes, or provider requests.
@@ -62,7 +63,7 @@ function firestore(initial = {}, { retry = false } = {}) {
 function runtime(overrides = {}) {
   const logs = [];
   const context = vm.createContext({
-    console, crypto, recoveryShardFor, assertUid, assertDocumentId, assertOwnedChild, normalizeContentLanguage, countContentWords, RUNTIME_LIMITS, acquireGenerationSlot, ...everlasting, ...memory,
+    console, crypto, recoveryShardFor, assertUid, assertDocumentId, assertOwnedChild, normalizeContentLanguage, countContentWords, RUNTIME_LIMITS, acquireGenerationSlot, createJobCostReservation, ...everlasting, ...memory,
     FieldValue: { increment: value => ({ __increment: value }) },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: 'jobs', USER_LOCKS_COLLECTION: 'generationLocks',
     RUNTIME_ENVIRONMENT: 'production', INSTANCE_ID: 'offline-worker', JOB_LEASE_MS: 45000, JOB_HEARTBEAT_MS: 15000,
@@ -74,7 +75,7 @@ function runtime(overrides = {}) {
     runStoryPipeline: async () => { throw Error('FORBIDDEN_NO_AI'); },
     ...overrides,
   });
-  for (const name of ['billingLedgerRef', 'billingProfileRef', 'readBillingBuckets', 'idempotencyDocId', 'stableRequestFingerprint', 'consumeStory', 'refundStory', 'createJob', 'claimFirestoreJob', 'getChildStoryMemory', 'persistStoryMemory', 'resolveJob', 'failJob', 'releaseGenerationLock', 'generateWithTimeout', 'processFirestoreJob', 'normalizeGenerateMode']) vm.runInContext(`${name} = (${serverFunction(name)});`, context);
+  for (const name of ['billingLedgerRef', 'billingProfileRef', 'readBillingBuckets', 'idempotencyDocId', 'stableRequestFingerprint', 'consumeStory', 'refundStory', 'createJob', 'claimFirestoreJob', 'getChildStoryMemory', 'persistStoryMemory', 'resolveJob', 'failJob', 'loadJob', 'releaseGenerationLock', 'generateWithTimeout', 'processFirestoreJob', 'normalizeGenerateMode']) vm.runInContext(`${name} = (${serverFunction(name)});`, context);
   Object.assign(context, overrides);
   return { context, logs };
 }
@@ -250,6 +251,28 @@ test('quality, safety and timeout failures refund once without resolving a story
     await r.context.processFirestoreJob(jobId, db); assert.equal(db.records.get('users/u').starterCredits, 2); assert.equal(db.records.get(`jobs/${jobId}`).story, undefined);
   }
   record('local worker failure refund', 'PASS', 'Actual worker/refund/failJob functions handle synthetic quality, safety and timeout errors; duplicate retry of failed terminal jobs does not regenerate/refund twice.');
+});
+
+test('budget rejection refunds once, preserves a fixed private failure code and emits correlated safe fields', async () => {
+  for (const code of ['STORY_BUDGET_INFEASIBLE', 'STORY_MONTHLY_COST_LIMIT', 'STORY_USAGE_ENVELOPE_EXCEEDED', 'STORY_COST_BLOCKED', 'PRIVATE_CHILD_TEXT']) {
+    const jobId = crypto.randomUUID(); const logs = [];
+    const db = firestore({ 'users/u': { starterCredits: 1 }, [`jobs/${jobId}`]: { uid: 'u', consumed: 'starterCredits', status: 'pending', payload: { storyInputs: { name: 'PRIVATE_CHILD_TEXT' }, pipeline: {} } } });
+    const r = runtime({ hasFirebaseAdminConfigured: () => true, getFirestoreDb: () => db,
+      logEvent: (message, fields) => logs.push({ message, fields }), runStoryPipeline: async () => { throw Object.assign(Error('PRIVATE_PROVIDER_MESSAGE'), { code }); } });
+    assert.equal(await r.context.processFirestoreJob(jobId, db), false);
+    const job = db.records.get(`jobs/${jobId}`);
+    assert.equal(job.status, 'failed'); assert.equal(job.error, 'story_failed');
+    assert.equal(job.failureCode, code === 'PRIVATE_CHILD_TEXT' ? undefined : code);
+    assert.equal(db.records.get('users/u').starterCredits, 2);
+    const failure = logs.find(row => row.message === '[JOBS] generation failed');
+    assert.equal(failure.fields.jobId, jobId);
+    assert.equal(failure.fields.errorCode, code);
+    assert.doesNotMatch(failure.message, /PRIVATE_/);
+    await r.context.processFirestoreJob(jobId, db);
+    assert.equal(db.records.get('users/u').starterCredits, 2);
+    const client = await r.context.loadJob(jobId, 'u');
+    assert.equal(client.error, 'story_failed'); assert.equal(client.failureCode, undefined);
+  }
 });
 
 test('refundPending never generates and transient/leased claims request redelivery', async () => {

@@ -24,7 +24,7 @@ function logEvent(message, fields = {}) {
   const safeFields = fields && typeof fields === "object" ? fields : {};
   const jobId = safeFields.jobId;
   if (typeof jobId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) record.jobId = jobId;
-  const allowedErrors = new Set(["SERVER_TIMEOUT", "QUALITY_GATE_FAILED", "CHILD_SAFETY_FAILED", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "JOB_LEASE_LOST", "ACCOUNT_DELETING", "REFUND_RETRY_REQUIRED", "STORY_QUEUE_UNAVAILABLE"]);
+  const allowedErrors = new Set(["SERVER_TIMEOUT", "QUALITY_GATE_FAILED", "CHILD_SAFETY_FAILED", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "JOB_LEASE_LOST", "ACCOUNT_DELETING", "REFUND_RETRY_REQUIRED", "STORY_QUEUE_UNAVAILABLE", "STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_PRO_REQUIRED"]);
   if (allowedErrors.has(safeFields.errorCode)) record.errorCode = safeFields.errorCode;
   if (Number.isFinite(safeFields.durationMs) && safeFields.durationMs >= 0 && safeFields.durationMs <= Number.MAX_SAFE_INTEGER) record.durationMs = Math.round(safeFields.durationMs);
   console.log(JSON.stringify(record));
@@ -129,7 +129,9 @@ import crypto from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 
 // Cost protection & runtime safety
-import { budgetGuard, addSpend }  from "./middleware/budget-guard.js";
+import { budgetGuard }  from "./middleware/budget-guard.js";
+import { createStoryBudget, createJobCostReservation } from "./services/story-cost-budget.js";
+import { STORY_GEMINI_MODEL } from "./services/story-quality-passes.js";
 import { requestTimeout }          from "./middleware/request-timeout.js";
 import { queueGuard, acquireGenerationSlot }              from "./middleware/queue-guard.js";
 import { getCachedProfile, setCachedProfile, invalidateProfile } from "./cache/profile-cache.js";
@@ -2262,7 +2264,7 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
       if (thread?.chapterCount > 0) Object.assign(payload.storyInputs, { coreCanon: thread.coreCanon, coreDream: thread.coreCanon.coreDream, heroState: thread.heroState, recentChapters: thread.recentChapters, rollingSummary: thread.rollingSummary, currentWorld: thread.currentWorld, usedSeedIds: thread.usedSeedIds, recentRealms: thread.recentRealms });
     }
     accepted = !!data.acceptedResult;
-    const result = data.acceptedResult || await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db, deadlineAt });
+    const result = data.acceptedResult || await runStoryPipeline(payload.storyInputs, { ...payload.pipeline, uid, db, deadlineAt, jobId, storyCostState: data.storyCostBudget, costReservation: createJobCostReservation({ db, jobId, workerId: INSTANCE_ID, environment: RUNTIME_ENVIRONMENT }) });
     accepted = true;
     if (!data.acceptedResult) await generateWithTimeout(() => db.runTransaction(async tx => {
       const ref = db.collection(JOBS_COLLECTION).doc(jobId);
@@ -2281,7 +2283,8 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
     logEvent(`[JOBS] done job=${jobId}`);
     return true;
   } catch (err) {
-    logEvent(`[JOBS] failed job=${jobId}: ${err.message}`);
+    const safeBudgetFailure = new Set(["STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_PRO_REQUIRED"]).has(err?.code) ? err.code : null;
+    logEvent("[JOBS] generation failed", { jobId, errorCode: safeBudgetFailure || err?.code });
     // Accepted prose/checkpoint or uncertain finalization must be replayed,
     // never regenerated or refunded after a possibly committed chapter.
     if (accepted || recoveryOnly) return false;
@@ -2291,7 +2294,7 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
     catch (refundErr) { logEvent("refund.pending", { jobId, errorCode: "REFUND_RETRY_REQUIRED" });
       if (refundErr.message === "JOB_LEASE_LOST" || refundErr.message === "JOB_FINALIZATION_PENDING") return false;
     }
-    await failJob(jobId, "story_failed", db, { refunded, expectedWorkerId: INSTANCE_ID });
+    await failJob(jobId, "story_failed", db, { refunded, expectedWorkerId: INSTANCE_ID, failureCode: safeBudgetFailure });
     return false;
   } finally {
     if (heartbeat) clearInterval(heartbeat);
@@ -2353,8 +2356,11 @@ async function dispatchRecoveredPendingJob(jobId, db, { deadlineAt = Date.now() 
   }
 }
 
-async function failJob(jobId, errorMsg, db, { refunded = false, expectedWorkerId = null } = {}) {
+async function failJob(jobId, errorMsg, db, { refunded = false, expectedWorkerId = null, failureCode = null } = {}) {
   const update = { status: refunded ? "failed" : "refundPending", error: errorMsg || null, completedAt: Date.now(), leaseUntil: null, refundLeaseUntil: null };
+  // Fixed server-selected diagnostics remain private; polling keeps its existing
+  // localized story_failed contract rather than exposing provider text.
+  if (failureCode) update.failureCode = failureCode;
   if (refunded) update.refundedAt = Date.now();
   else update.refundAttemptAt = Date.now();
   if (db) {
@@ -3266,6 +3272,11 @@ async function getRecentUsedSeeds(uid, db) {
 async function runStoryPipeline(storyInputs, options = {}) {
   const deadlineAt = options.deadlineAt || Date.now() + RUNTIME_LIMITS.maxGenerationSeconds * 1000;
   const providerDeadline = deadlineAt - (RUNTIME_LIMITS.finalizationReserveSeconds || 20) * 1000;
+  const costBudget = options.costBudget || createStoryBudget({ state: options.storyCostState, reserve: options.costReservation, logger: record => console.log(JSON.stringify({ ...record, jobId: options.jobId || null })) });
+  // Check before planning or any other provider work. Published Pro output
+  // caps alone currently exceed the requested ceiling: reject without spend,
+  // rather than quietly shortening stories or weakening safety/quality gates.
+  costBudget.preflightWriter(STORY_GEMINI_MODEL);
   const remainingBudget = (cap) => { const remaining = providerDeadline - Date.now(); if (remaining <= 0) throw new Error("SERVER_TIMEOUT"); return Math.min(cap, remaining); };
   storyInputs = { ...storyInputs, language: normalizeContentLanguage(storyInputs.language || options.cleanDialect) };
   const cleanName = options.cleanName || storyInputs.name || "Little Star";
@@ -3278,6 +3289,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   let feedback = "";
   let qualityRepair = null;
   let criticRewriteUsed = false;
+  let literaryPolishUsed = false;
   const diagnostics = [];
 
   for (let attempt = 0; attempt <= RUNTIME_LIMITS.retryLimit; attempt += 1) {
@@ -3299,6 +3311,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
         recentSeeds,
         signal,
         deadlineAt, providerDeadlineAt: providerDeadline,
+        costBudget,
       }), remainingBudget(85000));
     } catch (error) {
       if (!/^(MODEL_JSON_INVALID|STORY_OUTPUT_INVALID|STORY_PLAN_INVALID)$/.test(error.code || error.message)) throw error;
@@ -3364,12 +3377,21 @@ async function runStoryPipeline(storyInputs, options = {}) {
         story, sections: structured.sections, storyBible: structured.storyBible,
         beatSheet: structured.beatSheet, language: storyInputs.language, signal,
         deadlineAt, providerDeadlineAt: providerDeadline,
+        costBudget,
         requestContext: { childName: cleanName, age: storyInputs.age, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, currentWorld: storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, mode, familyMagic: storyInputs.familyMagic, recurring_character: storyInputs.recurring_character, requestedCompanions: requestedStoryCompanions({ ...storyInputs, storyMemory }), dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
       }), remainingBudget(45000));
       diagnostics[diagnostics.length - 1].critic = critic;
       logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} minimum=${critic.weakestScore}/10 passed=${critic.passed} scores=${JSON.stringify({ stakes: critic.stakes, pacing: critic.pacing, emotionalPayoff: critic.emotionalPayoff, dialogue: critic.dialogue, originality: critic.originality })}`);
       if (critic.passed) {
-        return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: critic, language: storyInputs.language };
+        if (!Number.isFinite(critic.overallScore)) throw Object.assign(new Error("QUALITY_GATE_FAILED"), { code: "QUALITY_GATE_FAILED" });
+        if (!literaryPolishUsed && critic.overallScore >= 8 && critic.overallScore < 9) {
+          literaryPolishUsed = true;
+          qualityRepair.repairKind = "polish";
+          qualityRepair.rewriteScenes = critic.weakestScenes.length ? critic.weakestScenes : [4, 5];
+          feedback = `One literary polish only. Initial critic average ${critic.overallScore}/10. Improve warmth, rhythm, sensory precision and read-aloud flow in the selected scenes. Preserve exact canon, plot, speakers, accessibility, scene length and the gradual sleepy ending. Specific critique: ${critic.specificCritique}`;
+          continue; // Full local safety/length/locale/quality AND critic recheck.
+        }
+        return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: critic, literaryPolishUsed, tokenCost: costBudget.snapshot(), language: storyInputs.language };
       }
       if (criticRewriteUsed) break;
       criticRewriteUsed = true;

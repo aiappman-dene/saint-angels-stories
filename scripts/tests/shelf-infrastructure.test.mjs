@@ -92,13 +92,41 @@ test('scheduler creates independent story and billing executors for every shard 
   }
 });
 
-test('service config preserves strict Auth/AppCheck, Gemini3.5, billing false and min0 with independent API/worker bounds', () => {
+test('service config preserves strict Auth/AppCheck, Pro/helper budget defaults, billing false and min0 with independent API/worker bounds', () => {
   const c = approvedConfig();
   for (const environment of ['staging', 'production']) {
-    for (const role of ['api', 'worker']) { const vars = serviceEnvironment(c, environment, role); assert.equal(vars.APP_ENV, environment); assert.equal(vars.STORY_ENVIRONMENT, environment); assert.equal(vars.REQUIRE_AUTH_FOR_AI_ROUTES, 'true'); assert.equal(vars.REQUIRE_APP_CHECK, 'true'); assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false'); assert.equal(vars.GOOGLE_PLAY_RTDN_ENABLED, 'false'); assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash'); assert.equal(vars.RECOVERY_REPLAY_SERVICE_ACCOUNT, c.environments[environment].replayServiceAccount); assert.equal(vars.STORY_QUEUE_ENABLED, 'true'); }
+    for (const role of ['api', 'worker']) {
+      const vars = serviceEnvironment(c, environment, role);
+      assert.equal(vars.APP_ENV, environment); assert.equal(vars.STORY_ENVIRONMENT, environment);
+      assert.equal(vars.REQUIRE_AUTH_FOR_AI_ROUTES, 'true'); assert.equal(vars.REQUIRE_APP_CHECK, 'true');
+      assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false'); assert.equal(vars.GOOGLE_PLAY_RTDN_ENABLED, 'false');
+      assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
+      assert.equal(vars.GEMINI_MODEL, 'gemini-3.1-pro-preview');
+      assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.0215');
+      assert.equal(vars.AI_GBP_PER_USD, '0.85');
+      assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
+      assert.equal(vars.RECOVERY_REPLAY_SERVICE_ACCOUNT, c.environments[environment].replayServiceAccount); assert.equal(vars.STORY_QUEUE_ENABLED, 'true');
+    }
     const deploy = gcloudPlan(c, environment, '/tmp/fixture').filter(a => a[0] === 'run' && a[1] === 'deploy'); assert.equal(deploy.length, 2);
     for (const args of deploy) { assert.ok(args.includes('--min=0')); assert.ok(args.includes('--min-instances=0')); assert.ok(args.includes('--max=3')); assert.ok(args.includes('--cpu-throttling')); assert.ok(args.includes('--cpu=1')); assert.doesNotMatch(args.join(' '), /--source|builds submit/); }
     assert.ok(deploy[0].includes('--concurrency=3')); assert.ok(deploy[0].includes('--timeout=180s')); assert.ok(deploy[0].includes('--invoker-iam-check')); assert.ok(deploy[1].includes('--concurrency=40')); assert.ok(deploy[1].includes('--timeout=195s'));
+  }
+});
+
+test('all environment examples match shelf model/budget defaults and keep billing and RTDN disabled', () => {
+  const vars = serviceEnvironment(approvedConfig(), 'staging', 'worker');
+  const keys = ['GOOGLE_CLOUD_LOCATION', 'GEMINI_MODEL', 'GEMINI_HELPER_MODEL', 'AI_STORY_MAX_GBP', 'AI_GBP_PER_USD', 'AI_PRICE_VALID_UNTIL', 'REQUIRE_AUTH_FOR_AI_ROUTES', 'GOOGLE_PLAY_BILLING_ENABLED', 'GOOGLE_PLAY_RTDN_ENABLED'];
+  for (const file of ['.env.example', 'deploy.env.example', 'local.env.example']) {
+    const source = fs.readFileSync(path.join(repo, file), 'utf8');
+    const entries = source.split('\n').filter(line => /^[A-Z_]+=/.test(line)).map(line => { const separator = line.indexOf('='); return [line.slice(0, separator), line.slice(separator + 1)]; });
+    const example = Object.fromEntries(entries);
+    for (const key of keys) {
+      assert.equal(entries.filter(([name]) => name === key).length, 1, `${file}: unique ${key}`);
+      assert.equal(example[key], vars[key], `${file}: ${key}`);
+    }
+    assert.match(source, /Explicit budgeting estimate only, not market FX or a provider GBP invoice rate/);
+    assert.match(source, /BLOCKED: 4096 Pro output tokens alone estimate GBP 0\.0417792 before inputs\/helpers/);
   }
 });
 

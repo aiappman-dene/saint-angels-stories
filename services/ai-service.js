@@ -3,21 +3,19 @@
  * Returns a validated structured story contract; failures are always fail-closed.
  */
 import { normalizeContentLanguage, isEnglishContent, hasEnglishLeak, hasExpectedScript } from "../public/modules/story-locale.js";
-import { addSpend } from "../middleware/budget-guard.js";
 import { RUNTIME_LIMITS } from "../config/runtime-limits.js";
+import { STORY_CALL_LIMITS, storyModelConfig } from "../config/story-budget.js";
 import { createVertexClient, isVertexConfigured } from "./genai-client.js";
 import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint, createStorySectionBudgets, normalizeChapterSummary, storyLengthUnit } from "./narrative-engine.js";
-import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet, STORY_GEMINI_MODEL } from "./story-quality-passes.js";
+import { STORY_BIBLE_SCHEMA, BEAT_SHEET_SCHEMA, normalizeStoryBible, normalizeBeatSheet, STORY_GEMINI_MODEL, STORY_HELPER_MODEL } from "./story-quality-passes.js";
 import { requestedStoryCompanions } from "./localized-story-quality.js";
 import { buildStoryMemoryContext, normalizeCoreCanon, normalizeHeroState } from "./story-memory.js";
 import { DREAM_SEED_BANK } from "./dream-seed-bank.js";
 import { generateContentWithRetry, providerDeadline } from "./provider-retry.js";
 
 export const GEMINI_MODEL = STORY_GEMINI_MODEL;
-// A lower temperature keeps the structured bedtime contract more consistent,
-// reducing avoidable quality-gate failures while preserving creative variety
-// through the independently generated seed dimensions.
-const GEMINI_TEMPERATURE = 0.65;
+// Current Pro/3+ models use supported thinking levels and a hard combined
+// output cap. Do not send deprecated thinkingBudget or sampling overrides.
 
 // Independent dimensions create thousands of premises without cycling through
 // a short list of reusable story templates.
@@ -250,12 +248,13 @@ export function normalizeStoryResult(value, inputs = {}) {
   } };
 }
 
-export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [], signal, deadlineAt, providerDeadlineAt } = {}) {
+export async function generateStory({ systemPrompt = "", runtimeContext = {}, recentSeeds = [], signal, deadlineAt, providerDeadlineAt, costBudget } = {}) {
+  if (process.env.NODE_ENV === "production" && !costBudget) throw Object.assign(new Error("STORY_COST_BUDGET_REQUIRED"), { code: "STORY_COST_BUDGET_REQUIRED" });
   // Compute once, not once per planning/prose/retry. The parent supplies the
   // original full job deadline across quality repairs; standalone calls retain
   // the same 180s total / 20s finalization reserve defaults.
   const cutoff = providerDeadline({ deadlineAt, providerDeadlineAt });
-  const retryOptions = { signal, deadlineAt, providerDeadlineAt: cutoff };
+  const retryOptions = { signal, deadlineAt, providerDeadlineAt: cutoff, costBudget };
   if (signal?.aborted || Date.now() >= cutoff) throw Object.assign(new Error("SERVER_TIMEOUT"), { code: "SERVER_TIMEOUT" });
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
@@ -333,10 +332,10 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].join("\n");
   if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
   const planningResponse = repair ? null : await generateContentWithRetry(ai, {
-    model: GEMINI_MODEL,
+    model: STORY_HELPER_MODEL,
     contents: planningPrompt,
-    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 4096, abortSignal: signal },
-  }, retryOptions);
+    config: { responseMimeType: "application/json", responseSchema: { type: "object", properties: { storyBible: STORY_BIBLE_SCHEMA, beatSheet: BEAT_SHEET_SCHEMA }, required: ["storyBible", "beatSheet"] }, ...storyModelConfig(STORY_HELPER_MODEL), maxOutputTokens: STORY_CALL_LIMITS.planning.maxOutputTokens, abortSignal: signal },
+  }, { ...retryOptions, stage: "planning" });
   const lockedPlan = repair || parseBoundedJson(planningResponse.text, 12000);
   const lockedStoryBible = normalizeStoryBible(lockedPlan.storyBible);
   const lockedBeatSheet = normalizeBeatSheet(lockedPlan.beatSheet);
@@ -353,9 +352,9 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       "If an unrequested companion is reported, remove every mention and action of that unapproved character from the editable prose. Let the child perform the relevant investigation and solution; do not substitute a different invented companion or disguise the same one.",
     ].join("\n");
     const response = await generateContentWithRetry(ai, {
-      model: GEMINI_MODEL,
+      model: STORY_HELPER_MODEL,
       contents: [
-        "DRAFT-PRESERVING REPAIR: Repair ONLY the targeted prose scenes of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation. The supplied editorial feedback must cause an actual scene-level correction.",
+        repair.repairKind === "polish" ? "ONE TARGETED LITERARY POLISH: Improve warmth, sentence rhythm, natural read-aloud flow, sensory precision and the gradual sleepy wind-down ONLY in the listed scenes. Preserve meaning, canon, choices, dialogue speakers, length, accessibility and the unique restful ending. Do not invent events or companions. This is the only literary polish pass." : "DRAFT-PRESERVING REPAIR: Repair ONLY the targeted prose scenes of this existing bedtime chapter. Do not plan a new story or merely tidy its punctuation. The supplied editorial feedback must cause an actual scene-level correction.",
         `REWRITE THESE PROSE SCENE NUMBERS: ${JSON.stringify(repair.rewriteScenes)}. These are editable; replace weak passages with corrected prose. Returning the rejected scenes unchanged is not a repair. Preserve only the unlisted scenes verbatim.`,
         `MEASURED SECTION BUDGETS: ${JSON.stringify(sectionBudgets)}. All measuredWords, targetWords and additionalWordsNeeded use ${storyLengthUnit(inputs.language)} for ${inputs.language}. ${repair.repairKind === "length" ? "Each of the five sections must be about 180 words in these units, total about 900. If short, add the indicated amount of real scene development; if long, tighten without removing the solution or ending." : "Keep the total within 750–1050 words in these units. Keep strong passages and every untargeted scene EXACTLY unchanged. Scene numbers are the five prose sections, not the planning beats."}`,
         `Feedback: ${String(inputs.qualityGateFeedback || "").slice(0, 2200)}`,
@@ -364,8 +363,8 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
         "Develop or repair the child's observation, purposeful speech, first test, visible result, revised decision and earned payoff. Where agency or causality is weak, replace passive description with a real child-led choice and its visible consequence; do not just insert the child's name or a causal word. Preserve the exact plot, objects, powers, companion list, doorway and bedtime ending. Never add padding, repeated comfort descriptions, a new sidekick, new powers or a different realm.",
         "Keep the short accessible sentences and paragraph breaks. Return JSON containing only all five complete sections, with each targeted scene repaired to its measured budget and all other sections reproduced verbatim. The runtime recounts and independently rejudges the entire chapter; short, padded, unsafe or weak prose is rejected.",
       ].join("\n\n"),
-      config: { systemInstruction: repairContract, temperature: 0.45, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
-    }, retryOptions);
+      config: { systemInstruction: repairContract, ...storyModelConfig(STORY_HELPER_MODEL), responseMimeType: "application/json", responseSchema: { type: "object", properties: { sections: STORY_SCHEMA.properties.sections }, required: ["sections"] }, maxOutputTokens: Math.min(STORY_CALL_LIMITS.repair.maxOutputTokens, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal },
+    }, { ...retryOptions, stage: repair.repairKind === "polish" ? "polish" : "repair" });
     const expanded = parseBoundedJson(response.text, 50000);
     if (!Array.isArray(expanded.sections) || expanded.sections.length !== 5
       || Array.from(expanded.sections).some((section) => typeof section !== "string" || !section.trim())) {
@@ -373,7 +372,6 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     }
     expanded.sections = expanded.sections.map((section, index) => repair.rewriteScenes.includes(index + 1) ? section : repair.sections[index]);
     const result = normalizeStoryResult({ ...repair, sections: expanded.sections, storyBible: lockedStoryBible, beatSheet: lockedBeatSheet }, fallbackInputs);
-    addSpend(((response.usageMetadata?.candidatesTokenCount || 0) / 1_000_000) * 0.0003);
     return result;
   }
   const prompt = [
@@ -416,7 +414,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   ].join("\n");
   try {
     if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
-    const response = await generateContentWithRetry(ai, { model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: `${systemPrompt}\n\n${activeContract}`, temperature: GEMINI_TEMPERATURE, thinkingConfig: { thinkingBudget: 0 }, responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(4096, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal } }, retryOptions);
+    const response = await generateContentWithRetry(ai, { model: GEMINI_MODEL, contents: prompt, config: { systemInstruction: `${systemPrompt}\n\n${activeContract}`, ...storyModelConfig(GEMINI_MODEL), responseMimeType: "application/json", responseSchema: STORY_SCHEMA, maxOutputTokens: Math.min(STORY_CALL_LIMITS.writer.maxOutputTokens, RUNTIME_LIMITS.maxTokensPerStory), abortSignal: signal } }, { ...retryOptions, stage: "writer" });
     const candidate = parseBoundedJson(response.text, 50000);
     candidate.storyBible = lockedStoryBible;
     candidate.beatSheet = lockedBeatSheet;
@@ -427,7 +425,6 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       }
     }
     const result = normalizeStoryResult(candidate, fallbackInputs);
-    addSpend((((response.usageMetadata?.candidatesTokenCount || 0) + (planningResponse?.usageMetadata?.candidatesTokenCount || 0)) / 1_000_000) * 0.0003);
     return result;
   } catch (error) {
     console.warn(`[GEMINI] generation failed; paid request will fail closed: ${error.message}`);

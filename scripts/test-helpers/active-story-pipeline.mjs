@@ -12,6 +12,8 @@ import { frameworkLoader } from '../../story-engine/runtime/framework-loader.js'
 import { normalizeStoryOutput, assertStoryQuality } from '../../story-quality.js';
 import { normalizeContentLanguage, isEnglishContent, hasExpectedScript, hasEnglishLeak, countContentWords } from '../../public/modules/story-locale.js';
 import { RUNTIME_LIMITS } from '../../config/runtime-limits.js';
+import { createStoryBudget } from '../../services/story-cost-budget.js';
+import { STORY_GEMINI_MODEL } from '../../services/story-quality-passes.js';
 const source = fs.readFileSync(new URL('../../server.js', import.meta.url), 'utf8');
 export function serverFunction(name) {
   const start = source.indexOf(`function ${name}(`);
@@ -27,7 +29,11 @@ export function createPipelineContext(overrides = {}) {
     assertStoryQuality, assessNarrativeQuality, calculateStoryQuality,
     PremiumQualityValidator, applyPostProcessing, applyBedtimeSoftness,
     scoreLocalizedStoryQuality, requestedStoryCompanions, countContentWords, criticStory, buildTargetedRewriteFeedback,
-    generateGeminiStory: generateStory, RUNTIME_LIMITS,
+    generateGeminiStory: generateStory, RUNTIME_LIMITS, STORY_GEMINI_MODEL,
+    // Quality-gate fixtures isolate literary/safety behavior. Dedicated budget
+    // tests pass a REAL budget through options.costBudget and assert rejection.
+    createStoryBudget: () => ({ preflightWriter() {}, snapshot: () => ({ isolatedQualityFixture: true }) }),
+    realStoryBudget: createStoryBudget,
     LOCKED_SYSTEM_PROMPT: frameworkLoader.buildGeminiSystemPrompt(), STORY_SYSTEM_PROMPT: '',
     getRecentUsedSeeds: async () => [], getChildStoryMemory: async () => null,
     logEvent: value => { logs.push(value); }, ...overrides,

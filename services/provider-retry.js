@@ -247,7 +247,12 @@ export async function withProviderRetry(operation, options = {}) {
 }
 
 export function generateContentWithRetry(client, request, options = {}) {
-  return withProviderRetry((signal, remainingMs) => client.models.generateContent({
+  return withProviderRetry(async (signal, remainingMs) => {
+    const reservation = await options.costBudget?.beforeAttempt(request, options.stage);
+    let response;
+    try {
+      checkSignal(signal);
+      response = await client.models.generateContent({
     ...request,
     config: {
       ...request.config,
@@ -262,5 +267,11 @@ export function generateContentWithRetry(client, request, options = {}) {
         retryOptions: { attempts: 1 },
       },
     },
-  }), { ...options, signal: options.signal ?? request.config?.abortSignal });
+    });
+    } catch (error) { await reservation?.finish(); throw error; }
+    // Also runs on late completion after cancellation; durable breach reporting
+    // is awaited before any successful response can reach the caller.
+    await reservation?.finish(response);
+    return response;
+  }, { ...options, signal: options.signal ?? request.config?.abortSignal });
 }

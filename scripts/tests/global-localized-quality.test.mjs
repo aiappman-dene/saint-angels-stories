@@ -2,14 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { GoogleGenAI } from '@google/genai';
 import { STORY_LANGUAGES, countContentWords, hasPairedStoryDialogue, pairedSpeechSpans } from '../../public/modules/story-locale.js';
 import { scoreLocalizedStoryQuality, requestedStoryCompanions } from '../../services/localized-story-quality.js';
 import { createNarrativeBlueprint, formatNarrativeBlueprint, validateNarrativeBlueprint, normalizeChapterSummary, createStorySectionBudgets, storyLengthUnit } from '../../services/narrative-engine.js';
 import { normalizeStoryResult, generateStory, GEMINI_MODEL } from '../../services/ai-service.js';
-import { REQUIRED_STORY_MODEL, STORY_GEMINI_MODEL, criticStory, normalizeCritic } from '../../services/story-quality-passes.js';
+import { REQUIRED_STORY_MODEL, STORY_GEMINI_MODEL, STORY_HELPER_MODEL, criticStory, normalizeCritic } from '../../services/story-quality-passes.js';
 import { assessNarrativeQuality } from '../../services/story-narrative-quality.js';
 import { buildStoryMemoryContext } from '../../services/story-memory.js';
+
+const { GoogleAuth } = createRequire(import.meta.resolve('@google/genai'))('google-auth-library');
+test.beforeEach(t => {
+  t.mock.method(globalThis, 'fetch', () => { throw new Error('NETWORK_FORBIDDEN'); });
+  t.mock.method(GoogleAuth.prototype, 'getRequestHeaders', async () => { throw new Error('LIVE_AUTH_FORBIDDEN'); });
+  t.mock.method(GoogleAuth.prototype, 'getApplicationDefaultAsync', async () => { throw new Error('ADC_DISCOVERY_FORBIDDEN'); });
+});
 
 // Native-language unit fixtures, not generated or independently judged stories.
 // Repeating these short passages calibrates deterministic counts only. No test
@@ -209,7 +217,7 @@ test('summary cap is locale-aware, retains complete fitting sentences, and does 
     assert.ok(result.heroState.powers.includes('power-0')); assert.ok(result.heroState.powers.includes('power-99'));
     assert.ok(result.heroState.inventory.includes('item-99')); assert.ok(result.heroState.visitedRealms.includes('realm-99'));
     assert.ok(result.heroState.usedSeedIds.includes('seed-99'));
-    assert.equal(buildStoryMemoryContext({ everlastingStory: true, heroState: prior, rollingSummary }).rollingSummary, rollingSummary.trim());
+    assert.equal(buildStoryMemoryContext({ everlastingStory: true, heroState: prior, rollingSummary }).rollingSummary, rollingSummary.trim().slice(0, 800));
   }
   const segmenter = Intl.Segmenter;
   try {
@@ -238,15 +246,16 @@ test('English narrative retained companion names are hard requirements and inter
   // English semantic checks are not claimed as a native-language semantic scorer.
 });
 
-test('prose and critic default together to Gemini 3.5 without environment and make no availability probe', () => {
-  const env = { ...process.env }; delete env.GEMINI_MODEL;
-  const output = spawnSync(process.execPath, ['--input-type=module', '-e', "import {GEMINI_MODEL} from './services/ai-service.js'; import {STORY_GEMINI_MODEL, REQUIRED_STORY_MODEL} from './services/story-quality-passes.js'; console.log(JSON.stringify([GEMINI_MODEL, STORY_GEMINI_MODEL, REQUIRED_STORY_MODEL]));"], { cwd: new URL('../..', import.meta.url), env, encoding: 'utf8' });
-  assert.equal(output.status, 0, output.stderr); assert.deepEqual(JSON.parse(output.stdout.trim()), ['gemini-3.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash']);
-  assert.equal(REQUIRED_STORY_MODEL, 'gemini-3.5-flash'); assert.equal(GEMINI_MODEL, STORY_GEMINI_MODEL);
+test('writer defaults to Pro and helpers to Flash Lite without environment or availability probes', () => {
+  const env = { ...process.env }; delete env.GEMINI_MODEL; delete env.GEMINI_HELPER_MODEL;
+  const output = spawnSync(process.execPath, ['--input-type=module', '-e', "globalThis.fetch = () => { throw Error('NETWORK_FORBIDDEN'); }; const {GEMINI_MODEL} = await import('./services/ai-service.js'); const {STORY_GEMINI_MODEL, REQUIRED_STORY_MODEL, STORY_HELPER_MODEL} = await import('./services/story-quality-passes.js'); console.log(JSON.stringify([GEMINI_MODEL, STORY_GEMINI_MODEL, REQUIRED_STORY_MODEL, STORY_HELPER_MODEL]));"], { cwd: new URL('../..', import.meta.url), env, encoding: 'utf8' });
+  assert.equal(output.status, 0, output.stderr); assert.deepEqual(JSON.parse(output.stdout.trim()), ['gemini-3.1-pro-preview', 'gemini-3.1-pro-preview', 'gemini-3.1-pro-preview', 'gemini-3.5-flash-lite']);
+  assert.equal(REQUIRED_STORY_MODEL, 'gemini-3.1-pro-preview'); assert.equal(GEMINI_MODEL, STORY_GEMINI_MODEL);
+  assert.equal(STORY_HELPER_MODEL, 'gemini-3.5-flash-lite');
   for (const file of ['../../services/ai-service.js', '../../services/story-quality-passes.js']) assert.doesNotMatch(fs.readFileSync(new URL(file, import.meta.url), 'utf8'), /gemini-2\.5/u);
 });
 
-test('intercepted native repair and critic requests carry locale budgets, names and selected 3.5 model', async t => {
+test('intercepted native repair and critic requests carry locale budgets, names and Flash Lite helper config', async t => {
   const keys = ['GOOGLE_CLOUD_PROJECT', 'GCP_PROJECT_ID', 'GEMINI_API_KEY', 'GOOGLE_API_KEY'];
   const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   process.env.GOOGLE_CLOUD_PROJECT = 'offline-localized-repair'; delete process.env.GEMINI_API_KEY; delete process.env.GOOGLE_API_KEY;
@@ -261,7 +270,10 @@ test('intercepted native repair and critic requests carry locale budgets, names 
     response = { sections: draft.sections };
     const result = await generateStory({ runtimeContext: { storyInputs: { ...inputs, qualityRepair: { ...draft, repairKind: 'length', rewriteScenes: [1, 2, 3, 4, 5] } } } });
     assert.deepEqual(result.sections, draft.sections);
-    const request = requests.at(-1); assert.equal(request.model, GEMINI_MODEL);
+    const request = requests.at(-1); assert.equal(request.model, STORY_HELPER_MODEL);
+    assert.deepEqual(Object.keys(request.config.responseSchema.properties), ['sections']);
+    assert.deepEqual(request.config.thinkingConfig, { thinkingLevel: 'MINIMAL' });
+    assert.equal(request.config.temperature, undefined); assert.equal(request.config.maxOutputTokens, 4096);
     const line = request.contents.split('\n').find(line => line.startsWith('MEASURED SECTION BUDGETS: '));
     const budgets = JSON.parse(line.slice('MEASURED SECTION BUDGETS: '.length).split(']. ')[0] + ']');
     assert.deepEqual(budgets.map(budget => budget.measuredWords), draft.sections.map(section => countContentWords(section, language)));
@@ -272,6 +284,10 @@ test('intercepted native repair and critic requests carry locale budgets, names 
   response = { stakes: 7, pacing: 7, emotionalPayoff: 7, dialogue: 7, originality: 7, weakestScenes: [], specificCritique: 'Intercepted local critic fixture, not semantic judgement.' };
   const judged = await criticStory({ story: candidate('ja').sections.join('\n\n'), language: 'ja', requestContext: { childName: FIXTURES.ja.name, mode: 'family-magic', familyMagic: { enabled: true }, requestedCompanions: [FIXTURES.ja.family] } });
   assert.equal(judged.passed, true); assert.equal(judged.weakestScore, 7); assert.equal(requests.length, 4);
-  assert.equal(requests.at(-1).model, GEMINI_MODEL); assert.ok(requests.at(-1).contents.includes(FIXTURES.ja.family)); assert.ok(requests.at(-1).contents.includes('family-magic'));
+  assert.equal(judged.overallScore, 7);
+  assert.equal(requests.at(-1).model, STORY_HELPER_MODEL); assert.ok(requests.at(-1).contents.includes(FIXTURES.ja.family)); assert.ok(requests.at(-1).contents.includes('family-magic'));
+  assert.ok(requests.at(-1).config.responseSchema.properties.stakes);
+  assert.deepEqual(requests.at(-1).config.thinkingConfig, { thinkingLevel: 'MINIMAL' });
+  assert.equal(requests.at(-1).config.temperature, undefined); assert.equal(requests.at(-1).config.maxOutputTokens, 900);
   assert.equal(normalizeCritic({ ...response, dialogue: 6 }).passed, false);
 });

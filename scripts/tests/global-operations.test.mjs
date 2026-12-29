@@ -11,6 +11,7 @@ import { recoveryShardFor } from "../../services/job-shards.js";
 import { createStoryRecoveryExecutor } from "../../services/story-recovery.js";
 import { assertUid, assertDocumentId, assertOwnedChild } from "../../services/security-contracts.js";
 import { cancelGooglePlayAccountSubscriptions } from "../../services/account-subscriptions.js";
+import { createJobCostReservation } from "../../services/story-cost-budget.js";
 
 // Never import server.js: its boot dispatchers can contact deployed services.
 // Extract unchanged production functions/handlers and supply only local dependencies.
@@ -27,7 +28,7 @@ function functionSource(name) {
 }
 function context(overrides = {}) {
   const logs = [];
-  const c = vm.createContext({ console, crypto, Date, RUNTIME_LIMITS, acquireGenerationSlot, recoveryShardFor, createStoryRecoveryExecutor, assertUid, assertDocumentId, assertOwnedChild, dispatchRecoveredPendingJob: async () => false, INSTANCE_ID: "operations-worker", JOB_LEASE_MS: 45000, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
+  const c = vm.createContext({ console, crypto, Date, RUNTIME_LIMITS, acquireGenerationSlot, recoveryShardFor, createStoryRecoveryExecutor, createJobCostReservation, assertUid, assertDocumentId, assertOwnedChild, dispatchRecoveredPendingJob: async () => false, INSTANCE_ID: "operations-worker", JOB_LEASE_MS: 45000, setTimeout, clearTimeout, setInterval, clearInterval, AbortController,
     cancelGooglePlayAccountSubscriptions, googlePlayApi: {}, process: { env: { GOOGLE_PLAY_BILLING_ENABLED: "false" } },
     STAGING_TEST_CREDITS_ENABLED: false, JOBS_COLLECTION: "jobs", USER_RATE_COLLECTION: "userRateLimits",
     USER_LOCKS_COLLECTION: "generationLocks", RUNTIME_ENVIRONMENT: "production", JOB_STALE_MS: 1000,
@@ -195,7 +196,7 @@ emuTest("actual refunds restore every supported bucket exactly once under duplic
 });
 
 emuTest("actual worker safety, quality and timeout failures refund and mark terminal jobs", async db => {
-  for (const error of ["SAFETY_FILTER", "QUALITY_GATE_FAILED", "SERVER_TIMEOUT"]) {
+  for (const error of ["SAFETY_FILTER", "QUALITY_GATE_FAILED", "SERVER_TIMEOUT", "STORY_BUDGET_INFEASIBLE", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT"]) {
     const uid = `owner-${error}`, jobId = `job-${error}`;
     await seedUser(db, uid, { starterCredits: 0 });
     const payload = { storyInputs: { name: "synthetic" }, pipeline: { mode: "sleepy" } };
@@ -301,6 +302,12 @@ test("LOCAL structured logger drops child text, UID, payload and tokens and emit
   assert.equal(lines[0].event, "refund.pending"); assert.equal(lines[1].errorCode, "REFUND_RETRY_REQUIRED");
   assert.equal(lines[0].status, "refundPending"); assert.equal(lines[1].status, "refundPending");
   assert.equal(lines[1].severity, "ERROR"); assert.equal(lines[1].jobId, jobId);
+  for (const errorCode of ["STORY_BUDGET_INFEASIBLE", "STORY_MONTHLY_COST_LIMIT", "STORY_COST_BLOCKED", "STORY_USAGE_ENVELOPE_EXCEEDED"]) {
+    log("[JOBS] generation failed", { jobId, errorCode, child: "Alice" });
+    assert.equal(lines.at(-1).errorCode, errorCode); assert.equal(lines.at(-1).jobId, jobId);
+  }
+  log("[JOBS] generation failed", { jobId, errorCode: "Alice private secret", payload: "private" });
+  assert.equal(lines.at(-1).errorCode, undefined);
   assert.doesNotMatch(JSON.stringify(lines), /Alice|secret|private|uid|Bearer/);
 });
 

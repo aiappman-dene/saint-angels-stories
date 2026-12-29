@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { GoogleGenAI } from "@google/genai";
 import { createStorySeed, generateStory, GEMINI_MODEL, normalizeStoryResult } from "../../services/ai-service.js";
+import { STORY_HELPER_MODEL } from "../../services/story-quality-passes.js";
 import { DREAM_SEED_BANK } from "../../services/dream-seed-bank.js";
 import {
   normalizeCoreCanon as sharedCoreCanon,
@@ -21,6 +23,13 @@ import {
   STORY_MEMORY_LIMITS,
   themeSignature,
 } from "../../services/story-memory.js";
+
+const { GoogleAuth } = createRequire(import.meta.resolve("@google/genai"))("google-auth-library");
+test.beforeEach(t => {
+  t.mock.method(globalThis, "fetch", () => { throw new Error("NETWORK_FORBIDDEN"); });
+  t.mock.method(GoogleAuth.prototype, "getRequestHeaders", async () => { throw new Error("LIVE_AUTH_FORBIDDEN"); });
+  t.mock.method(GoogleAuth.prototype, "getApplicationDefaultAsync", async () => { throw new Error("ADC_DISCOVERY_FORBIDDEN"); });
+});
 
 test("Everlasting hero keeps more than thirty durable powers, items, and realms", () => {
   const prior = normalizeHeroState({
@@ -48,7 +57,7 @@ test("Everlasting hero keeps more than thirty durable powers, items, and realms"
   assert.deepEqual(next.recentRealms, ["old-a", "old-b", "fresh-a", "fresh-b"]);
 });
 
-test("memory projection retains original canon, recent items, and last five chapter digest", () => {
+test("model memory retains original canon, recent items, and last three chapter digests", () => {
   const canon = normalizeCoreCanon({
     coreDream: "become a mapmaker of living skies",
     heroIdentity: "Mara, the patient sky cartographer",
@@ -76,8 +85,8 @@ test("memory projection retains original canon, recent items, and last five chap
   assert.equal(context.coreCanon.coreDream, "become a mapmaker of living skies");
   assert.deepEqual(context.coreCanon.coreItems, ["brass star compass"]);
   assert.ok(context.heroState.activeTraitsOrItems.includes("fresh ribbon map"));
-  assert.equal(context.recentChapters.length, 5);
-  assert.equal(context.recentChapters[0].chapterNumber, 3);
+  assert.equal(context.recentChapters.length, 3);
+  assert.equal(context.recentChapters[0].chapterNumber, 5);
   assert.equal(context.rollingSummary, "A rolling digest of the latest journey.");
 });
 
@@ -167,17 +176,17 @@ test("prompt memory uses shared core plus latest projection without leaking dura
   assert.equal(context.heroState.recentRealms.length, 8);
   assert.equal(context.heroState.activeTraitsOrItems.length, 8);
   assert.equal(context.heroState.usedSeedIds, undefined);
-  assert.equal(context.rollingSummary.length, 1200);
-  assert.equal(context.heroState.continuitySummary.length, 1200);
+  assert.equal(context.rollingSummary.length, 800);
+  assert.equal(context.heroState.continuitySummary.length, 800);
   assert.equal(JSON.stringify(context).includes('"power-0"'), false);
   assert.equal(hero.powers.length, 12051);
 });
 
-test("recent chapters use shared sorted, deduplicated newest-five contract", () => {
+test("model chapter memory is sorted, deduplicated and restricted to newest three", () => {
   const chapters = [7, 1, 5, 2, 6, 3, 4].map((chapterNumber) => ({ chapterNumber, summary: "s".repeat(200), setting: "r".repeat(120), doorwayDiscovery: "d".repeat(200) }));
   chapters.push({ chapterNumber: 7, discoveries: "newest summary", gentleUnresolvedCuriosity: "newest door" });
   const recent = buildStoryMemoryContext({ recentChapters: chapters }).recentChapters;
-  assert.deepEqual(recent.map((chapter) => chapter.chapterNumber), [3, 4, 5, 6, 7]);
+  assert.deepEqual(recent.map((chapter) => chapter.chapterNumber), [5, 6, 7]);
   assert.equal(recent[0].summary.length, 120);
   assert.equal(recent[0].setting.length, 80);
   assert.equal(recent[0].doorwayDiscovery.length, 120);
@@ -281,8 +290,12 @@ test("both planning and prose preserve exact dream and canon companions with bou
   } });
   assert.equal(requests.length, 2);
   for (const request of requests) {
-    assert.equal(request.model, GEMINI_MODEL);
-    assert.equal(request.config.thinkingConfig.thinkingBudget, 0);
+    const isPlanning = !request.config.systemInstruction;
+    assert.equal(request.model, isPlanning ? STORY_HELPER_MODEL : GEMINI_MODEL);
+    assert.equal(request.model, isPlanning ? "gemini-3.5-flash-lite" : "gemini-3.1-pro-preview");
+    assert.deepEqual(request.config.thinkingConfig, { thinkingLevel: isPlanning ? "MINIMAL" : "LOW" });
+    assert.equal(request.config.temperature, undefined);
+    assert.equal(request.config.maxOutputTokens, 4096);
     assert.equal(request.config.responseMimeType, "application/json");
     assert.ok(request.contents.includes("MANDATORY EXACT coreDream / CORE CANON PRIORITY"));
     assert.ok(request.contents.includes(canonFixture().coreDream));
@@ -300,8 +313,8 @@ test("both planning and prose preserve exact dream and canon companions with bou
   const planning = JSON.parse(planningLine.slice("Request context: ".length));
   assert.equal(planning.coreDream, canonFixture().coreDream);
   assert.deepEqual(planning.requestedCompanions, ["Nia"]);
-  assert.equal(planning.rollingSummary.length, 1200);
-  assert.deepEqual(planning.recentChapters.map((chapter) => chapter.chapterNumber), [8, 9, 10, 11, 12]);
+  assert.equal(planning.rollingSummary.length, 800);
+  assert.deepEqual(planning.recentChapters.map((chapter) => chapter.chapterNumber), [10, 11, 12]);
   assert.ok(planning.heroState.powers.length <= 8);
   assert.ok(planning.heroState.inventory.length <= 8);
   assert.ok(planning.usedSeedIds.length <= 32);

@@ -8,7 +8,7 @@ import { RUNTIME_LIMITS } from '../../config/runtime-limits.js';
 
 const section = index => `Dimitrie chose a path because the compass needed testing. ${Array.from({ length: 156 }, (_, i) => `detail-${index}-${i}`).join(' ')}. Dimitrie returned home to sleep.`;
 const draft = () => ({ title: 'La boussole de Dimitrie', sections: Array.from({ length: 5 }, (_, i) => section(i)), storyBible: {}, beatSheet: [] });
-const goodCritic = { passed: true, weakestScore: 8, stakes: 8, pacing: 8, emotionalPayoff: 8, dialogue: 8, originality: 8, weakestScenes: [] };
+const goodCritic = { passed: true, weakestScore: 9, overallScore: 9, stakes: 9, pacing: 9, emotionalPayoff: 9, dialogue: 9, originality: 9, weakestScenes: [] };
 const memory = { coreCanon: { coreCompanions: ['Luna'] } };
 const inputs = { name: 'Dimitrie', age: 7, language: 'fr', everlastingStory: true, requestedCompanions: ['Rowan'], familyMagic: { enabled: true, familyMembers: [{ name: 'Mum' }], childParticipants: [{ name: 'Sophia' }] }, recurring_character: 'Pip' };
 
@@ -24,6 +24,15 @@ test('worker passes authoritative memory and five actual sections into the local
   assert.equal(observed.request.name, 'Dimitrie');
   assert.deepEqual(Array.from(observed.options.sections), draft().sections);
   assert.equal(observed.options.safe, true);
+});
+test('a passed critic without a finite mean cannot bypass the conditional polish decision', async () => {
+  for (const overallScore of [undefined, NaN, Infinity]) {
+    const h = createPipelineContext({ generateGeminiStory: async () => draft(), applyPostProcessing: async ({ story }) => ({ story }),
+      scoreLocalizedStoryQuality: () => ({ score: 8, passed: true, reasons: [] }),
+      criticStory: async () => ({ ...goodCritic, overallScore }),
+    });
+    await assert.rejects(h.run(inputs), /QUALITY_GATE_FAILED/);
+  }
 });
 test('worker critic receives complete selected family, explicit, recurring and authoritative canonical companions', async () => {
   let context;

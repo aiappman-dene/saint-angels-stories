@@ -239,7 +239,12 @@ test('actual service/deploy plans use immutable prebuilt images, min0, strict se
       assert.equal(vars.REQUIRE_APP_CHECK, 'true');
       assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false');
       assert.equal(vars.GOOGLE_PLAY_RTDN_ENABLED, 'false');
-      assert.equal(vars.GEMINI_MODEL, 'gemini-3.5-flash');
+      assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
+      assert.equal(vars.GEMINI_MODEL, 'gemini-3.1-pro-preview');
+      assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
+      assert.equal(vars.AI_STORY_MAX_GBP, '0.0215');
+      assert.equal(vars.AI_GBP_PER_USD, '0.85');
+      assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
       assert.equal(vars.WORKER_OIDC_AUDIENCE, c.environments[environment].workerUrl);
       assert.equal(vars.WORKER_OIDC_SERVICE_ACCOUNT, c.environments[environment].taskServiceAccount);
     }
@@ -278,9 +283,19 @@ test('actual local plan entrypoints need no auth and invoke zero cloud/build too
     assert.deepEqual(Object.keys(plan), ['staging', 'production']);
     for (const environment of Object.keys(plan)) {
       assert.equal(JSON.parse(readFileSync(join(output, `${environment}-scheduler.json`), 'utf8')).length, 129);
-      const vars = JSON.parse(readFileSync(join(output, `${environment}-worker-env.json`), 'utf8'));
-      assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false');
-      assert.equal(vars.GOOGLE_PLAY_RTDN_ENABLED, 'false');
+      for (const role of ['api', 'worker']) {
+        const vars = JSON.parse(readFileSync(join(output, `${environment}-${role}-env.json`), 'utf8'));
+        assert.equal(vars.GOOGLE_PLAY_BILLING_ENABLED, 'false');
+        assert.equal(vars.GOOGLE_PLAY_RTDN_ENABLED, 'false');
+        assert.equal(vars.REQUIRE_AUTH_FOR_AI_ROUTES, 'true');
+        assert.equal(vars.REQUIRE_APP_CHECK, 'true');
+        assert.equal(vars.GOOGLE_CLOUD_LOCATION, 'global');
+        assert.equal(vars.GEMINI_MODEL, 'gemini-3.1-pro-preview');
+        assert.equal(vars.GEMINI_HELPER_MODEL, 'gemini-3.5-flash-lite');
+        assert.equal(vars.AI_STORY_MAX_GBP, '0.0215');
+        assert.equal(vars.AI_GBP_PER_USD, '0.85');
+        assert.equal(vars.AI_PRICE_VALID_UNTIL, '2027-01-26');
+      }
     }
   }
 });

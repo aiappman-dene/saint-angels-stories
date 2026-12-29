@@ -21,13 +21,25 @@ Each environment accepts `queueShardCount` from1 through64, default1, passed to 
 
 ## Private-worker integration
 
-The image serves the API and private worker. Both environments set `NODE_ENV=production`; `APP_ENV` and `STORY_ENVIRONMENT` distinguish their data and queues. API role is `staging` or `api`; workers always use `SERVICE_ROLE=worker`. Strict Auth/App Check and Gemini3.5 remain enabled. Worker Cloud Run HTTP concurrency is3 with a180-second timeout. API concurrency is40 with a195-second timeout. CPU is request-throttled and both service/revision minimums are0.
+The image serves the API and private worker. Both environments set `NODE_ENV=production`; `APP_ENV` and `STORY_ENVIRONMENT` distinguish their data and queues. API role is `staging` or `api`; workers always use `SERVICE_ROLE=worker`. Strict Auth/App Check remains enabled. The model and estimated-budget settings below apply to both roles. Worker Cloud Run HTTP concurrency is3 with a180-second timeout. API concurrency is40 with a195-second timeout. CPU is request-throttled and both service/revision minimums are0.
 
 The parent integrates `POST /internal/recovery/run` and `/internal/recovery/replay` on the private worker. Tokens must match `RECOVERY_OIDC_AUDIENCE` exactly, with a trusted Google issuer and verified service-account email. Run requires `RECOVERY_OIDC_SERVICE_ACCOUNT`. Replay instead requires the distinct `RECOVERY_REPLAY_SERVICE_ACCOUNT`, so Scheduler cannot replay archives. Outer Cloud Run IAM remains enforced.
 
 Scheduler request JSON is `{environment, executor, recoveryShard, limit:20}`. `executor` is `story-recovery` or `billing-outbox`; `recoveryShard` is an integer0..63. A separate snapshot job sends `{environment, executor:'queue-snapshot', limit:20}` without `recoveryShard`. The private route requires exactly `limit:20` for all three executors. Each environment has128 independent shard executors and one snapshot job, every five minutes. This has recurring Scheduler, Run, logging and database cost; review and approve it explicitly. No in-process interval is relied on at min0. Billing executors must safely no-op while billing is disabled. Job retries and overlapping HTTP retries require application leases/idempotency.
 
 Cloud Tasks has no native dead-letter queue. No `*-dlq` queue is created. Terminal handling is the application's durable archive, refund/finalization reconciliation and operator-only replay. Default single-queue IDs remain `story-generation-staging` and `story-generation-production`. With multiple shards the environment pool is named `story-generation-<environment>-00` through its zero-padded last index, with task-level worker URLs and configured OIDC identity. Queue-pool sharding is separate from the64 durable recovery shards and does not change the snapshot completeness contract. Existing paused/disabled queues or Scheduler jobs fail apply rather than being resumed silently.
+
+## Model defaults and estimated story budget
+
+`serviceEnvironment` spreads `STORY_BUDGET_ENV` from `config/story-budget.js` into both API and worker plans. The primary model is configurable through `GEMINI_MODEL`, defaulting to `gemini-3.1-pro-preview` at the `global` location. `GEMINI_HELPER_MODEL` defaults to `gemini-3.5-flash-lite` for planning, critic, repair and polish. Gemini 2.5 Pro retired on 20 October 2026; it is not a fallback.
+
+The current documented Pro preview standard rate is USD $2 input and $12 output per million tokens. The helper rate is USD $0.30 input and $2.50 output per million tokens. Model availability and prices require a fresh official review before any future approved use.
+
+The fixed planning values are `AI_STORY_MAX_GBP=0.0215`, `AI_GBP_PER_USD=0.85` and `AI_PRICE_VALID_UNTIL=2027-01-26`. The GBP-per-USD value is an explicit budgeting estimate, not market FX or a provider GBP invoice rate. The validity date is a review deadline, not spending approval; all actual-date, owner-budget, exact-source and non-synthetic proof gates remain required.
+
+**Budget blocker:** the worst-case allowance of 4,096 Pro output tokens alone costs an estimated `4096 × $12 / 1,000,000 × 0.85 = £0.0417792`. That exceeds the £0.0215 cap before any input tokens or helper work. The current allowance cannot be pre-authorized under this cap. Keep provider calls blocked; no live generation was used to assess this change.
+
+The cap does not establish book-quality output. Quality and critic evidence remain future gates. No cost for 30 accepted stories is established: failed attempts and retries also consume paid tokens and require full accounting before such a claim.
 
 ## Queue age and freshness
 
