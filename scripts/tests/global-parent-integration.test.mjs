@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { createPipelineContext } from '../test-helpers/active-story-pipeline.mjs';
 import { RUNTIME_LIMITS } from '../../config/runtime-limits.js';
 
@@ -81,4 +82,19 @@ test('clean debug builds require matching existing native Firebase registration 
   assert.match(workflow, /Remove generated native Firebase configuration\n        if: always\(\)/);
   assert.match(native, /FirebaseApp\.getInstance\(\)\.getOptions\(\)\.getProjectId\(\)/);
   assert.match(native, /FirebaseApp\.getInstance\(\)\.getOptions\(\)\.getApplicationId\(\)/);
+});
+
+test('clean-checkout Android assets include all tracked licensed font faces and no blanket public ignore', () => {
+  const root = new URL('../../', import.meta.url);
+  const ignore = fs.readFileSync(new URL('android/.gitignore', root), 'utf8');
+  assert.doesNotMatch(ignore, /^\s*\/?app\/src\/main\/assets\/public\/?\s*$/m);
+  for (const name of ['Regular.woff2', 'Bold.woff2', 'Italic.woff2', 'BoldItalic.woff2', 'OFL.txt']) {
+    const relative = `android/app/src/main/assets/public/assets/fonts/OpenDyslexic-${name}`;
+    assert.deepEqual(fs.readFileSync(new URL(relative, root)), fs.readFileSync(new URL(`public/assets/fonts/OpenDyslexic-${name}`, root)));
+    // Source ZIPs can be tested without Git metadata; actual CI checkouts must
+    // also prove the files are in Git, not just a previous local sync output.
+    if (fs.existsSync(new URL('.git', root))) {
+      assert.equal(execFileSync('git', ['ls-files', '--error-unmatch', '--', relative], { cwd: root, encoding: 'utf8' }).trim(), relative);
+    }
+  }
 });
