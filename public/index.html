@@ -70,7 +70,10 @@
         <p id="everlastingSetupChild" class="everlasting-setup-child"></p>
         <p class="everlasting-setup-question" data-i18n="create_hint">What should the story be about tonight?</p>
         <label class="sr-only" for="everlastingInterestInput" data-i18n="interests_placeholder">Interests</label>
-        <input id="everlastingInterestInput" class="text-input" type="text" maxlength="160" data-i18n-ph="interests_placeholder" placeholder="Interests (e.g. dinosaurs, fairies, space)" autocomplete="off" />
+        <div class="everlasting-idea-row">
+          <input id="everlastingInterestInput" class="text-input" type="text" maxlength="160" data-i18n-ph="interests_placeholder" placeholder="Interests (e.g. dinosaurs, fairies, space)" autocomplete="off" />
+          <button id="inspireDreamButton" type="button" class="sg-chip" data-i18n="my_idea" data-i18n-aria="my_idea" aria-label="My Idea">✏️ My Idea</button>
+        </div>
         <p class="everlasting-setup-hint" data-i18n="add_child_hint">Stories are personalised to their age, interests, and appearance.</p>
         <div class="everlasting-setup-worlds">
           <button type="button" class="sg-chip everlasting-world-choice" data-world="toyland" data-i18n="world_toyland">Toyland</button>

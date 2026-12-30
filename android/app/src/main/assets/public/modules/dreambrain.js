@@ -296,7 +296,7 @@ function customWorldFor(dream) {
   const text = normalText(dream).replace(/[^a-z\s]/gu, ' ');
   const has = phrase => new RegExp(`\\b(?:${phrase})\\b`, 'u').test(text);
   const role = text.match(/\b(?:being|become|becoming|am)\s+(?:a|an)\s+([a-z]+)/u)?.[1];
-  if (role && !/^(?:magician|wizard|astronaut|superhero|baker|vet|veterinarian|pirate|knight|captain|dragon|unicorn|giant|hero)$/u.test(role)) return { category: HERO, kind: 'custom' };
+  if (role && !/^(?:magician|wizard|astronaut|superhero|baker|vet|veterinarian|horse|pirate|knight|captain|dragon|unicorn|giant|hero)$/u.test(role)) return { category: HERO, kind: 'custom', dream };
   if (has('magician|magicians|stage magic')) return { category: HERO, kind: 'magician' };
   if (has('superhero|superheroes|super hero')) return { category: HERO, kind: 'superhero' };
   if (has('driving|drive|racing|fast car|race car|cars')) return { category: HERO, kind: 'driving-fast-car' };
@@ -305,7 +305,7 @@ function customWorldFor(dream) {
   if (has('horse|horses|pony|ponies')) return { category: HERO, kind: 'horse' };
   if (has('pirate|pirates|blackbeard|sailing|galleon') && has('dinosaur|dinosaurs')) return { category: PIRATE, kind: 'pirate-dinosaur' };
   if (has('space|spaceship|starship|astronaut|astronauts|rocket|planet') && has('dinosaur|dinosaurs')) return { category: SPACE, kind: 'space-dinosaur' };
-  if (has('jungle|rainforest|safari')) return { category: SEA, kind: 'jungle' };
+  if (has('jungle|rainforest|safari')) return { category: HERO, kind: 'custom', dream };
   const matches = [
     ['wizard|wizards', MYTH, 'wizard-clock'], ['dragon|dragons', MYTH, 'dragon-bells'],
     ['griffin|griffins|gryphon', MYTH, 'griffin-atlas'], ['phoenix|phoenixes', MYTH, 'phoenix-bridge'],
@@ -321,7 +321,7 @@ function customWorldFor(dream) {
   ];
   for (const [words, category, coreId] of matches) if (has(words)) return { category, coreId };
   if (has('dinosaur|dinosaurs')) return { category: SEA, kind: 'living-dinosaur' };
-  return { category: HERO, kind: 'custom' };
+  return { category: HERO, kind: 'custom', dream };
 }
 // Public interest is not a checklist: choose only a fitting native core, not all
 // tagged creatures. Closed concepts and their canonical labels remain unchanged.
@@ -351,13 +351,27 @@ const CUSTOM_WORLDS = {
   'living-dinosaur': ['living-dinosaur-valley', ['expedition camp', 'fern river trail', 'dinosaur nesting meadow'], 'Dee the field guide', 'observe the living herd respectfully', 'mistaken herd map', "follow yesterday's tracks", 'discover a living dinosaur herd', 'Living tracks connect camp, river and meadow; the child replots while giving animals space.'],
   custom: ['custom-dream-world', ["dream's departure place", "adjoining journey path", "dream's destination"], 'a dream-native companion', 'help achieve the exact dream', 'a dream-relevant obstacle', 'arise from the same goal', 'realise the exact primary dream', 'Invent freely from the exact dream, not a seed plot; connect its places and earn its own goal.'],
 };
+function dynamicCustomWorld(dream) {
+  const cleanDream = boundedText(dream, 70) || 'a wondrous new dream';
+  return [
+    `world-of-${normalText(cleanDream).replace(/[^a-z0-9]+/gu, '-').slice(0, 40) || 'wonder'}`,
+    [`the gateway to ${cleanDream}`, `the inner trail of ${cleanDream}`, `the heart of ${cleanDream}`],
+    'a dream-native companion',
+    `help achieve the dream: ${cleanDream}`,
+    'a dream-native challenge or rival',
+    'guard the final discovery fairly',
+    `fulfil the exact dream: ${cleanDream}`,
+    `Build every scene, character, power and obstacle exclusively from "${cleanDream}" (reimagining any trademarked brand into an original child-safe hero world). Connect the three locations physically through cause and effect.`,
+  ];
+}
 function customBlueprint(selection) {
-  const [primaryWorld, route, guide, motive, opposition, oppositionMotive, goal, causalRule] = CUSTOM_WORLDS[selection.kind];
+  const [primaryWorld, route, guide, motive, opposition, oppositionMotive, goal, causalRule] =
+    selection.kind === 'custom' ? dynamicCustomWorld(selection.dream) : CUSTOM_WORLDS[selection.kind];
   const cohesion = freezeCohesion({ primaryWorld, route,
     supportingCast: [{ role: 'guide', character: guide, motive }, { role: 'opposition', character: opposition, motive: oppositionMotive }], causalRule });
   return { seedId: '', category: selection.category, setting: primaryWorld.replace(/-/gu, ' '),
     coreAdventure: selection.kind === 'custom'
-      ? 'Realise the exact primary dream; derive a living journey, goal and opposition from it. Never replace it with an unrelated seed plot.'
+      ? `Realise the exact primary dream ("${boundedText(selection.dream, 90)}"); derive a living journey, goal and opposition strictly from it. Never replace it with an unrelated seed plot.`
       : `The child will ${goal}; meet a willing companion, follow the connected route, rethink an earlier clue and earn the shared success.`,
     worldRule: causalRule, twist: TWISTS[0],
     victory: `The child uses an earlier discovery to ${goal}; the companions celebrate an earned, safe success.`,
@@ -570,7 +584,9 @@ export function buildDreamAdventure({
         causalRule: custom.cohesion.causalRule });
       custom.worldRule = custom.cohesion.causalRule;
     }
-    blueprint = proceduralBlueprint(category, used, excluded, random, [custom]);
+    blueprint = selection?.kind === 'custom'
+      ? Object.freeze({ ...custom, seedId: `custom-v1-${normalText(selection.dream).replace(/[^a-z0-9]+/gu, '-').slice(0, 48) || 'wonder'}` })
+      : proceduralBlueprint(category, used, excluded, random, [custom]);
   }
   const primaryDream = dream || (concept
     ? `A dream about ${concept.tags.map(tag => TAXONOMY.get(tag).label).join(', ')}.`
@@ -634,4 +650,28 @@ export function formatDreamAdventure(adventure) {
     output = render();
   }
   return output;
+}
+
+const DREAM_IDEA_STARTERS = Object.freeze([
+  ['Exploring Ancient Egypt', 'inside a sunlit desert pyramid', 'to decode the pharaoh’s star-clock'],
+  ['Flying with wind-wings', 'high above a floating cloud archipelago', 'to guide a lost flock of phoenixes home'],
+  ['Leading a five-colour Crystal Ranger team', 'across a storm-lit mountain outpost', 'to unite five elemental badges and calm the sky'],
+  ['Travelling through a pocket-watch time portal', 'into a clockwork medieval observatory', 'to fix a mixed-up timeline before sundown'],
+  ['Shrinking to the size of a ladybird', 'inside a giant backyard rainforest', 'to rescue a trapped bumblebee before dusk'],
+  ['Steering a Viking dragon-ship', 'through a shimmering northern-lights fjord', 'to find a hidden ice-harbour'],
+  ['Running a midnight toy-shop rescue', 'among clockwork trains and teddy bears', 'to restart the shopkeeper’s star-clock before sunrise'],
+  ['Piloting a glowing bubble-submarine', 'through an underwater coral palace', 'to map a sunken mermaid library'],
+  ['Riding a friendly woolly mammoth', 'across a sparkling Ice Age valley', 'to reunite a lost calf with its herd'],
+  ['Soaring on a starlight surfboard', 'around a ringed candy-crystal planet', 'to deliver a missing constellation key'],
+  ['Opening an enchanted animal sanctuary', 'in a misty bamboo forest', 'to cure a baby dragon’s silver hiccups'],
+  ['Swinging across jungle canopy bridges', 'above an emerald river valley', 'to unlock a hidden waterfall temple'],
+]);
+
+export function generateDreamIdea(random = Math.random) {
+  const [role, world, mission] = DREAM_IDEA_STARTERS[chooseIndex(DREAM_IDEA_STARTERS.length, random)];
+  if (chooseIndex(2, random) === 1 && ADVENTURE_BLUEPRINTS.length) {
+    const blueprint = ADVENTURE_BLUEPRINTS[chooseIndex(ADVENTURE_BLUEPRINTS.length, random)];
+    return `${blueprint.coreAdventure.split(';')[0]} in ${blueprint.setting}`;
+  }
+  return `${role} ${world} ${mission}`;
 }

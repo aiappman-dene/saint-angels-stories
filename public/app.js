@@ -51,6 +51,7 @@ import { renderLibrary, saveStoryToLibrary, saveCurrentStoryToLibrary, deleteFro
 import { signup, login, logout as authLogout, resetPassword, sendPhoneCode, verifyPhoneCode, deleteAccount, closeDeleteModal, confirmDeleteAccount } from './modules/auth.js?v=20261209f';
 import { getSelectedChild, selectChild, createRandomChild, buildPersonalWorld, enrichInterestsWithContext, getSiblingsFor, renderHeroSiblings, getTickedHeroSiblings, updateHeroSeriesLabel, resetHeroSeries, advanceHeroSeries, getChildEditIndex, setEditMode, clearChildForm, cancelEditChild, saveChild, loadChildren, saveContinuationToFirestore, clearContinuationFromFirestore, saveEverlastingThread, setEverlastingThreadPaused, resetEverlastingThread, deleteEverlastingThread, appearancePrompt, configure as configureChildren } from './modules/children.js?v=20261209f';
 import { configureProfileLocalization, displayProfileInterests, translatePrivateText } from './modules/profile-localization.js?v=20261209f';
+import { generateDreamIdea } from './modules/dreambrain.js';
 
 // =============================================================================
 // APP CONFIGURATION
@@ -336,6 +337,15 @@ window.addEventListener("storage", (event) => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+  const inspireDreamButton = document.getElementById('inspireDreamButton');
+  const everlastingInterestInput = document.getElementById('everlastingInterestInput');
+  if (inspireDreamButton && everlastingInterestInput) {
+    inspireDreamButton.addEventListener('click', () => {
+      everlastingInterestInput.value = generateDreamIdea();
+      everlastingInterestInput.dispatchEvent(new Event('input', { bubbles: true }));
+      everlastingInterestInput.focus();
+    });
+  }
   const dyslexiaToggle = document.getElementById('dyslexiaToggle');
   const neuroToggle = document.getElementById('neuroToggle');
   const readingToggle = document.getElementById("readingModeToggle");

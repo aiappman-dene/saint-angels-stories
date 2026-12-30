@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createPipelineContext } from '../test-helpers/active-story-pipeline.mjs';
 import { buildDreamAdventure, DREAMBRAIN_POLICY_VERSION } from '../../public/modules/dreambrain.js';
+import { buildEndlessEverlastingRequest } from '../../public/modules/everlasting-engine.js';
 import { normalizeStoryResult } from '../../services/ai-service.js';
 import { normalizeCritic } from '../../services/story-quality-passes.js';
 
@@ -66,4 +67,41 @@ test('active server uses Dreambrain, never the old framework system prompt or bl
   assert.doesNotMatch(source, /getLockedSystemPrompt|STORY_SYSTEM_PROMPT/);
   assert.doesNotMatch(source, /applyBedtimeSoftness\(/);
   assert.match(source, /systemPrompt: DREAMBRAIN_SYSTEM_PROMPT/);
+});
+
+test('custom dreams stay strictly coherent and continue through Everlasting Night 1 to Night 2', () => {
+  const dreams = [
+    ['exploring Ancient Egypt', /world-of-exploring-ancient-egypt/u],
+    ['flying above the clouds', /world-of-flying-above-the-clouds/u],
+    ['being a team of crystal rangers', /world-of-being-a-team-of-crystal-rangers/u],
+    ['exploring a living jungle', /jungle/iu],
+  ];
+  for (const [dream, worldPattern] of dreams) {
+    const adventure = buildDreamAdventure({ customDream: dream, age: 7, random: () => 0 });
+    assert.equal(adventure.primaryDream, dream);
+    assert.match(adventure.cohesion.primaryWorld, worldPattern);
+    assert.equal(adventure.cohesion.route.length, 3);
+    assert.ok(adventure.cohesion.route.every(place => place.includes('gateway') || place.includes('trail') || place.includes('heart') || /jungle|river|canopy|waterfall|temple/iu.test(place)));
+    assert.match(adventure.cohesion.causalRule, /cause|connect|route|Exact dream goal first/iu);
+    assert.doesNotMatch(adventure.cohesion.primaryWorld, /dragon|pirate|space|toyland|random/iu.test(dream) ? /$^/u : /(?:^|-)unrelated(?:-|$)/u);
+
+    const child = { id: `child-${dream.length}`, name: 'Dimitrie', age: 7 };
+    const nightOne = buildEndlessEverlastingRequest({
+      child,
+      rawThread: { coreDream: dream, currentWorld: adventure.cohesion.primaryWorld, cohesion: adventure.cohesion },
+      dreamInput: dream,
+    });
+    assert.equal(nightOne.chapterNumber, 1);
+    assert.equal(nightOne.coreDream, dream);
+    assert.equal(nightOne.currentWorld, adventure.cohesion.primaryWorld);
+    const nightTwo = buildEndlessEverlastingRequest({
+      child,
+      rawThread: { ...nightOne, chapterCount: 1, lastCliffhanger: 'The next route clue appears.', cohesion: adventure.cohesion },
+      savedContinuation: { childId: child.id, summary: 'The first route was completed.' },
+    });
+    assert.equal(nightTwo.chapterNumber, 2);
+    assert.equal(nightTwo.coreDream, dream);
+    assert.equal(nightTwo.currentWorld, adventure.cohesion.primaryWorld);
+    assert.match(nightTwo._seriesContextOverride, /Primary world|connected/iu);
+  }
 });

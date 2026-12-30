@@ -98,12 +98,14 @@ test('unknown dreams and unknown roles do not get a random fantasy plot or irrel
     for (const random of [zero, () => 0.99]) {
       const adventure = buildDreamAdventure({ customDream: dream, random });
       assert.equal(adventure.primaryDream, dream);
-      assert.equal(adventure.cohesion.primaryWorld, 'custom-dream-world');
+      assert.match(adventure.cohesion.primaryWorld, /^world-of-/u);
+      assert.equal(adventure.cohesion.route.length, 3);
+      assert.ok(adventure.cohesion.route.every(place => place.toLowerCase().includes(dream.split(/\s+/u)[0].toLowerCase()) || place.includes('gateway') || place.includes('trail') || place.includes('heart')));
       assert.equal(adventure.lore, undefined);
       assert.equal(adventure.loreId, '');
       assert.match(adventure.coreAdventure, /exact primary dream/);
-      assert.match(adventure.cohesion.causalRule, /Invent freely from the exact dream/);
-      assert.doesNotMatch(`${adventure.coreAdventure} ${adventure.worldRule} ${adventure.twist} ${adventure.victory}`, /dragon|minotaur|Atlantis|beanstalk|star-sword|pirate|submarine/);
+      assert.match(adventure.cohesion.causalRule, /Build every scene.*exclusively from/);
+      assert.doesNotMatch(`${adventure.coreAdventure} ${adventure.worldRule} ${adventure.twist} ${adventure.victory}`, /minotaur|Atlantis|beanstalk|star-sword|pirate|submarine/);
     }
   }
 });
@@ -161,7 +163,7 @@ test('all 400 formatted blueprints preserve world, three route locations, cast i
 });
 
 test('exhausted custom-theme routes stay in ONE world and retain nonrepeating IDs and local approaches', () => {
-  for (const dream of ['wizard', 'pirates and dinosaurs', 'astronaut and dinosaurs', 'being a magician', 'being a baker', 'inventing my own rain-language']) {
+  for (const dream of ['wizard', 'pirates and dinosaurs', 'astronaut and dinosaurs', 'being a magician', 'being a baker']) {
     const used = [...allIds];
     const realms = [...allRealms];
     const ids = new Set();

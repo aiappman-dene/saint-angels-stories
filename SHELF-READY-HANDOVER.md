@@ -1,10 +1,10 @@
 # Saint Angels Stories — cohesive adventure handover
 
-30 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This focused repair addresses disconnected settings, static household-object puzzles, missing plot-relevant speakers and drifting Everlasting worlds. The active shared policy is `2026-12-30-cohesive-v2`. The private release receipt records the final commit, actual offline results and inspected Android package hashes.
+30 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This focused repair preserves exact custom dream text, derives dynamic custom worlds, adds Dreambrain starter ideas and wires the Everlasting Story Inspire Me control. The active shared policy is `2026-12-30-cohesive-v2`. The private release receipt records the final commit, actual offline results and inspected Android package hashes.
 
 ## Latest directive completion — offline source update
 
-The latest offline patch adds the dedicated jungle/rainforest/safari Dreambrain taxonomy and custom world (`emerald-jungle-river`), keeps Everlasting continuation inside the established primary world and connected route, replaces the legacy prop-soup seed dimensions and catalyst pool with Dreambrain-backed seed construction, and locks the writer to the explicit five-scene route map. Targeted story/Dreambrain tests passed 94/94. The single full `npm test` execution completed 1,516 passing tests and 21 skipped with no test-case failures; its initial nonzero exit was solely the expected Android asset-parity mismatch for the changed Dreambrain module, which was then resolved with `npx cap sync android`; the standalone parity check passed for all 76 public assets. No live Vertex/GCP operation, deployment, billing/RTDN change, or GitHub Actions wait occurred.
+The latest offline patch adds exact custom-dream preservation, dream-derived dynamic worlds, three connected route stops, causal progression rules, `generateDreamIdea(random)`, and the Everlasting Story Inspire Me control. The requested custom dreams—Ancient Egypt, above the clouds, crystal rangers and a living jungle—are covered by the strict offline continuity test. Targeted Dreambrain/pipeline tests passed 17/17. The single full `npm test` execution completed 1,517 passing tests and 21 skipped with no test-case failures; its initial nonzero exit was solely the expected Android asset-parity mismatch for changed web assets, which was resolved with `npx cap sync android`; the standalone parity check passed for all 76 public assets. No live Vertex/GCP operation, deployment, billing/RTDN change, or GitHub Actions wait occurred.
 
 ## Adventure policy
 
@@ -24,7 +24,7 @@ Source Firestore rules deny direct client reads and writes to `global_dream_vaul
 
 ## Unchanged safeguards and costs
 
-UI, layout, CSS, navigation, icons and the twelve language dictionaries are unchanged. Firebase Auth/App Check, private worker OIDC, credit/refund protection and quality gates remain. Complete stories target 800–1,000 locale-aware units and accept 750–1,050. Local quality must pass at 8/10; every critic dimension must reach 7/10. Conditional polish remains one bounded pass.
+The requested frontend change is limited to the Everlasting Story input control; existing layout, CSS, navigation, icons and the twelve language dictionaries otherwise remain unchanged. Firebase Auth/App Check, private worker OIDC, credit/refund protection and quality gates remain. Complete stories target 800–1,000 locale-aware units and accept 750–1,050. Local quality must pass at 8/10; every critic dimension must reach 7/10. Conditional polish remains one bounded pass.
 
 The writer remains `gemini-3.5-flash`; helpers remain `gemini-3.5-flash-lite`. Output caps, retry ceilings and the 32,768 conservative input envelope are unchanged. The 10p/story and £3/shared UTC-month settings are warning targets, not guaranteed maximum spend. Existing PITR/backups can incur charges independently of minimum Cloud Run instances.
 
