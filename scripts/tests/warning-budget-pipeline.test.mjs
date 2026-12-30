@@ -91,7 +91,7 @@ async function chargedPipeline(t, f, input, id, { padToCeiling = true } = {}) {
     if (stage === 'planning' || stage === 'writer' || stage === 'polish') {
       const text = `${req.config.systemInstruction || ''}\n${req.contents}`;
       for (const rule of [/minimum quality 8\/10/, /three distinct purposeful choices/, /750–1050/, /unique.*sleep/i,
-        /The only permitted companions are exactly/, /No shouting, screams, crashes, violence/]) assert.match(text, rule);
+        /The only permitted companions are exactly/, /FANTASY SAFETY/, /non-injuring victory/, /No gore, injury, cruelty/, /ADVENTURE PROMISE/]) assert.match(text, rule);
       if (input.everlastingStory && input.coreCanon) {
         assert.ok(text.includes(input.coreCanon.coreDream));
         assert.ok(text.includes(input.coreCanon.heroIdentity));

@@ -279,6 +279,8 @@ test('intercepted native repair and critic requests carry locale budgets, names 
     assert.deepEqual(budgets.map(budget => budget.measuredWords), draft.sections.map(section => countContentWords(section, language)));
     assert.ok(budgets.every(budget => budget.language === language && budget.lengthUnit === storyLengthUnit(language)));
     assert.match(request.config.systemInstruction, /at most 60/u); assert.match(request.config.systemInstruction, /The only permitted companions are exactly \[\]/u);
+    assert.match(request.config.systemInstruction, /never add an unrequested sibling, animal sidekick, guide or rescuer/u);
+    assert.match(request.config.systemInstruction, /rival is not an accompanying helper/u);
     assert.match(request.config.systemInstruction, /Interests are optional/u); assert.match(request.contents, /Never add padding/u);
   }
   response = { stakes: 7, pacing: 7, emotionalPayoff: 7, dialogue: 7, originality: 7, weakestScenes: [], specificCritique: 'Intercepted local critic fixture, not semantic judgement.' };

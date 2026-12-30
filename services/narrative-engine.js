@@ -31,12 +31,15 @@ function list(value) {
 }
 
 /** Build an explicit, inspectable story plan before prose generation. */
-export function createNarrativeBlueprint({ childName = "the child", interests = [], seed = {}, everlastingStory = false, language = "en-GB" } = {}) {
+export function createNarrativeBlueprint({ childName = "the child", interests = [], coreDream = "", seed = {}, everlastingStory = false, language = "en-GB" } = {}) {
   const name = text(childName, 80) || "the child";
   const usableInterests = list(interests).slice(0, 4);
-  const interestInstruction = usableInterests.length
+  const requestedDream = text(coreDream, 240);
+  const interestInstruction = requestedDream
+    ? `Mandatory adventure for ${name}: ${requestedDream}. The role, central challenge and earned payoff drive every beat; random seed details must serve this request, never replace it with an unrelated repair puzzle.`
+    : usableInterests.length
     ? `Optional inspiration for ${name}: ${usableInterests.join(", ")}. Use an interest only when it fits naturally; otherwise let the child solve a fresh, age-appropriate problem through observation, choice, kindness, or skill.`
-    : `Give ${name} one concrete observation or skill that becomes useful to the solution.`;
+    : `Give ${name} an imaginative quest with a concrete goal, a surprising setback and a skill that earns a memorable victory.`;
   return {
     version: 1,
     protagonist: name,
@@ -44,9 +47,9 @@ export function createNarrativeBlueprint({ childName = "the child", interests = 
     interestInstruction,
     seed: {
       setting: text(seed.setting, 180),
-      mechanic: text(seed.mechanic, 180),
-      problem: text(seed.problem, 180),
-      resolution: text(seed.resolution, 180),
+      mechanic: requestedDream ? "Use a power or skill that fits the requested adventure, with a clear limitation." : text(seed.mechanic, 180),
+      problem: requestedDream || text(seed.problem, 180),
+      resolution: requestedDream ? "The child personally overcomes the requested challenge and earns its promised payoff." : text(seed.resolution, 180),
     },
     beats: NARRATIVE_BEATS.map((beat, index) => ({
       index: index + 1,

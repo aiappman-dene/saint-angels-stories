@@ -1,14 +1,15 @@
 import { countContentWords, pairedSpeechSpans } from "../public/modules/story-locale.js";
 
 const COMFORT_WORDS = ["calm", "quiet", "soft", "gentle", "peaceful", "still", "warm", "glow", "moonlight"];
-const PROBLEM_WORDS = ["lost", "missing", "forgot", "couldn't", "could not", "needed", "problem", "unsure", "worried", "puzzle", "clue", "search", "blocked", "broken", "refused", "jammed", "stuck", "tangled", "locked", "cracked"];
-const RESOLUTION_WORDS = ["solved", "returned", "found", "repaired", "shared", "helped", "opened", "restored", "answered", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "worked again", "swung open", "slid open", "melted", "began to thaw"];
+const PROBLEM_WORDS = ["lost", "missing", "forgot", "couldn't", "could not", "needed", "problem", "unsure", "worried", "puzzle", "clue", "search", "blocked", "broken", "refused", "jammed", "stuck", "tangled", "locked", "cracked", "challenge", "rival", "obstacle", "contest", "guarded"];
+const RESOLUTION_WORDS = ["solved", "returned", "found", "repaired", "shared", "helped", "opened", "restored", "answered", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "worked again", "swung open", "slid open", "melted", "began to thaw", "won", "earned", "outsmarted", "overcame", "succeeded"];
 const ACTION_WORDS = ["noticed", "chose", "decided", "asked", "followed", "searched", "examined", "offered", "carried", "made", "tried", "solved", "helped", "found", "returned", "opened", "adjusted", "tested", "repaired", "compared", "measured", "checked", "marked", "traced", "counted", "discovered", "changed", "used", "lifted", "moved", "built", "tied", "turned", "cleared", "loosened", "mended", "fixed", "untangled", "unblocked", "unlocked", "freed", "crossed", "collected", "sorted", "connected", "pressed", "pulled", "pushed", "placed", "fitted", "replaced", "secured", "balanced", "selected", "planned", "drew", "wrote", "read", "listened", "cast", "guided", "held", "slid", "set", "put", "tapped", "nudged", "knelt", "tucked", "steadied"];
+ACTION_WORDS.push("dodged", "flew", "soared", "leapt", "climbed", "steered", "summoned", "outsmarted", "won", "earned", "overcame");
 const TURN_WORDS = ["but", "however", "instead", "when", "although", "because", "then", "finally"];
 const CONSEQUENCE_WORDS = ["so", "therefore", "which meant", "as a result", "that allowed", "after", "until", "allowing", "revealing", "led to", "made it", "this meant"];
 const AUTOMATIC_COMPANIONS = ["parrot", "sleepy otter", "robin", "tortoise", "badger", "fox cub", "patient heron", "mouse librarian", "moth-sized robot", "friendly seal", "squirrel"];
-const CHARACTER_NOUNS = ["sister", "brother", "mother", "father", "mum", "dad", "friend", "keeper", "gardener", "captain", "girl", "boy", "child", "guide", "wizard", "turtle", "parrot", "otter", "robin", "tortoise", "badger", "fox", "heron", "mouse", "robot", "seal", "squirrel"];
-const SUBJECT_VERBS = [...ACTION_WORDS, "watched", "saw", "said", "told", "smiled", "laughed", "waited", "thanked", "stood", "walked", "looked", "nodded", "whispered", "replied", "took", "felt", "stepped", "reached", "leaned", "sat", "realised", "was", "were", "is", "has", "had"];
+const CHARACTER_NOUNS = ["sister", "brother", "mother", "father", "mum", "dad", "friend", "keeper", "gardener", "captain", "girl", "boy", "child", "guide", "wizard", "turtle", "parrot", "otter", "robin", "tortoise", "badger", "fox", "heron", "mouse", "robot", "seal", "squirrel", "dragon", "knight", "rival", "opponent", "judge"];
+const SUBJECT_VERBS = [...ACTION_WORDS, "watched", "saw", "said", "told", "smiled", "laughed", "waited", "thanked", "stood", "walked", "looked", "nodded", "whispered", "replied", "took", "felt", "stepped", "reached", "leaned", "sat", "realised", "was", "were", "is", "has", "had", "became"];
 const SUBJECT_MODIFIERS = "(?:(?:[\\p{L}]+ly|already|also|then|first|next|finally|still|just|had|has|have)\\s+)*";
 
 function countWords(text, language = "en-GB") {
@@ -86,6 +87,7 @@ export function measureChildAgency(text, childName) {
   const childPredicate = new RegExp(`${childPattern}\\s+${SUBJECT_MODIFIERS}(?:${predicatePattern})\\b`, "iu");
   const pronounPredicate = new RegExp(`\\b(he|she)\\s+${SUBJECT_MODIFIERS}(${predicatePattern})\\b`, "giu");
   const otherCharacter = new RegExp(`\\b(?:${CHARACTER_NOUNS.join("|")})\\b`, "giu");
+  const childRole = new RegExp(`${childPattern}\\s+(?:was|is|became)\\s+(?:an?\\s+)?(?:(?:brave|famous|celebrated|young|little|apprentice|mighty)\\s+)*(?:wizard|knight|dragon)\\b`, "giu");
   const nonNames = new Set(["He", "She", "They", "It", "The", "A", "An", "I", "We", "You"]);
   let childReference = false;
   let childPronoun = "";
@@ -101,7 +103,11 @@ export function measureChildAgency(text, childName) {
     // Preserve offsets, and remove the whole child name before looking for
     // other names, including names with spaces, hyphens, or accented letters.
     const unnamedText = sentence.replace(new RegExp(childPattern, "giu"), (match) => " ".repeat(match.length));
-    for (const match of unnamedText.matchAll(otherCharacter)) otherPositions.push(match.index);
+    const ownRoleRanges = [...sentence.matchAll(childRole)].map(match => [match.index, match.index + match[0].length]);
+    for (const match of unnamedText.matchAll(otherCharacter)) {
+      // "Dimitrie was a knight" establishes the child, not a second actor.
+      if (!ownRoleRanges.some(([start, end]) => match.index >= start && match.index < end)) otherPositions.push(match.index);
+    }
     const otherNameMention = /(?<![\p{L}\p{N}_])\p{Lu}[\p{L}]+(?![\p{L}\p{N}_])/gu;
     const sentenceStarters = new Set(["At", "After", "Before", "Because", "But", "When", "While", "Although", "Then", "Finally", "Inside", "Outside", "Beneath", "With", "Without", "Instead", "Together", "Later", "There", "This", "That", "His", "Her", "Their", "Tonight", "Suddenly", "Nearby", "Underfoot", "Just"]);
     for (const match of unnamedText.matchAll(otherNameMention)) {
@@ -207,7 +213,7 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     defects.push("too much sentence-level repetition makes the story feel templated");
   }
 
-  const concreteNouns = (lower.match(/\b(boat|ship|map|key|door|bridge|garden|tower|river|cave|book|bell|lantern|shell|wheel|garden|island|path|star|window|pocket|rope|island)\b/g) || []).length;
+  const concreteNouns = (lower.match(/\b(boat|ship|map|key|door|bridge|garden|tower|river|cave|book|bell|lantern|shell|wheel|garden|island|path|star|window|pocket|rope|island|castle|dragon|wand|armour|spell|treasure)\b/g) || []).length;
   if (words >= 300 && concreteNouns < 4) {
     defects.push("the adventure needs more concrete objects and places for the child to interact with");
   }

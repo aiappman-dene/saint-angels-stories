@@ -43,20 +43,20 @@ export const STORY_SEED_DIMENSIONS = Object.freeze({
     "a lighthouse built from old window panes and seashells",
   ],
   mechanics: [
-    "footsteps make helpful diagrams in dust",
-    "questions become small paper birds until someone listens to them",
-    "forgotten sounds can be folded into useful shapes",
-    "the world changes direction when someone shares a true observation",
-    "objects reveal their purpose only when handled with care",
-    "kind choices add a new colour to the sky",
-    "a promise can be carried from place to place by a breeze",
-    "names spoken gently make hidden doors easier to find",
-    "a tune can mend a pattern but never force it",
-    "each person notices one part of a map that nobody else can see",
-    "the smallest accurate measurement unlocks the largest door",
-    "warmth travels through connected pockets and scarves",
-    "a careful pause lets nearby clues line up",
-    "stories told aloud give ordinary tools one useful extra movement",
+    "a new spell works only when the hero chooses its purpose clearly",
+    "a flying cloak can carry the hero but must rest between flights",
+    "a shield turns a harmless magical challenge into a colourful surprise",
+    "a treasure map reveals its next destination after a brave choice",
+    "a shrinking spell changes the route but cannot solve the whole quest",
+    "a knight's enchanted armour answers courage rather than brute force",
+    "a castle changes shape when the hero discovers its hidden rule",
+    "a borrowed dragon power lasts for only three purposeful uses",
+    "a cloud bridge appears beneath steps taken with a clear plan",
+    "a pirate ship sails through the sky when its captain chooses a star",
+    "a moon gate opens only after the hero earns its silver emblem",
+    "a golden key can open one destination and must be chosen wisely",
+    "an enchanted tournament tests different skills in each round",
+    "a playful illusion reveals a surprising route past an obstacle",
   ],
   sensoryDetails: [
     "the clean smell of rain on warm stone", "pencil shavings and pear skin",
@@ -67,16 +67,16 @@ export const STORY_SEED_DIMENSIONS = Object.freeze({
     "warm bread cooling beside an open window", "the green scent of crushed mint",
   ],
   problems: [
-    "a useful message has lost its final word",
-    "a small collection of sounds has been mixed up",
-    "the safest path is missing from an otherwise complete map",
-    "a patient creature has forgotten what it was waiting for",
-    "three ordinary objects have been placed in the wrong order",
-    "a quiet celebration cannot begin until one overlooked detail is found",
-    "a returning parcel has no address but clearly belongs somewhere",
-    "a new visitor is trying to help without knowing what help is needed",
-    "the place is comfortable but one gentle routine no longer works",
-    "a helpful machine is doing too much and needs a thoughtful question",
+    "the hero must earn a treasure guarded by three different magical challenges",
+    "a rival changes the rules of a friendly flying tournament midway through",
+    "the hero must reach a hidden castle before its moon gate closes",
+    "a newly learned power produces a funny surprise instead of the intended spell",
+    "the hero must recover a royal banner from a moving maze of clouds",
+    "a treasure island moves to a new place whenever the hero approaches",
+    "the hero's first plan unlocks a more interesting challenge rather than the prize",
+    "an enchanted crown can be won only by combining courage with a clever new skill",
+    "the hero must choose which of two magical routes will reach the final challenge",
+    "a legendary reward requires an imaginative solution after the obvious approach fails",
   ],
   sidekicks: [
     "a cartographer moth who draws only what it has genuinely seen",
@@ -93,14 +93,14 @@ export const STORY_SEED_DIMENSIONS = Object.freeze({
     "a squirrel who keeps a notebook of useful mistakes",
   ],
   resolutions: [
-    "by noticing the overlooked clue and choosing a slower, kinder approach",
-    "by inviting the right people to contribute one small part each",
-    "by testing an idea gently, learning from it, and trying again",
-    "by using the child's particular interest as a way to understand the problem",
-    "by asking a precise question and listening all the way to the answer",
-    "by accepting that the solution can be simple without being easy",
-    "by making room for two different ideas to work together",
-    "by returning something borrowed in a better condition than it was found",
+    "by using a newly learned power creatively within its established limit",
+    "by making a brave choice that turns an earlier mistake into an advantage",
+    "by combining two already established skills in a surprising way",
+    "by outsmarting the final challenge without hurting anyone",
+    "by spotting the world's hidden rule and taking a purposeful magical action",
+    "by choosing a clever route that earns the treasure rather than receiving a gift",
+    "by winning the friendly contest through skill and fair play",
+    "by completing the quest personally and enjoying a specific earned reward",
   ],
 });
 
@@ -259,8 +259,9 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const source = runtimeContext.storyInputs || runtimeContext;
   const inputs = { ...source.child, ...source.storyRequest, ...source, language: normalizeContentLanguage(source.language || source.dialect) };
   const fullHeroState = inputs.heroState || inputs.storyMemory?.heroState || {};
-  const authoritativeCanon = normalizeCoreCanon(inputs.coreCanon || inputs.storyMemory?.coreCanon || fullHeroState.coreCanon, { name: inputs.name }, inputs.coreDream || inputs.customIdea);
-  const exactEverlastingDream = inputs.everlastingStory === true ? authoritativeCanon.coreDream : String(inputs.coreDream || inputs.customIdea || "").trim();
+  const requestedDream = String(inputs.coreDream || inputs.customIdea || inputs.childWish || "").trim();
+  const authoritativeCanon = normalizeCoreCanon(inputs.coreCanon || inputs.storyMemory?.coreCanon || fullHeroState.coreCanon, { name: inputs.name }, requestedDream);
+  const exactEverlastingDream = inputs.everlastingStory === true ? authoritativeCanon.coreDream : requestedDream;
   const everlastingWorld = String(inputs.currentWorld || "").trim();
   const everlastingChapter = Number(inputs.chapterNumber || Number(fullHeroState.chapterNumber || 0) + 1);
   const normalizedFullHero = normalizeHeroState(fullHeroState, { coreCanon: authoritativeCanon });
@@ -284,18 +285,19 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
   const narrativeBlueprint = createNarrativeBlueprint({
     childName: inputs.name,
     interests: inputs.interests,
+    coreDream: exactEverlastingDream,
     seed,
     language: inputs.language,
     everlastingStory: inputs.everlastingStory === true,
   });
   const comfortItems = inputs.familyMagic?.comfortItems || inputs.comfortItems || [];
-  const companionContract = `COMPANION CONTRACT (HARD BAN): The child is solo by default. The only permitted companions are exactly ${JSON.stringify(requestedCompanions)}. If this list is empty, the story MUST contain no squirrel, parrot, fox, owl, animal, sibling, parent, guide, helper, traveller, named friend, talking object, or other companion character. Do not introduce a companion in usedSeed, storyBible, beatSheet, dialogue, or any section. Ordinary interests such as pirates, animals, football, or space are not companions and do not authorise inventing one. Any permitted companion must be introduced before acting and must never solve the child's central problem.`;
+  const companionContract = `COMPANION CONTRACT (HARD BAN): The child is the solo hero by default. The only permitted companions are exactly ${JSON.stringify(requestedCompanions)}. Companions are accompanying helpers; never add an unrequested sibling, animal sidekick, guide or rescuer. A plot-relevant fantasy opponent, dragon guarding the requested treasure, or tournament rival is not an accompanying helper; introduce its role clearly and never let it solve the child's quest. Interests do not authorise extra companions. Requested companions are introduced before acting; the child makes the decisive choices.`;
   const speechContract = requestedCompanions.length
     ? "SPOKEN DIALOGUE: Use short, purposeful exchanges with the authorised companions; the child asks, decides and solves. Put each spoken line in paired quotation marks on its own line."
-    : "SOLO SPOKEN DIALOGUE: The child may speak aloud to test an idea, ask a precise self-directed question, or decide the next action. Include a few short, natural spoken lines in paired quotation marks on their own lines. No one answers, no object talks, and no companion is invented. Most of the story remains narration and concrete action, not repeated self-talk.";
+    : "SOLO SPOKEN DIALOGUE: Use brief, lively child-specific speech, including exchanges with a clearly introduced quest opponent when relevant. Never invent an accompanying helper or rescuer to supply dialogue. Prefer concrete action and playful wit over repeated self-directed questions; paired spoken lines stand alone.";
   const everlastingCanonPriority = inputs.everlastingStory === true
     ? `MANDATORY EXACT coreDream / CORE CANON PRIORITY: ${JSON.stringify(storyMemory.coreCanon)}. Exact primary coreDream: ${JSON.stringify(exactEverlastingDream)}. Preserve this Core Canon, including heroIdentity, keyPowers, coreItems, and coreCompanions, in the locked planning and every prose section. This exact dream or role must drive the central plot, choices, obstacles, and payoff tonight. Never replace, dilute, or redirect it with an unrelated random seed, interest, classic tale, or setting. All seed dimensions and the narrative blueprint are secondary texture only and must serve the Core Canon. Include the canon coreCompanions as supporting companions; they never replace the child as hero or solve the central problem.`
-    : "";
+    : exactEverlastingDream ? `MANDATORY REQUESTED ADVENTURE: ${JSON.stringify(exactEverlastingDream)}. Deliver this exact role, main challenge and reward in the Story Bible, beats and prose. A requested wizard must practise and use magic; a requested knight must undertake a heroic quest; a requested dragon challenge and gold must genuinely feature. Never substitute fixing an object or arranging clues for the requested adventure. Seed dimensions are optional supporting texture, never a competing plot.` : "";
   const useClassicTale = inputs.everlastingStory !== true && !exactEverlastingDream && inputs.includeClassicTales !== false && Math.random() < 0.2;
   const fallbackInputs = { ...inputs, coreCanon: authoritativeCanon, heroState: normalizedFullHero, seed, catalyst: seed.setting, comfortItems, recentSeeds };
   if (!isVertexConfigured()) {
@@ -309,14 +311,15 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `Continuity summary: at most 60 ${storyLengthUnit(inputs.language)} in ${inputs.language}, in up to three complete sentences. This is only tonight's compact chapter digest; do not replace or shorten immutable Core Canon or the cumulative rolling ledger.`,
     companionContract, speechContract, everlastingCanonPriority,
     inputs.everlastingStory === true ? `EVERLASTING CONTINUATION: This is exactly Night ${everlastingChapter}. Begin in the established world ${JSON.stringify(everlastingWorld)} when supplied. For Night 2 onward, fulfil the previous doorway ${JSON.stringify(normalizedFullHero.activeCliffhanger)} in the opening, naturally retaining existing powers and items ${JSON.stringify(storyMemory.heroState)}. Then travel onward into the selected fresh realm ${JSON.stringify(seed.setting)} without erasing the established world or inventing a different chapter. End with one safe doorway for the next night, followed by rest.` : "",
-    "Begin with the child's action and one concrete obstacle. The child tests a first idea; its partial result exposes a limitation; the child changes strategy; the child's next choice resolves that obstacle. State the actual results clearly. No convenient rescuer or unexplained instant magic.",
-    `Show ${inputs.name} making at least three distinct purposeful choices in the narration, not merely watching or speaking about possible actions. Use the child's name naturally at important decisions, with concrete actions such as choosing, testing, comparing, adjusting or repairing. Show what each action actually changes. Connect the first test to its result, and the revised choice to its solution, using natural causal language such as 'so', 'as a result' or 'that allowed'.`,
-    "Use purposeful sensory details and warm physical reassurance, not repeated comfort adjectives or labelled emotions. The final scene resolves the present problem, discovers any gentle Everlasting doorway, then settles into rest with a unique story-specific sleeping image. Keep the last paragraph restful and complete, not an invitation to rush onward.",
+    "ADVENTURE PROMISE: One compelling quest: exciting goal, role-appropriate powers or skills, playful humour, reversal and earned treasure, achievement or discovery. Respect the requested genre; sport need not include magic. Scenes 1-4 build wonder and momentum; scene 5 delivers the payoff then winds down. No whole-plot object sorting, control repairs or repeated reassurance. Sleepy mode softens intensity, not imagination; accessibility simplifies delivery, not ambition.",
+    "Start with the child's action and obstacle. A first attempt reveals a limitation; a revised strategy earns the solution. Show actual results. No convenient rescuer or unexplained instant magic.",
+    `Show ${inputs.name} making at least three distinct purposeful choices in narration, not just watching or proposing actions. Name the child naturally at key decisions: choose a route, cast a limited spell, dodge an obstacle or outsmart a rival. Show each consequence and how it changes the next choice; use natural causal language such as 'so', 'as a result' or 'that allowed'.`,
+    "Show emotion through action and purposeful sensory detail, not comfort adjectives. Resolve the quest before any Everlasting doorway, then end with a unique story-specific sleeping image. The last paragraph is restful and complete, never an invitation to rush onward.",
     "Do not repeat calm, quiet, soft, gentle, peaceful, still, warm, glow or moonlight four times. Replace repetitive reassurance with specific physical ease, a purposeful detail or an earned moment of rest, not a synonym-swapped comfort adjective.",
-    "No shouting, screams, crashes, violence, alarming sensory effects or frightening escalation. An unsuccessful test is a gentle, manageable setback.",
+    "FANTASY SAFETY: Age-appropriate dragon contests or magical duels use protective spells, tricks and a non-injuring victory. No gore, injury, cruelty, lethal weapons, terrifying threats or unresolved danger. Ages 2-4 use playful challenges, not combat. Never target real people or groups; honour parent avoidTopics and sensory preferences.",
     inputs.dyslexiaMode || inputs.dyslexiaFriendly ? "DYSLEXIA MODE: Most sentences average 10–15 words, with brief dialogue permitted. Use crisp paragraph breaks every 2–3 sentences, familiar everyday vocabulary, and clear chronological flow. Avoid long multi-clause sentences, abstract technical words and dense prose." : "Vary sentence rhythm with clear, age-appropriate phrasing.",
     inputs.neurodivergentMode || inputs.neurodivergentFriendly ? "NEURODIVERGENT MODE: Avoid sudden loud noises, startling surprises, chaotic plot twists and overwhelming sensory descriptions. Use predictable transitions, explicit gentle reassurance and a steady soothing cadence tailored for autistic, ADHD, and sensory-sensitive children." : "",
-    "Interests are optional; exact Everlasting dream and permanent canon are mandatory. Return only the schema JSON, never a template, moral summary or planning commentary in the prose.",
+    "Interests are optional; an explicit requested adventure and Everlasting permanent canon are mandatory. Use confident, lively storytelling, not babyish or sugary narration. Return only the schema JSON, never a template, moral summary or planning commentary in the prose.",
   ].filter(Boolean);
   const activeContract = activeContractRules.join("\n");
   // These two dynamic contracts already occur verbatim in writer contents.
@@ -328,7 +331,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     activeContract,
     `Child: ${JSON.stringify({ name: inputs.name, age: inputs.age, interests: inputs.interests, language: inputs.language })}`,
     everlastingCanonPriority,
-    `${inputs.everlastingStory === true ? "SECONDARY SEED TEXTURE ONLY" : "Seed"}: ${JSON.stringify(seed)}`,
+    `${exactEverlastingDream ? "SECONDARY SEED TEXTURE ONLY" : "Adventure inspiration"}: ${JSON.stringify(seed)}`,
     `Request context: ${JSON.stringify({ mode: inputs.mode, storyType: inputs.storyType, customIdea: inputs.customIdea, coreDream: exactEverlastingDream, coreCanon: storyMemory.coreCanon, recentChapters: storyMemory.recentChapters, rollingSummary: storyMemory.rollingSummary, currentWorld: everlastingWorld, chapterNumber: everlastingChapter, recentRealms: excludedEverlastingRealms, usedSeedIds: excludedEverlastingSeeds, heroState: storyMemory.heroState, requestedCompanions, seriesContext: inputs.seriesContext, childWish: inputs.childWish, dayBeats: inputs.dayBeats, dayMood: inputs.dayMood, familyMagic: inputs.familyMagic, accessibilityPreferences: inputs.accessibilityPreferences, everlastingStory: inputs.everlastingStory === true, storyMemory })}`,
     companionContract,
     speechContract,
@@ -393,7 +396,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     `Optional anonymous theme inspiration: ${JSON.stringify(inputs.globalInspiration || [])}. At most one naturally fitting theme; never reveal shared sources or another child.`,
     exactEverlastingDream
       ? `SECONDARY SEED TEXTURE ONLY: ${JSON.stringify(seed)}. It may enrich the mandatory dream but must never override, dilute, or redirect it.`
-      : `Fresh multidimensional seed (all dimensions must meaningfully shape the plot): ${JSON.stringify(seed)}`,
+      : `Fresh adventure inspiration: ${JSON.stringify(seed)}. Select only compatible dimensions for one coherent quest; do not force unrelated mechanics or a checklist of options into the plot.`,
     `NARRATIVE ENGINE BLUEPRINT (five ordered causal nodes; fulfil each): ${formatNarrativeBlueprint(narrativeBlueprint)}`,
     `LOCKED STORY BIBLE (do not change these fields): ${JSON.stringify(lockedStoryBible)}`,
     `LOCKED BEAT SHEET (preserve ordered emotional changes, reversals and sensory details): ${JSON.stringify(lockedBeatSheet)}`,
