@@ -245,6 +245,7 @@ const TAXONOMY_ROWS = [
   ['sea-turtle', [SEA], 'sea turtles', ['turtle', 'turtles', 'sea turtle', 'sea turtles']],
   ['sea-serpent', [SEA, MYTH], 'a mythical sea serpent', ['sea serpent', 'sea serpents']],
   ['lost-world', [SEA], 'an imaginary lost world', ['lost world', 'lost worlds']],
+  ['jungle', [SEA], 'a living jungle expedition', ['jungle', 'rainforest', 'safari']],
   ['saber-tooth', [SEA], 'an imaginary saber-toothed cat', ['saber tooth', 'sabre tooth', 'saber toothed cat', 'sabre toothed cat', 'saber tooth tiger', 'sabre tooth tiger', 'saber toothed tiger', 'sabre toothed tiger', 'smilodon']],
   ['mammoth', [SEA], 'lost-world mammoths', ['mammoth', 'mammoths']],
   ['dinosaur', [SEA], 'story dinosaurs', ['dinosaur', 'dinosaurs']],
@@ -304,6 +305,7 @@ function customWorldFor(dream) {
   if (has('horse|horses|pony|ponies')) return { category: HERO, kind: 'horse' };
   if (has('pirate|pirates|blackbeard|sailing|galleon') && has('dinosaur|dinosaurs')) return { category: PIRATE, kind: 'pirate-dinosaur' };
   if (has('space|spaceship|starship|astronaut|astronauts|rocket|planet') && has('dinosaur|dinosaurs')) return { category: SPACE, kind: 'space-dinosaur' };
+  if (has('jungle|rainforest|safari')) return { category: SEA, kind: 'jungle' };
   const matches = [
     ['wizard|wizards', MYTH, 'wizard-clock'], ['dragon|dragons', MYTH, 'dragon-bells'],
     ['griffin|griffins|gryphon', MYTH, 'griffin-atlas'], ['phoenix|phoenixes', MYTH, 'phoenix-bridge'],
@@ -345,6 +347,7 @@ const CUSTOM_WORLDS = {
   vet: ['animal-care-village', ['care clinic garden', 'animal meadow path', 'animal sanctuary'], 'Sam the animal carer', 'keep the animals comfortable', 'mixed-up animal records', 'send carers to the wrong place', 'help a vet reunite animal carers', 'Observing animal preferences corrects the records; qualified adults provide all real care.'],
   'pirate-dinosaur': ['pirate-dinosaur-island-voyage', ['galleon harbour', 'lost-island lagoon', 'living dinosaur valley'], 'Nell the navigator', 'reunite the island expedition', 'rival captain', 'find the island fairly', 'sail to one living dinosaur island', 'One galleon sails to one lost island; dinosaur tracks reveal the valley beyond its lagoon.'],
   'space-dinosaur': ['starship-dinosaur-planet', ['starship cabin', 'time-rift planet landing', 'living dinosaur plain'], 'Asha the survey pilot', 'reunite the planet expedition', 'repeating rift signal', 'hide the correct landing', 'explore one living dinosaur planet', 'One sheltered starship crosses one rift to one planet; living tracks correct the landing map.'],
+  jungle: ['emerald-jungle-river', ['riverbank camp', 'canopy rope-walk', 'hidden waterfall temple'], 'Kiko the river tracker', 'reunite the jungle expedition', 'mistaken canopy map', "follow yesterday's trail", 'explore a living jungle river', 'Jungle animals stay free and respected; canopy paths, river currents and animal tracks connect every stop.'],
   'living-dinosaur': ['living-dinosaur-valley', ['expedition camp', 'fern river trail', 'dinosaur nesting meadow'], 'Dee the field guide', 'observe the living herd respectfully', 'mistaken herd map', "follow yesterday's tracks", 'discover a living dinosaur herd', 'Living tracks connect camp, river and meadow; the child replots while giving animals space.'],
   custom: ['custom-dream-world', ["dream's departure place", "adjoining journey path", "dream's destination"], 'a dream-native companion', 'help achieve the exact dream', 'a dream-relevant obstacle', 'arise from the same goal', 'realise the exact primary dream', 'Invent freely from the exact dream, not a seed plot; connect its places and earn its own goal.'],
 };

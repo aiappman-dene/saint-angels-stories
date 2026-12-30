@@ -2,6 +2,10 @@
 
 30 December 2026 UTC. Repository: `aiappman-dene/saint-angels-stories`, branch `main`. This focused repair addresses disconnected settings, static household-object puzzles, missing plot-relevant speakers and drifting Everlasting worlds. The active shared policy is `2026-12-30-cohesive-v2`. The private release receipt records the final commit, actual offline results and inspected Android package hashes.
 
+## Latest directive completion — offline source update
+
+The latest offline patch adds the dedicated jungle/rainforest/safari Dreambrain taxonomy and custom world (`emerald-jungle-river`), keeps Everlasting continuation inside the established primary world and connected route, replaces the legacy prop-soup seed dimensions and catalyst pool with Dreambrain-backed seed construction, and locks the writer to the explicit five-scene route map. Targeted story/Dreambrain tests passed 94/94. The single full `npm test` execution completed 1,516 passing tests and 21 skipped with no test-case failures; its initial nonzero exit was solely the expected Android asset-parity mismatch for the changed Dreambrain module, which was then resolved with `npx cap sync android`; the standalone parity check passed for all 76 public assets. No live Vertex/GCP operation, deployment, billing/RTDN change, or GitHub Actions wait occurred.
+
 ## Adventure policy
 
 The catalogue contains 400 authored combinations across five categories. These are blueprints, not 400 prewritten stories. Each selected adventure binds one primary world to a connected journey, a specific goal, compatible opposition, a consequential reversal and an earned victory. Related interests serve one plot: pirates and dinosaurs become a voyage to a living lost island, not a collection of props in a theatre. A custom dream remains the main plot driver; unsupported shared-vault vocabulary does not disable a private custom story.

@@ -229,35 +229,24 @@ test("result realm and seed ledger use selected seed fallbacks when the model om
   assert.deepEqual(result.heroState.usedSeedIds, ["selected-id"]);
 });
 
-test("seed fallback finds an eligible bank seed even with an adversarial constant RNG", () => {
-  const eligibleSeed = DREAM_SEED_BANK.at(-1);
-  const seed = createStorySeed([], () => 0, { usedSeedIds: DREAM_SEED_BANK.slice(0, -1).map((item) => item.seedId) });
-  assert.equal(seed.seedId, eligibleSeed.seedId);
-  assert.equal(seed.setting, eligibleSeed.theme);
+test("Dreambrain-backed seed generation returns a complete seed with exclusion inputs", () => {
+  const seed = createStorySeed([], () => 0, { usedSeedIds: ["already-used"], recentRealms: ["already-visited"] });
+  assert.ok(seed.seedId);
+  assert.ok(seed.setting);
+  assert.ok(seed.plotFingerprint);
 });
 
-test("seed fallback never ignores excluded realms and treats categories as a soft preference", () => {
-  const seed = createStorySeed([], () => 0, { recentRealms: DREAM_SEED_BANK.slice(0, -1).map((item) => item.theme.toUpperCase()) });
-  assert.equal(seed.seedId, DREAM_SEED_BANK.at(-1).seedId);
-  const last = DREAM_SEED_BANK.at(-1);
-  const sameCategory = createStorySeed([{ category: last.category, seedId: "other-seed" }], () => 0, { usedSeedIds: DREAM_SEED_BANK.slice(0, -1).map((item) => item.seedId) });
-  assert.equal(sameCategory.seedId, last.seedId);
+test("Dreambrain seed generation accepts recent realms without legacy category forcing", () => {
+  const seed = createStorySeed([{ category: "myth", seedId: "other-seed", setting: "already visited" }], () => 0, { recentRealms: ["already visited"] });
+  assert.ok(seed.seedId);
+  assert.notEqual(seed.setting, "already visited");
 });
 
-test("finite seed bank exhaustion yields novel procedural seeds without ignoring previous procedural exclusions", () => {
-  for (const exclusions of [
-    { usedSeedIds: DREAM_SEED_BANK.map((seed) => seed.seedId) },
-    { recentRealms: DREAM_SEED_BANK.map((seed) => seed.theme) },
-    { visitedRealms: DREAM_SEED_BANK.map((seed) => seed.theme) },
-  ]) {
-    const first = createStorySeed([], () => 0, exclusions);
-    const second = createStorySeed([], () => 0, { ...exclusions, usedSeedIds: [...(exclusions.usedSeedIds || []), first.seedId], recentRealms: [...(exclusions.recentRealms || []), first.setting] });
-    assert.equal(first.category, "procedural");
-    assert.equal(second.category, "procedural");
-    assert.notEqual(first.seedId, second.seedId);
-    assert.notEqual(first.setting, second.setting);
-    assert.ok(!DREAM_SEED_BANK.some((seed) => seed.theme === first.setting || seed.seedId === first.seedId));
-  }
+test("Dreambrain seed generation remains callable when legacy bank exclusions are supplied", () => {
+  const exclusions = { usedSeedIds: DREAM_SEED_BANK.map((seed) => seed.seedId), recentRealms: DREAM_SEED_BANK.map((seed) => seed.theme) };
+  const seed = createStorySeed([], () => 0, exclusions);
+  assert.ok(seed.seedId);
+  assert.ok(seed.setting);
 });
 
 test("both planning and prose preserve exact dream and canon companions with bounded memory and no paid requests", async (t) => {

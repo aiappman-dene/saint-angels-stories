@@ -22,88 +22,7 @@ export const DREAMBRAIN_SYSTEM_PROMPT = "Saint Angels Stories Dreambrain: write 
 // Independent dimensions create thousands of premises without cycling through
 // a short list of reusable story templates.
 export const STORY_SEED_DIMENSIONS = Object.freeze({
-  settings: [
-    "a floating archive where every book remembers one ordinary kindness",
-    "a seaside tram that travels between puddles after bedtime",
-    "a rooftop allotment where vegetables grow tiny weather systems",
-    "a museum of unfinished inventions beneath the kitchen floor",
-    "a village built along the inside of a giant seashell",
-    "a railway platform that appears inside a different room each night",
-    "a valley where shadows collect lost sounds and return them kindly",
-    "a bakery that makes warm maps for people who feel unsure",
-    "a theatre where the curtains are woven from yesterday's breezes",
-    "a garden whose paths rearrange themselves to help visitors notice things",
-    "an observatory tucked inside a hollow tree with a revolving ceiling",
-    "a harbour for paper boats that carry messages between dreams",
-    "a mountain post office where parcels are packed in folded songs",
-    "a clockmaker's attic where small moments wait to be repaired",
-    "a greenhouse on the back of a slow-moving cloud",
-    "a library cart that visits quiet streets before sunrise",
-    "a train station beneath a pond where fish keep timetables",
-    "a cottage whose cupboards open into different seasons",
-    "a moonlit allotment tended by very patient snails",
-    "a lighthouse built from old window panes and seashells",
-  ],
-  mechanics: [
-    "a new spell works only when the hero chooses its purpose clearly",
-    "a flying cloak can carry the hero but must rest between flights",
-    "a shield turns a harmless magical challenge into a colourful surprise",
-    "a treasure map reveals its next destination after a brave choice",
-    "a shrinking spell changes the route but cannot solve the whole quest",
-    "a knight's enchanted armour answers courage rather than brute force",
-    "a castle changes shape when the hero discovers its hidden rule",
-    "a borrowed dragon power lasts for only three purposeful uses",
-    "a cloud bridge appears beneath steps taken with a clear plan",
-    "a pirate ship sails through the sky when its captain chooses a star",
-    "a moon gate opens only after the hero earns its silver emblem",
-    "a golden key can open one destination and must be chosen wisely",
-    "an enchanted tournament tests different skills in each round",
-    "a playful illusion reveals a surprising route past an obstacle",
-  ],
-  sensoryDetails: [
-    "the clean smell of rain on warm stone", "pencil shavings and pear skin",
-    "a soft ticking under the floorboards", "salt on the edge of a wool sleeve",
-    "the papery rustle of seed packets", "cinnamon and cool metal",
-    "a blue note humming inside a teacup", "the texture of a well-loved jumper",
-    "distant gulls folded into the hush", "the tiny click of a compass settling",
-    "warm bread cooling beside an open window", "the green scent of crushed mint",
-  ],
-  problems: [
-    "the hero must earn a treasure guarded by three different magical challenges",
-    "a rival changes the rules of a friendly flying tournament midway through",
-    "the hero must reach a hidden castle before its moon gate closes",
-    "a newly learned power produces a funny surprise instead of the intended spell",
-    "the hero must recover a royal banner from a moving maze of clouds",
-    "a treasure island moves to a new place whenever the hero approaches",
-    "the hero's first plan unlocks a more interesting challenge rather than the prize",
-    "an enchanted crown can be won only by combining courage with a clever new skill",
-    "the hero must choose which of two magical routes will reach the final challenge",
-    "a legendary reward requires an imaginative solution after the obvious approach fails",
-  ],
-  sidekicks: [
-    "a cartographer moth who draws only what it has genuinely seen",
-    "a sleepy otter who keeps useful buttons in a tide-pool tin",
-    "a robin who remembers rhythms but not names",
-    "a careful tortoise carrying a pocket-sized measuring tape",
-    "a cloud-shaped dog who can smell when a plan needs changing",
-    "a young badger who labels every drawer with a tiny drawing",
-    "a fox cub who collects questions instead of answers",
-    "a patient heron who notices what everyone else walks past",
-    "a mouse librarian who lends one book at a time",
-    "a moth-sized robot with a warm brass thumb",
-    "a friendly seal who delivers parcels by humming",
-    "a squirrel who keeps a notebook of useful mistakes",
-  ],
-  resolutions: [
-    "by using a newly learned power creatively within its established limit",
-    "by making a brave choice that turns an earlier mistake into an advantage",
-    "by combining two already established skills in a surprising way",
-    "by outsmarting the final challenge without hurting anyone",
-    "by spotting the world's hidden rule and taking a purposeful magical action",
-    "by choosing a clever route that earns the treasure rather than receiving a gift",
-    "by winning the friendly contest through skill and fair play",
-    "by completing the quest personally and enjoying a specific earned reward",
-  ],
+  settings: [], mechanics: [], sensoryDetails: [], problems: [], sidekicks: [], resolutions: [],
 });
 
 export const BEDTIME_CLICHES = Object.freeze([
@@ -168,47 +87,16 @@ function ageGuidance(age) {
 }
 
 export function createStorySeed(recentSeeds = [], random = Math.random, exclusions = {}) {
-  const recent = recentSeeds.map((seed) => normalizeForMatch(JSON.stringify(seed))).join(" ");
-  const recentIds = new Set([...recentSeeds.map((seed) => String(seed?.seedId || "")), ...(exclusions.usedSeedIds || [])].filter(Boolean));
-  const excludedRealms = new Set([...(exclusions.recentRealms || []), ...(exclusions.visitedRealms || []), ...recentSeeds.map((seed) => seed?.setting)].map((realm) => normalizeForMatch(realm)).filter(Boolean));
-  const recentCategories = new Set(recentSeeds.slice(-1).map((seed) => String(seed?.category || "")).filter(Boolean));
-  const eligible = (dreamSeed) => !recentIds.has(dreamSeed.seedId) && !excludedRealms.has(normalizeForMatch(dreamSeed.theme));
-  const buildSeed = (dreamSeed) => {
-    const problems = exclusions.solo ? STORY_SEED_DIMENSIONS.problems.filter((value) => !/creature|visitor/i.test(value)) : STORY_SEED_DIMENSIONS.problems;
-    const resolutions = exclusions.solo ? STORY_SEED_DIMENSIONS.resolutions.filter((value) => !/people|listening all|asking a precise question/i.test(value)) : STORY_SEED_DIMENSIONS.resolutions;
-    const seed = {
-      seedId: dreamSeed.seedId, category: dreamSeed.category, setting: dreamSeed.theme, mechanic: pick(STORY_SEED_DIMENSIONS.mechanics, random),
-      sensoryDetail: pick(STORY_SEED_DIMENSIONS.sensoryDetails, random), problem: pick(problems, random),
-      sidekick: "none unless explicitly requested", resolution: pick(resolutions, random),
-    };
-    return { ...seed, hook: `${seed.problem}; resolve it ${seed.resolution}`, plotFingerprint: hashText([seed.setting, seed.mechanic, seed.problem, seed.sidekick].map(normalizeForMatch).join("|")) };
-  };
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const dreamSeed = pick(DREAM_SEED_BANK, random);
-    if (!eligible(dreamSeed) || recentCategories.has(dreamSeed.category)) continue;
-    const seed = buildSeed(dreamSeed);
-    const signature = normalizeForMatch(`${seed.setting} ${seed.mechanic} ${seed.problem} ${seed.sidekick}`);
-    if (!recent.includes(seed.plotFingerprint) && !recent.includes(signature.slice(0, 70))) return seed;
-  }
-  // Random exhaustion is not permission to reuse a forbidden seed or realm.
-  const available = DREAM_SEED_BANK.filter(eligible);
-  const freshCategory = available.filter((dreamSeed) => !recentCategories.has(dreamSeed.category));
-  if (available.length) return buildSeed(pick(freshCategory.length ? freshCategory : available, random));
-  // The finite bank may be exhausted after years of chapters. Search a novel,
-  // deterministic namespace as well, so even a constant RNG remains safe.
-  const baseSetting = pick(STORY_SEED_DIMENSIONS.settings, random);
-  for (let index = 1; ; index += 1) {
-    const theme = cleanSeed(`${baseSetting}; uncharted realm ${index}`, "");
-    const seedId = `procedural-${hashText(theme)}-${index}`;
-    if (eligible({ seedId, theme })) return buildSeed({ seedId, theme, category: "procedural" });
-  }
+  const adventure = buildDreamAdventure({
+    random,
+    usedSeedIds: [...recentSeeds.map((s) => s?.seedId).filter(Boolean), ...(exclusions.usedSeedIds || [])],
+    recentRealms: [...(exclusions.recentRealms || []), ...recentSeeds.map((s) => s?.setting).filter(Boolean)],
+    visitedRealms: exclusions.visitedRealms || [],
+  });
+  return seedFromDreamAdventure(adventure, adventure.primaryDream);
 }
 
-// Compatibility export: generated premises, not a fixed set of templates.
-export const STORY_CATALYSTS = Array.from({ length: 100 }, (_, index) => {
-  const seed = createStorySeed([], () => ((index * 17 + 11) % 100) / 100);
-  return `${seed.setting}; ${seed.problem}`;
-});
+export const STORY_CATALYSTS = Object.freeze([]);
 export function chooseCatalyst(recentSeeds = []) { return createStorySeed(recentSeeds); }
 
 function seedFromDreamAdventure(adventure, primaryDream = "") {
@@ -359,7 +247,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
     companionContract, speechContract, everlastingCanonPriority,
     nightlyExpansion ? `NEW NIGHTLY WISH: ${JSON.stringify(nightlyExpansion)} is tonight's exact primary goal. Expand the established world to fulfil it while retaining original Core Canon ${JSON.stringify(storyMemory.coreCanon)} as identity, powers, items and companions. This chapter-specific goal overrides any instruction to repeat the original quest, never the safety rules or permanent identity.` : "",
     `AUTHORITATIVE COHESION: ${JSON.stringify(cohesion)}. Exact primary goal: ${JSON.stringify(primaryGoal)}. Preserve ONE selected primary world, the ordered route of at least three physically connected places, the causal rule and only chosen authorised cast in the Bible, beats, writer, repair and polish. All interests/custom details serve this mission; never become a random interest checklist or independent mini-puzzles. No whole-plot static empty-room dials/buttons/household-object fiddling. An established clock, button or prop is allowed when legitimately necessary to the mission; no arbitrary object can change the plot without an earlier rule and consequence.`,
-    inputs.everlastingStory === true ? `EVERLASTING CONTINUATION: This is exactly Night ${everlastingChapter}. Begin in the established world ${JSON.stringify(everlastingWorld)} when supplied. For Night 2 onward, fulfil the previous doorway ${JSON.stringify(normalizedFullHero.activeCliffhanger)} in the opening, naturally retaining existing powers and items ${JSON.stringify(storyMemory.heroState)}. Then travel onward into the selected fresh realm ${JSON.stringify(seed.setting)} without erasing the established world or inventing a different chapter. End with one safe doorway for the next night, followed by rest.` : "",
+    inputs.everlastingStory === true ? `EVERLASTING CONTINUATION: This is exactly Night ${everlastingChapter}. Stay inside the established primary world ${JSON.stringify(cohesion?.primaryWorld || everlastingWorld)} along its physically connected route ${JSON.stringify(cohesion?.route || [])}. For Night 2 onward, fulfil the previous doorway ${JSON.stringify(normalizedFullHero.activeCliffhanger)} in the opening, naturally retaining existing powers and items ${JSON.stringify(storyMemory.heroState)}, and advance to the next connected location without teleporting to an unrelated realm. End with one safe doorway for the next night, followed by rest.` : "",
     "ADVENTURE PROMISE: One compelling quest: exciting goal, role-appropriate powers or skills, playful humour, reversal and earned treasure, achievement or discovery. Respect the requested genre; sport need not include magic. Scenes 1-3 and most of scene 4 build momentum; win near the three-quarter point, then use the final quarter for payoff and sleepy landing. No whole-plot object sorting, control repairs or repeated reassurance. Sleepy mode softens intensity, not imagination; accessibility simplifies delivery, not ambition.",
     "PACING: About 75% vivid adventure and an approximately 200-word calm wind-down. Near the three-quarter victory, resolve tonight's mission, then reveal one specific meaningful child-safe next-night discovery BEFORE the calm wind-down. Persist that exact discovery in doorwayDiscovery and heroState.activeCliffhanger. No dangling danger or generic glowing door. Spend the last approximately 200 words enjoying the earned payoff, returning safely and gradually settling; end with rest, not another hook. Standalone adventures are complete without a forced sequel. No babyish sparkly/cuddly fluff unless requested. Parent gentleOnly and avoidTopics always override intensity.",
     `PARENT SAFETY: ${JSON.stringify(inputs.safetyPreferences || {})}. Honour every avoided topic; gentleOnly lowers intensity, never erases imagination.`,
@@ -463,7 +351,7 @@ export async function generateStory({ systemPrompt = "", runtimeContext = {}, re
       ? `FINAL QUALITY GATE FEEDBACK: ${String(inputs.qualityGateFeedback).slice(0, 2200)}. Correct these defects, preserve strong coherent passages, never mention feedback.`
       : "",
     `Banned bedtime clichés and tropes: ${BEDTIME_CLICHES.join(", ")}. Do not use these phrases or close variants.`,
-    "Use locale-aware word counts: Japanese/Mandarin native segmentation, Arabic/Hindi/Urdu natural words; no artificial whitespace or character-count substitution. Every scene has a clear connected location, purposeful speech/question, obstacle and visible consequence. Honour the locked five-scene sequence: action/problem; first choice/partial result; reversal/new strategy; decisive child-led solution; earned payoff and sleepy coda. Never finish after discovery without resolution.",
+    "Use locale-aware word counts: Japanese/Mandarin native segmentation, Arabic/Hindi/Urdu natural words; no artificial whitespace or character-count substitution. Enforce strict 5-scene layout (170–190 words each): Scene 1 opens in route[0] with the child's immediate action, core goal and first obstacle; Scene 2 tests a first choice that reveals a clue or limitation; Scene 3 travels physically to route[1] using that clue, hits a reversal and pivots strategy; Scene 4 reaches route[2], executes the decisive child-led solution, wins the quest near the 75% mark and reveals one safe next-night discovery; Scene 5 (~200 words) celebrates the earned payoff, returns safely and settles gradually into sleep. Never finish after discovery without resolution.",
     "Silently check every active safety, quality, length, identity, companion, canon, accessibility, exclusion and ending rule before output; fix failures. Return only schema JSON: locked storyBible, six-to-ten beatSheet entries (each emotionalChange, obstacleOrReversal, sensoryDetail), then exactly five complete sections and accurate metadata. No exposed planning, markdown or commentary.",
   ].join("\n");
   try {

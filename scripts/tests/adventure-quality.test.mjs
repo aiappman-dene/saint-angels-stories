@@ -99,10 +99,10 @@ for (const scenario of cases) {
   });
 }
 
-test('fresh seed dimensions are varied quests rather than mandatory object repairs', () => {
-  for (const values of Object.values(STORY_SEED_DIMENSIONS)) assert.ok(values.length >= 8);
-  assert.ok(STORY_SEED_DIMENSIONS.problems.every(problem => /hero|rival|power|treasure|reward|crown/i.test(problem)));
-  assert.ok(STORY_SEED_DIMENSIONS.resolutions.some(value => /earns the treasure/.test(value)));
+test('legacy seed dimensions are empty because Dreambrain now owns premise variety', () => {
+  assert.deepEqual(STORY_SEED_DIMENSIONS, {
+    settings: [], mechanics: [], sensoryDetails: [], problems: [], sidekicks: [], resolutions: [],
+  });
 });
 test('blueprint replaces an irrelevant seed problem with the requested role and reward', () => {
   const blueprint = createNarrativeBlueprint({ childName: 'Dimitrie', coreDream: 'be a knight and earn gold', interests: ['football'], seed: { problem: 'repair a compass', mechanic: 'sorting clues', resolution: 'mend the needle' } });
