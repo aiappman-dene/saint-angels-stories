@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { generateStory } from '../../services/ai-service.js';
+import { generateStory, DREAMBRAIN_SYSTEM_PROMPT } from '../../services/ai-service.js';
+import { DREAMBRAIN_POLICY_VERSION } from '../../public/modules/dreambrain.js';
+import { createGlobalDreamVault } from '../../services/global-dream-vault.js';
 import { assessNarrativeQuality } from '../../services/story-narrative-quality.js';
 import { criticStory, buildTargetedRewriteFeedback } from '../../services/story-quality-passes.js';
 import { scoreLocalizedStoryQuality, requestedStoryCompanions } from '../../services/localized-story-quality.js';
@@ -34,7 +36,7 @@ export function createPipelineContext(overrides = {}) {
     // tests pass a REAL budget through options.costBudget and assert rejection.
     createStoryBudget: () => ({ preflightWriter() {}, preflightPipeline() {}, snapshot: () => ({ isolatedQualityFixture: true }) }),
     realStoryBudget: createStoryBudget,
-    LOCKED_SYSTEM_PROMPT: frameworkLoader.buildGeminiSystemPrompt(), STORY_SYSTEM_PROMPT: '',
+    DREAMBRAIN_SYSTEM_PROMPT, DREAMBRAIN_POLICY_VERSION, createGlobalDreamVault,
     getRecentUsedSeeds: async () => [], getChildStoryMemory: async () => null,
     logEvent: value => { logs.push(value); }, ...overrides,
   });

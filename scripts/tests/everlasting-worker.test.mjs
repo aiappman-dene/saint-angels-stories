@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { GoogleGenAI } from "@google/genai";
 import { createStorySeed, generateStory, GEMINI_MODEL, normalizeStoryResult } from "../../services/ai-service.js";
+import { ADVENTURE_BLUEPRINTS, DREAMBRAIN_POLICY_VERSION } from "../../public/modules/dreambrain.js";
 import { STORY_HELPER_MODEL } from "../../services/story-quality-passes.js";
 import { DREAM_SEED_BANK } from "../../services/dream-seed-bank.js";
 import {
@@ -281,8 +282,8 @@ test("both planning and prose preserve exact dream and canon companions with bou
   t.mock.method(modelPrototype, "generateContentWithContinuation", intercept);
   t.mock.method(Math, "random", () => 0);
   const hero = fullHeroFixture(200);
-  hero.usedSeedIds.push(...DREAM_SEED_BANK.map((seed) => seed.seedId));
-  const result = await generateStory({ runtimeContext: {
+  hero.usedSeedIds.push(...ADVENTURE_BLUEPRINTS.map((seed) => seed.seedId));
+  const result = await generateStory({ systemPrompt: "LEGACY_BABYISH_POLICY_MUST_NOT_RUN", runtimeContext: {
     name: "Mara", age: 8, language: "en-GB", everlastingStory: true, chapterNumber: 9,
     customIdea: "an unrelated bakery idea", coreDream: "an untrusted replacement idea", heroState: hero,
     recentChapters: Array.from({ length: 12 }, (_, i) => ({ chapterNumber: i + 1, summary: `summary-${i + 1}` })),
@@ -308,6 +309,8 @@ test("both planning and prose preserve exact dream and canon companions with bou
     assert.ok(request.contents.includes('"power-199"'));
     assert.ok(request.contents.includes('"item-199"'));
     assert.ok(request.contents.includes("brass star compass"));
+    assert.ok(!JSON.stringify(request).includes("LEGACY_BABYISH_POLICY_MUST_NOT_RUN"));
+    assert.ok(JSON.stringify(request).includes("Saint Angels Stories Dreambrain"));
   }
   const planningLine = requests[0].contents.split("\n").find((line) => line.startsWith("Request context: "));
   const planning = JSON.parse(planningLine.slice("Request context: ".length));
@@ -319,7 +322,9 @@ test("both planning and prose preserve exact dream and canon companions with bou
   assert.ok(planning.heroState.inventory.length <= 8);
   assert.ok(planning.usedSeedIds.length <= 32);
   assert.ok(planning.recentRealms.length <= 8);
-  assert.ok(requests[0].contents.includes('"category":"procedural"'));
+  assert.ok(requests[0].contents.includes('procedural-v1-'));
+  assert.equal(result.storyPolicyVersion, DREAMBRAIN_POLICY_VERSION);
+  assert.ok(result.dreamAdventure.lore.sourceUrl.startsWith("https://"));
   assert.equal(result.heroState.chapterNumber, 9);
   assert.ok(result.heroState.powers.includes("power-0"), "normalization must still use the full authoritative input");
   assert.equal(result.heroState.usedSeedIds.length, hero.usedSeedIds.length + 1);

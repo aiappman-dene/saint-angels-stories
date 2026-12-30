@@ -323,7 +323,9 @@ test('actual story planning and prose retry independently without replanning an 
   const result = await generateStory({ runtimeContext: { storyInputs: inputs }, deadlineAt: Date.now() + 60000 });
   assert.equal(plans, 2); assert.equal(prose, 2); assert.equal(calls.length, 4);
   assert.deepEqual(result.sections, draft.sections); assert.deepEqual(result.storyBible, draft.storyBible);
-  assert.equal(result.usedSeed.seedId, draft.usedSeed.seedId); assert.equal(result.heroState.chapterNumber, 1);
+  assert.equal(result.usedSeed.seedId, result.dreamAdventure.seedId); assert.notEqual(result.usedSeed.seedId, draft.usedSeed.seedId);
+  assert.equal(calls[0].contents, calls[1].contents); assert.equal(calls[2].contents, calls[3].contents);
+  assert.equal(result.heroState.chapterNumber, 1);
   for (const request of calls) {
     const stage = request.config.responseSchema.properties.sections ? 'writer' : 'planning';
     assertStoryStage(request, stage);

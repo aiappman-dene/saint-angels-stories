@@ -6,7 +6,7 @@ import { createPipelineContext } from '../test-helpers/active-story-pipeline.mjs
 import { createStoryBudget, createJobCostReservation, boundRequestInput } from '../../services/story-cost-budget.js';
 import { STORY_BUDGET_ENV, STORY_CALL_LIMITS, STORY_INPUT_TOKEN_CEILING } from '../../config/story-budget.js';
 import { countContentWords } from '../../public/modules/story-locale.js';
-import { getLockedSystemPrompt } from '../../story-engine/runtime/runtime-pipeline.js';
+import { DREAMBRAIN_SYSTEM_PROMPT } from '../../services/ai-service.js';
 
 const NOW = Date.parse('2026-12-29T12:00:00Z');
 const FLASH = STORY_BUDGET_ENV.GEMINI_MODEL;
@@ -87,7 +87,7 @@ async function chargedPipeline(t, f, input, id, { padToCeiling = true } = {}) {
     assert.ok(rawBound <= STORY_INPUT_TOKEN_CEILING, `${id} ${stage} actual production bound ${rawBound} exceeds ${STORY_INPUT_TOKEN_CEILING}`);
     const unpaddedBound = boundRequestInput(req);
     requestBounds.push({ stage: stage === 'critic' && critics > 0 ? 'recritic' : stage, bound: unpaddedBound });
-    if (stage === 'writer') assert.ok(req.config.systemInstruction.startsWith(getLockedSystemPrompt()), 'real production prompt reaches admission and dispatch');
+    if (stage === 'writer') assert.ok(req.config.systemInstruction.startsWith(DREAMBRAIN_SYSTEM_PROMPT), 'current Dreambrain policy reaches admission and dispatch, never the retired framework');
     if (stage === 'planning' || stage === 'writer' || stage === 'polish') {
       const text = `${req.config.systemInstruction || ''}\n${req.contents}`;
       for (const rule of [/minimum quality 8\/10/, /three distinct purposeful choices/, /750–1050/, /unique.*sleep/i,

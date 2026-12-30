@@ -68,7 +68,8 @@ for (const scenario of cases) {
       assert.match(request.contents, /SECONDARY SEED TEXTURE ONLY/);
     }
     assert.match(plan.contents, /ADVENTURE PROMISE/);
-    assert.match(writer.config.systemInstruction, /Scenes 1-4 build wonder and momentum; scene 5 delivers the payoff/);
+    assert.match(writer.config.systemInstruction, /win near the three-quarter point, then use the final quarter/);
+    assert.match(writer.config.systemInstruction, /75% vivid adventure and 25% triumphant sleepy landing/);
     assert.match(writer.config.systemInstruction, /not babyish or sugary/);
     assert.match(writer.config.systemInstruction, /non-injuring victory/);
     assert.match(writer.contents, /Mandatory adventure for Dimitrie/);

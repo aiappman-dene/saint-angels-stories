@@ -8,6 +8,7 @@ import * as contract from '../../services/everlasting-request.js';
 import { assertUid, assertDocumentId } from '../../services/security-contracts.js';
 import { isContentLanguage } from '../../public/modules/story-locale.js';
 import { normalizeRecentThemes, normalizeDreamKeywords, buildRecentTheme, buildStoryMemoryContext } from '../../services/story-memory.js';
+import { DREAMBRAIN_POLICY_VERSION } from '../../public/modules/dreambrain.js';
 
 const serverSource=fs.readFileSync(new URL('../../server.js',import.meta.url),'utf8');
 const route=serverSource.slice(serverSource.indexOf('  app.post(\n    "/generate",'));
@@ -61,12 +62,20 @@ test('Everlasting Nights 1–36: actual HTTP validators, transaction, reload, cl
     const payload={...contract.buildEverlastingApiPayload({request,child,language:'en-GB',accessibilityPreferences:{dyslexia:true}}),idempotencyKey:`00000000-0000-4000-8000-${String(night).padStart(12,'0')}`,bedtimeHour:20,safetyPreferences:{gentleOnly:true,avoidTopics:[]}};
     assert.equal(payload.chapterNumber,night);assert.ok(payload.heroState&&typeof payload.heroState==='object');
     assert.equal(payload.coreDream,initialCanon.coreDream);assert.equal(payload.includeClassicTales,false);assert.equal(payload.dyslexiaMode,true);
+    if(night>1) {
+      assert.equal(payload.heroState.activeCliffhanger,fixture(night-1).doorwayDiscovery);
+      assert.ok(payload.seriesContext.includes(fixture(night-1).doorwayDiscovery));
+    }
     const bytes=Buffer.byteLength(JSON.stringify(payload));assert.ok(bytes<10*1024);
     const response=await send(payload);assert.equal(response.status,200,JSON.stringify(response));
     const result=fixture(night);const authoritative=await persist(db,'disposable',payload,result);
     assert.ok(authoritative);assert.deepEqual(clone(authoritative),db.records.get(path));
     client=clone(contract.updateEverlastingThreadFromResult({previous:client,request:payload,result:{...result,everlastingThread:authoritative},child}));
     assert.equal(client.chapterCount,night);assert.equal(client.heroState.chapterNumber,night);
+    assert.equal(client.lastCliffhanger,result.doorwayDiscovery);
+    assert.equal(client.heroState.activeCliffhanger,result.doorwayDiscovery);
+    assert.equal(client.recentChapters.at(-1).doorwayDiscovery,result.doorwayDiscovery);
+    assert.equal(client.storyPolicyVersion,DREAMBRAIN_POLICY_VERSION);
     assert.deepEqual(client.coreCanon,initialCanon);assert.equal(client.currentWorld,`realm-${night}`);
     assert.ok(client.rollingSummary.startsWith('Core Canon:'));assert.ok(client.rollingSummary.length<=1200);
     assert.ok(client.rollingSummary.includes('golden wand'));assert.ok(client.rollingSummary.includes('Pip the chosen fox'));assert.ok(client.rollingSummary.includes(initialCanon.coreDream));

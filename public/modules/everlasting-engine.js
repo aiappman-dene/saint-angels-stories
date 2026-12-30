@@ -1,4 +1,5 @@
 /** Shared Everlasting contract. Durable canon/ledger is distinct from bounded API/prompt context. */
+import { DREAMBRAIN_POLICY_VERSION, buildDreamAdventure } from './dreambrain.js';
 export const EVERLASTING_LIMITS = Object.freeze({ coreDream: 240, world: 120, series: 700, summary: 1200, recentChapters: 5, recentRealms: 8, requestBytes: 9500 });
 const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const text = (value, max = 180) => String(value ?? '').replace(/[<>\[\]{}]/g, '').trim().slice(0, max);
@@ -101,11 +102,13 @@ export function projectEverlastingHeroState(fullHero, coreCanon) {
 export function buildEndlessEverlastingRequest({ child = {}, rawThread, savedContinuation, worldLabel = '', dreamInput = '', formatNameFn = name => name } = {}) {
   const thread = normalizeEverlastingThread(rawThread, child);
   const pending = savedContinuation?.childId === thread.childId ? savedContinuation : thread.pendingChapter;
-  const coreDream = thread.coreCanon.coreDream || text(dreamInput, 240);
+  const suggested = !thread.coreCanon.coreDream && !text(dreamInput, 240) && !worldLabel
+    ? buildDreamAdventure({ age: child.age, usedSeedIds: thread.usedSeedIds, recentRealms: thread.recentRealms, visitedRealms: thread.heroState.visitedRealms }) : null;
+  const coreDream = thread.coreCanon.coreDream || text(dreamInput, 240) || text(suggested?.coreAdventure, 240);
   const coreCanon = normalizeCoreCanon({...thread.coreCanon,coreDream}, {name:formatNameFn(child.name || thread.childName)});
-  const currentWorld = text(thread.currentWorld || worldLabel || 'Wonderland', 120);
+  const currentWorld = text(thread.currentWorld || worldLabel || suggested?.setting || 'Wonderland', 120);
   const chapterNumber = thread.chapterCount + 1;
-  const directive = text(`Everlasting Night ${chapterNumber}. Exact primary dream: ${coreDream}. Hero: ${coreCanon.heroIdentity}. World: ${currentWorld}. Resume: ${thread.lastCliffhanger || pending?.summary || 'begin the adventure'}. Preserve Core Canon; resolve the previous doorway and end with a new gentle discovery.`, 700);
+  const directive = text(`Everlasting Night ${chapterNumber}. Exact primary dream: ${coreDream}. Hero: ${coreCanon.heroIdentity}. World: ${currentWorld}. Resume: ${thread.lastCliffhanger || pending?.summary || 'begin the adventure'}. Preserve Core Canon; deliver 75% bold adventure and 25% sleepy landing. Resolve tonight's quest, reveal an intriguing safe next-night hook, then rest.`, 700);
   return {
     mode:'long-surprise', idea:text(coreDream || currentWorld,200), customIdea:text(coreDream || currentWorld,200), childId:thread.childId, everlastingStory:true,
     chapterNumber, coreDream, coreCanon, currentWorld,
@@ -179,7 +182,7 @@ export function updateEverlastingThreadFromResult({ previous, request = {}, resu
   heroState.chapterNumber=target;
   const chapter={chapterNumber:target,summary:text(result.continuitySummary || heroState.continuitySummary,120),doorwayDiscovery:discovery,setting:realm};
   const recentChapters=normalizeRecentChapters([...prior.recentChapters,chapter]);
-  return {...prior,coreDream:coreCanon.coreDream,coreCanon,heroState,currentWorld:realm,chapterCount:target,recentChapters,
+  return {...prior,coreDream:coreCanon.coreDream,coreCanon,heroState,currentWorld:realm,chapterCount:target,recentChapters,storyPolicyVersion:result.storyPolicyVersion || DREAMBRAIN_POLICY_VERSION,
     rollingSummary:buildEverlastingRollingSummary(coreCanon,recentChapters),recentRealms:heroState.recentRealms,
     usedSeedIds:union(prior.usedSeedIds,heroState.usedSeedIds),recurringCharacters:union(prior.recurringCharacters,coreCanon.coreCompanions),lastCliffhanger:discovery,title:text(result.title || prior.title,180),paused:prior.paused,
     pendingChapter:{childId:prior.childId,childName:prior.childName,title:text(result.title,180),summary:chapter.summary,recurringCharacters:coreCanon.coreCompanions,chapterNumber:target},updatedAt:new Date().toISOString()};

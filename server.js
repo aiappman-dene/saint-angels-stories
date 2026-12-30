@@ -141,14 +141,11 @@ import RUNTIME_LIMITS              from "./config/runtime-limits.js";
 
 
 import {
-  STORY_SYSTEM_PROMPT,
   EDITOR_SYSTEM_PROMPT,
   buildGrammarPrompt,
 } from "./prompts.js";
-import { applyBedtimeSoftness } from "./story-engine/orchestration/bedtime-softness-balancer.js";
 // Phase 5 — Global Scaling & Premiumization
 import { frameworkLoader } from "./story-engine/runtime/framework-loader.js";
-import { getLockedSystemPrompt } from "./story-engine/runtime/runtime-pipeline.js";
 import { calculateStoryQuality } from "./story-engine/analytics/story-quality-engine.js";
 import { PremiumQualityValidator } from "./story-engine/validation/premium-quality-validator.js";
 import { applyPostProcessing } from "./story-engine/runtime/story-runtime.js";
@@ -161,7 +158,9 @@ import {
   isStoryValid,
 } from "./story-quality.js";
 import { createCheckoutSession, handleWebhook, validateAndConsumeGuestOneoff, refundGuestOneoffClaim, cancelSubscription } from "./stripe.js";
-import { generateStory as generateGeminiStory } from "./services/ai-service.js";
+import { generateStory as generateGeminiStory, DREAMBRAIN_SYSTEM_PROMPT } from "./services/ai-service.js";
+import { DREAMBRAIN_POLICY_VERSION } from "./public/modules/dreambrain.js";
+import { createGlobalDreamVault } from "./services/global-dream-vault.js";
 import { isVertexConfigured } from "./services/genai-client.js";
 import { enqueueStoryTask, isStoryQueueEnabled } from "./services/story-queue.js";
 import { normalizeIdempotencyKey, validateStoryTaskInput } from "./services/story-task-contract.js";
@@ -1190,6 +1189,7 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
           accessibilityPreferences: cleanAccessibility,
           includeClassicTales: includeClassicTales !== false,
           dreamKeywords: cleanDreamKeywords,
+          sharedThemeConsent: sharedThemeConsent === true,
           childId: cleanChildId,
           everlastingStory: everlastingStory === true,
         };
@@ -3448,6 +3448,29 @@ async function runStoryPipeline(storyInputs, options = {}) {
   const uid = options.uid || null;
   const recentSeeds = await generateWithTimeout(() => getRecentUsedSeeds(uid, db), remainingBudget(10000));
   const storyMemory = storyInputs.storyMemory || await generateWithTimeout(() => getChildStoryMemory(uid, db, storyInputs.childId), remainingBudget(10000));
+  let dreamVault = null;
+  let verifiedDreamConcepts = [];
+  const optionalVaultWork = async (work, fallback = null) => {
+    const remaining = providerDeadline - Date.now();
+    if (remaining < 250) return fallback;
+    try { return await generateWithTimeout(work, Math.min(1000, remaining)); } catch { return fallback; }
+  };
+  if (db && uid) {
+    dreamVault = createGlobalDreamVault({ db, isSafe: value => {
+      const text = typeof value === "string" ? value : JSON.stringify(value);
+      return isStoryOutputSafe(text) && !isUnsafeForChildren(text);
+    } });
+    verifiedDreamConcepts = await optionalVaultWork(() => dreamVault.read({ usedSeedIds: storyInputs.usedSeedIds || [], limit: 5 }), []);
+    if (storyInputs.sharedThemeConsent === true) await optionalVaultWork(async () => {
+      const profile = await db.collection("users").doc(uid).get();
+      if (profile.exists && profile.data()?.shareAnonymousThemes === true) await dreamVault.recycle({
+        rawDream: storyInputs.coreDream || storyInputs.customIdea || storyInputs.childWish || "",
+        sharingAllowed: true, identifiers: [cleanName, uid, ...requestedStoryCompanions(storyInputs)], privateJobRef: options.jobId,
+      });
+    });
+  }
+  // Never forward client-supplied vault data: only revalidated backend reads.
+  storyInputs = { ...storyInputs, verifiedDreamConcepts };
   const mode = options.rawMode || options.mode || "default";
   let bestObservedScore = 0;
   let feedback = "";
@@ -3470,7 +3493,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
     let structured;
     try {
       structured = await generateWithTimeout((signal) => generateGeminiStory({
-        systemPrompt: LOCKED_SYSTEM_PROMPT || STORY_SYSTEM_PROMPT,
+        systemPrompt: DREAMBRAIN_SYSTEM_PROMPT,
         runtimeContext,
         recentSeeds,
         signal,
@@ -3486,9 +3509,6 @@ async function runStoryPipeline(storyInputs, options = {}) {
     }
     let story = structured.sections.join("\n\n");
     story = formatStoryParagraphs(polishStory(finalizeStoryLocally(story, storyInputs.language, `Final story for ${cleanName}`)));
-    if (isEnglishContent(storyInputs.language) && storyInputs.familyMagic?.enabled) {
-      story = applyBedtimeSoftness(story);
-    }
     if (!isStoryOutputSafe(story)) {
       feedback = "The draft failed the child-safety check. Rewrite it safely without substituting a local template.";
       qualityRepair = null;
@@ -3542,7 +3562,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
         beatSheet: structured.beatSheet, language: storyInputs.language, signal,
         deadlineAt, providerDeadlineAt: providerDeadline,
         costBudget,
-        requestContext: { childName: cleanName, age: storyInputs.age, customIdea: storyInputs.customIdea, childWish: storyInputs.childWish, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, currentWorld: storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, mode, familyMagic: storyInputs.familyMagic, recurring_character: storyInputs.recurring_character, requestedCompanions: requestedStoryCompanions({ ...storyInputs, storyMemory }), dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
+        requestContext: { childName: cleanName, age: storyInputs.age, customIdea: storyInputs.customIdea, childWish: storyInputs.childWish, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, loreAnchor: structured.dreamAdventure?.lore, safetyPreferences: storyInputs.safetyPreferences, currentWorld: storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, mode, familyMagic: storyInputs.familyMagic, recurring_character: storyInputs.recurring_character, requestedCompanions: requestedStoryCompanions({ ...storyInputs, storyMemory }), dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
       }), remainingBudget(45000));
       diagnostics[diagnostics.length - 1].critic = critic;
       logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} minimum=${critic.weakestScore}/10 passed=${critic.passed} scores=${JSON.stringify({ stakes: critic.stakes, pacing: critic.pacing, emotionalPayoff: critic.emotionalPayoff, dialogue: critic.dialogue, originality: critic.originality })}`);
@@ -3555,7 +3575,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
           feedback = `One literary polish only. Initial critic average ${critic.overallScore}/10. Improve warmth, rhythm, sensory precision and read-aloud flow in the selected scenes. Preserve exact canon, plot, speakers, accessibility, scene length and the gradual sleepy ending. Specific critique: ${critic.specificCritique}`;
           continue; // Full local safety/length/locale/quality AND critic recheck.
         }
-        return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, qualityScore: quality.score, criticScores: critic, literaryPolishUsed, tokenCost: costBudget.snapshot(), language: storyInputs.language };
+        if (dreamVault && structured.dreamAdventure?.recycledConcept) await optionalVaultWork(() => dreamVault.recordReuse([structured.dreamAdventure.recycledConcept], options.jobId));
+        return { story, title: structured.title || `${cleanName}'s Bedtime Story`, storyBible: structured.storyBible, beatSheet: structured.beatSheet, usedSeed: structured.usedSeed, continuitySummary: structured.continuitySummary, doorwayDiscovery: structured.doorwayDiscovery, heroState: structured.heroState, storyPolicyVersion: DREAMBRAIN_POLICY_VERSION, dreamAdventure: structured.dreamAdventure || null, qualityScore: quality.score, criticScores: critic, literaryPolishUsed, tokenCost: costBudget.snapshot(), language: storyInputs.language };
       }
       if (criticRewriteUsed) break;
       criticRewriteUsed = true;
@@ -3659,15 +3680,9 @@ preflightCheck();
 // No boot-time database work, sweeper intervals, or self-pings. Independent
 // recovery executes only in awaited, OIDC-authenticated Scheduler requests.
 
-// Preload production story frameworks at boot — zero latency at request time
+// Preload validation resources only; legacy framework prompts never drive prose.
 frameworkLoader.preload();
-// Resolve the locked Gemini system prompt once instead of rebuilding it per request.
-const LOCKED_SYSTEM_PROMPT = getLockedSystemPrompt();
-if (LOCKED_SYSTEM_PROMPT) {
-  logEvent(`[FRAMEWORK] Locked production framework system active (${LOCKED_SYSTEM_PROMPT.length.toLocaleString()} chars)`);
-} else {
-  logEvent("[FRAMEWORK] Production frameworks incomplete — using static STORY_SYSTEM_PROMPT fallback");
-}
+logEvent("[FRAMEWORK] Dreambrain high-adventure policy active");
 
 // ============================================
 // LOCKED PORT — Saint Angels Stories Production Standard

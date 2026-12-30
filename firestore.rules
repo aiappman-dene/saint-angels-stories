@@ -120,6 +120,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Global dream vault is a server-owned, PII-free concept projection.
+    // Admin SDK bypasses these rules; clients, including authenticated users,
+    // must never read or write it directly.
+    match /global_dream_vault/{conceptId} {
+      allow read, write: if false;
+    }
+
     match /jobs/{jobId} {
       allow read: if request.auth != null && request.auth.uid == resource.data.uid;
       allow write: if false;
