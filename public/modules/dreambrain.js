@@ -4,7 +4,7 @@
  * combination blueprints. Add cores or category ingredients to extend it.
  * Pure browser/Node ESM: no network, storage, user identifiers, or model calls.
  */
-export const DREAMBRAIN_POLICY_VERSION = '2026-12-30-adventure-v1';
+export const DREAMBRAIN_POLICY_VERSION = '2026-12-30-cohesive-v2';
 export const ADVENTURE_CATEGORIES = Object.freeze([
   'mythic-quests',
   'deep-sea-lost-worlds',
@@ -64,7 +64,7 @@ export const LORE_ANCHORS = Object.freeze([
 const LORE_BY_ID = new Map(LORE_ANCHORS.map(lore => [lore.id, lore]));
 
 // Each row explicitly authors [id, setting, core adventure, world rule, lore].
-// Category-level twists and wins work with every core in their own category.
+// Each core has its own connected world contract below; no category-wide stations.
 const CORE_ADVENTURES = {
   [MYTH]: [
     ['dragon-bells', 'a frost dragon\'s fortress above a frozen kingdom', 'Lead a frost dragon duel of magic mirrors; reverse its icy spell to free the bells and earn a sapphire crown.', 'Dragon duels use harmless illusion shields; solving the spell wins, not injury.', 'arthur-legend'],
@@ -86,13 +86,13 @@ const CORE_ADVENTURES = {
     ['whale-library', 'a whale-shaped archive beneath a drifting seafloor dome', 'Guide a submarine to the whale archive; decode a missing song to restore its beacon and uncover a lost ocean atlas.', 'Whales keep their distance; song maps and the moving archive are story inventions.', 'ocean-sonar'],
     ['coral-train', 'a coral railway crossing an invented underwater chasm', 'Command the coral rescue train; find the reversed track clue, reunite stranded explorers and discover a sunken temple.', 'Bubble train cabins have magical air; passengers can rest while the child solves the route.', 'ocean-sonar'],
     ['lost-world-cat', 'a hidden lost-world valley beyond a mirror waterfall', 'Ride a willing saber-toothed story-cat; outwit a mirror-monster challenge and discover the valley\'s moonstone vault.', 'Creature rides and monsters are fantasy; real wild animals need space, never imitation.', 'saber-cat'],
-    ['mammoth-flowers', 'a lost-world mammoth pass beneath an illusion glacier', 'Lead a mammoth expedition past a false glacier; follow ancient tusk-shaped clues to discover a golden fossil hall.', 'Mammoths choose to help; the glacier is a story illusion and fossils stay protected.', 'saber-cat'],
+    ['mammoth-flowers', 'a lost-world mammoth pass beneath an illusion glacier', 'Lead a living mammoth expedition through the flower pass; expose the false glacier, reunite the herd and discover its golden valley.', 'Mammoths choose to help; the glacier is a story illusion and fossils stay protected.', 'saber-cat'],
     ['crystal-cavern', 'a submarine inside the Mariana Trench\'s invented crystal cavern', 'Navigate a submarine through crystal echoes; solve the cavern\'s shifting light lock and discover the trench\'s lost observatory.', 'Crystal caverns are invented; a sheltered return route never closes and no rock is removed.', 'ocean-depth'],
     ['turtle-time', 'a sea turtle\'s time-rift beside a legendary drowned palace', 'Follow a turtle through an ocean time-rift; spot the false century, restore the route home and discover a palace of star pearls.', 'Time-rifts are fantasy; travellers stay in a magic air bubble and wildlife is not disturbed.', 'ocean-sonar'],
   ],
   [PIRATE]: [
     ['blackbeard-chart', 'a sky-galleon following a fictional Blackbeard chart', 'Captain a sky-galleon on Blackbeard\'s treasure trail; decode the reversed chart to claim a chest of story gold.', 'Blackbeard clues are fictional; gold is earned through puzzles, never stolen.', 'blackbeard-wreck'],
-    ['wreck-museum', 'an enchanted galleon above a protected wreck museum', 'Lead a wreck-map expedition; expose a decoy island, locate the fictional treasure vault and earn its golden ship medallion.', 'Real wrecks stay protected; all exploring happens inside an enchanted museum voyage.', 'blackbeard-wreck'],
+    ['wreck-museum', 'a galleon sailing a protected wreck coast', 'Lead a living crew along the wreck coast; expose a decoy island, discover the sheltered harbour and earn its golden ship medallion.', 'Real wrecks stay protected; the crew sails a fictional coast without taking relics.', 'blackbeard-wreck'],
     ['compass-islands', 'a sky-galleon among the upside-down compass islands', 'Pilot a sky-galleon through reversed compass islands; solve the northless route and discover the island of golden sails.', 'Magic compass rules are invented; the ship shelters its crew and offers seated command.', 'blackbeard-wreck'],
     ['lighthouse-stars', 'a pirate harbour beneath a lighthouse of false stars', 'Restore the lighthouse before the lost fleet turns astray; identify the false star and earn the harbour\'s pearl treasure.', 'The fleet waits in sheltered magic coves; lighthouse light has no real flame.', 'blackbeard-wreck'],
     ['treasure-kites', 'a treasure island hidden behind a sky-galleon kite maze', 'Race a rival sky-galleon to the treasure island; unravel the kite maze and unlock a chest of gold with the final sky riddle.', 'Rivals compete by navigation puzzles, never threats; earned treasure is shared fairly.', 'blackbeard-wreck'],
@@ -127,84 +127,98 @@ const CORE_ADVENTURES = {
     ['hero-quest-council', 'a young Round Table facing a volcanic dragon\'s illusion castle', 'Lead the Round Table against a volcanic dragon\'s spell; solve the fire-rune challenge, free the castle and earn a ruby star-sword.', 'Dragon fire is harmless light; the star-sword is a spell key, not a weapon to imitate.', 'arthur-legend'],
   ],
 };
-const INGREDIENTS = {
-  [MYTH]: {
-    twists: [
-      'The guardian\'s strongest spell hides a reversed rune; the child turns it into the final key.',
-      'The glittering prize is a decoy; the child follows its shadow to the true vault.',
-      'The guide forgets the last clue; the child spots the pattern and takes command.',
-      'The gateway shifts after the first success; the child combines two clues to open a new route.',
-    ],
-    victories: [
-      'The child breaks the spell, earns the treasure and wins the guardian\'s respect.',
-      'The child outwits the illusion, restores the realm and reveals its hidden vault.',
-    ],
-    stations: ['frost-rune gate', 'dragon mirror arena', 'phoenix eyrie', 'sphinx riddle arch', 'volcanic illusion bridge', 'minotaur maze', 'star-sword vault', 'sheltered griffin roost'],
-  },
-  [SEA]: {
-    twists: [
-      'The brightest beacon is a false echo; the child compares two maps to find the real route.',
-      'The current reverses at the final gate; the child decodes its rhythm to reach the hidden chamber.',
-      'A tiny creature reveals the clue the expedition missed; the child replots the discovery route.',
-      'The treasure map is incomplete; the child joins its two halves to reveal a sheltered passage.',
-    ],
-    victories: [
-      'The child solves the ocean lock, reveals the treasure and brings the crew home.',
-      'The child discovers the lost wonder; real reefs and relics remain untouched.',
-    ],
-    stations: ['submarine command dome', 'Atlantean gold gate', 'Mariana beacon canyon', 'false-sonar reef', 'shell sphinx vault', 'lost-world fossil hall', 'crystal echo lock', 'sheltered pearl outpost'],
-  },
-  [PIRATE]: {
-    twists: [
-      'Blackbeard\'s fictional chart points to a decoy; the child reads its reverse to reveal the gold route.',
-      'A rival crew reaches the gate first but lacks the key; the child solves its riddle and bargains fairly.',
-      'The compass spins near the prize; the child uses the sail shadows to chart a new approach.',
-      'The parrot\'s clue sounds backwards; the child decodes it to find the chest beneath the false floor.',
-    ],
-    victories: [
-      'The child unlocks the treasure, earns the gold and returns as fleet captain.',
-      'The child wins the chart challenge, discovers the treasury and shares the gold.',
-    ],
-    stations: ['sky-galleon helm', 'Blackbeard chart vault', 'reverse-compass strait', 'ghost-sail arch', 'gold-chest island', 'parrot riddle lookout', 'moon-tide gate', 'sheltered treasure cabin'],
-  },
-  [SPACE]: {
-    twists: [
-      'The beacon repeats yesterday\'s signal; the child identifies the new pulse to break the route loop.',
-      'Gravity reverses at the final lock; the child uses drifting symbols to reveal the hidden route.',
-      'The robot\'s map shows a false destination; the child checks the star pattern and redirects the crew.',
-      'The final code arrives as silent pictures; the child joins their clues to complete the mission.',
-    ],
-    victories: [
-      'The child solves the space lock, earns a star crystal and completes the mission.',
-      'The child restores the beacon, brings crews home and charts a new planet.',
-    ],
-    stations: ['starship command dome', 'asteroid rescue beacon', 'zero-gravity lock', 'time-rift observatory', 'false-star maze', 'twin-moon gateway', 'crystal planet vault', 'sheltered scout capsule'],
-  },
-  [HERO]: {
-    twists: [
-      'The famous knight or giant cannot solve the final clue; the child takes command and finds the key.',
-      'The obvious prize is an illusion; the child spots its missing shadow and reveals the real treasure.',
-      'The old tale\'s route loops back; the child invents a magical seated path beyond the final gate.',
-      'The guardian changes the last riddle; the child combines everyone\'s clues and chooses a new ending.',
-    ],
-    victories: [
-      'The child breaks the spell, earns the treasure and becomes the realm\'s hero.',
-      'The child outwits the guardian, restores the wonder and shares the reward.',
-    ],
-    stations: ['beanstalk leaf lift', 'star-sword stone', 'giant echo gate', 'frost dragon arena', 'Atlantean submarine dock', 'cloud-harp vault', 'golden goose maze', 'sheltered Round Table tower'],
-  },
+// Authored geography and living roles belong to ONE core, never its category.
+// Row: primary world, connected route, guide, guide motive, opposition, motive,
+// goal, causal rule. Opposition may be a mistaken belief or willing competitor.
+const WORLD_ROWS = {
+  'dragon-bells': ['frost-dragon-kingdom', ['kingdom quay', 'fortress ascent', 'bell courtyard'], 'Iona the bellkeeper', 'free the kingdom bells', 'frost dragon', 'protect the bell song', 'free the bells', 'Mirror shields reflect the icy spell; the child redirects it to free the bells.'],
+  'griffin-atlas': ['griffin-crater-citadel', ['citadel roost', 'crater rim', 'atlas terrace'], 'Ari the griffin', 'recover the flight atlas', 'volcanic dragon', 'shelter its crater', 'recover the atlas', 'Illusion flares reveal updrafts; the child steers around them to the atlas.'],
+  'minotaur-garden': ['bronze-mountain-labyrinth', ['mountain garden', 'root corridor', 'maze heart'], 'Neri the gardener', 'find the lost garden map', 'minotaur', 'keep the maze growing', 'map the maze', 'Living roots turn corridors; mapping their growth reveals the maze heart.'],
+  'phoenix-bridge': ['twilight-phoenix-cliffs', ['cliff village', 'twilight bridge', 'phoenix eyrie'], 'Rin the bridgekeeper', 'rejoin the cliff villages', 'wary phoenix', 'protect its eyrie', 'recover the dawn jewel', 'Trust lets the phoenix light the bridge; the child earns a willing flight.'],
+  'sea-serpent-sky': ['cloud-serpent-lake', ['lake landing', 'current channel', 'moon tower'], 'Uma the cloud boater', 'restore the lake route', 'cloud serpent', 'guard the true current', 'raise the moon tower', 'Matching currents lift the tower; the child follows the real flow by boat.'],
+  'wizard-clock': ['wizard-observatory-hill', ['hill village', 'clock stair', 'dawn observatory'], 'Orin the apprentice', 'bring dawn to the hill', 'wizard clockkeeper', 'save a lost minute', 'restart dawn', 'Each time loop keeps one clue; the child restores the missing minute.'],
+  'knight-orchard': ['silver-orchard-kingdom', ['orchard village', 'root trail', 'silver grove'], 'Ada the young knight', 'restore the orchard paths', 'thorn dragon', 'protect the silver acorn', 'recover the silver acorn', 'Illusion roots follow reflected light; the child untangles their spell.'],
+  'troll-echo': ['troll-echo-canyon', ['canyon camp', 'echo ledge', 'troll stronghold'], 'Bo the canyon courier', 'deliver the true message', 'echo troll', 'keep false voices out', 'find the thunder crystal', 'Real echoes repeat once; the child compares voices along the canyon.'],
+  'unicorn-lantern': ['crystal-wood', ['woodland camp', 'crystal trail', 'dawn clearing'], 'Lumi the unicorn', 'bring dawn to the wood', 'sphinx', 'test careful listening', 'restore true dawn', 'Riddles reveal false dawn; clues along the trail light the star lantern.'],
+  'giant-kite': ['giant-sky-fortress', ['kite harbour', 'sheltered sky channel', 'fortress courtyard'], 'Fen the kite pilot', 'rejoin the sky community', 'storm illusion keeper', 'hide the quiet sky eye', 'recover the sky emerald', 'Still light marks the illusion eye; the child steers the sheltered kite there.'],
+  'mermaid-maps': ['mermaid-reef-city', ['submarine dock', 'reef channel', 'pearl city'], 'Mira the mermaid scout', 'rejoin her explorers', 'shifting reef', 'follow the changing tide', 'reunite the explorers', 'Sonar echoes map the reef; comparing passes reveals the safe city channel.'],
+  'submarine-garden': ['atlantis-garden-city', ['submarine mooring', 'garden canal', 'city square'], 'Neri the city gardener', 'restore the city garden', 'false sonar echoes', 'repeat old city routes', 'recover the crystal crown', 'Comparing echoes with canal shapes reveals the living city route.'],
+  'abyss-lights': ['trench-beacon-expedition', ['submarine outpost', 'beacon canyon', 'crew refuge'], 'Kai the crew navigator', 'rejoin the survey crew', 'false beacon lights', 'reflect crystal walls', 'reunite the lost crew', 'New beacon pulses differ from reflections; the child traces them to the crew.'],
+  'atlantis-doors': ['atlantis-shell-city', ['city dock', 'shell promenade', 'archive square'], 'Tala the archivist', 'reopen the city stories', 'shell sphinx', 'protect fragile stories', 'reveal the gold archive', 'Shell patterns repeat through the city; the child connects them for the sphinx.'],
+  'whale-library': ['whale-archive-dome', ['dome dock', 'song channel', 'archive atrium'], 'Ola the song librarian', 'restore the archive beacon', 'missing song', 'drift beyond the dome', 'restore the song beacon', 'Each channel carries a verse; joining them restores the archive beacon.'],
+  'coral-train': ['coral-railway-world', ['train depot', 'coral junction', 'explorer station'], 'Pip the conductor', 'reunite waiting explorers', 'reversed rail signals', 'follow an old timetable', 'reunite the explorers', 'Signals mirror the old route; the child compares tracks and redirects the train.'],
+  'lost-world-cat': ['living-lost-world-valley', ['waterfall landing', 'fern trail', 'moonstone meadow'], 'Sola the story-cat', 'find her valley family', 'mirror illusion', 'repeat the wrong trail', 'discover the moonstone valley', 'True pawprints continue past reflections; the child and willing cat follow them.'],
+  'mammoth-flowers': ['living-mammoth-valley', ['valley camp', 'flower pass', 'herd meadow'], 'Mallow the mammoth', 'rejoin the wandering herd', 'false glacier illusion', 'hide the flower pass', 'reunite the mammoth herd', 'Flowers show the real warm pass; the child follows them through the illusion.'],
+  'crystal-cavern': ['trench-crystal-cavern', ['submarine berth', 'echo gallery', 'observatory basin'], 'Elio the surveyor', 'reach the old observatory', 'crystal reflections', 'multiply the light signals', 'discover the observatory', 'Matching echo and light reveals the navigable cavern, not a new world.'],
+  'turtle-time': ['turtle-palace-coast', ['bubble dock', 'turtle channel', 'palace lagoon'], 'Tavi the turtle guide', 'restore her home route', 'false time current', 'repeat a vanished tide', 'restore the route home', 'Shell growth marks the true century; the child returns the bubble to its tide.'],
+  'blackbeard-chart': ['blackbeard-chart-voyage', ['galleon harbour', 'chart strait', 'treasure island cove'], 'Nell the navigator', 'complete the crew chart', 'reversed chart', 'conceal the story prize', 'discover the story gold', 'Sail shadows correct the fictional chart; the child charts the island approach.'],
+  'wreck-museum': ['protected-wreck-coast', ['crew harbour', 'wreck coast channel', 'island harbour'], 'Rae the coast guide', 'protect the coast relics', 'decoy island chart', 'mislead visiting crews', 'discover the sheltered harbour', 'Coast shapes expose the decoy; the crew reaches harbour without taking relics.'],
+  'compass-islands': ['reverse-compass-islands', ['galleon mooring', 'compass strait', 'golden-sail island'], 'Kit the navigator', 'rejoin the island fleet', 'reversing compass', 'follow island magnet magic', 'find golden-sail island', 'Sail shadows stay true when the compass turns; the child charts their route.'],
+  'lighthouse-stars': ['lighthouse-pirate-coast', ['pirate harbour', 'headland path', 'lighthouse balcony'], 'Lena the lightkeeper', 'guide the waiting fleet', 'false star reflection', 'copy the lighthouse light', 'restore the lighthouse', 'Moving reflections reveal the false star; the child restores the coast beacon.'],
+  'treasure-kites': ['kite-island-voyage', ['galleon deck', 'kite channel', 'treasure island beach'], 'Kip the sailmaker', 'finish the island voyage', 'rival captain', 'win a fair navigation race', 'reach the treasure island', 'Kite shadows reveal the channel; the child replots rather than following rivals.'],
+  'sail-archive': ['ghost-sail-voyage', ['galleon cabin', 'sail channel', 'archive island quay'], 'Bea the chart keeper', 'recover the crew history', 'ghost-sail illusion', 'hide an incomplete chart', 'recover the missing chart', 'Light through sails reveals chart marks; the child joins them during the voyage.'],
+  'parrot-post': ['seven-chest-island', ['island quay', 'parrot trail', 'treasure clearing'], 'Paco the parrot courier', 'deliver the island message', 'reversed message', 'conceal the shared prize', 'find the true treasure chest', 'The parrot reverses word order; trail clues let the child decode the message.'],
+  'tide-clock': ['moon-tide-pirate-coast', ['pirate port', 'tide channel', 'moon-gold island'], 'Mo the tidekeeper', 'bring island crews together', 'backwards tide-clock', 'repeat the previous tide', 'reach the moon-gold island', 'Matching clock shadows to tides reveals the island channel for the galleon.'],
+  'shipwright-fair': ['wind-crystal-shipyard', ['crew quay', 'sky shipyard', 'cloud-gold reef'], 'Wren the shipwright', 'rejoin the reef expedition', 'false blueprint', 'reverse the crystal pattern', 'restore the galleon voyage', 'The crew compares sail patterns; the restored wind crystal carries them to the reef.'],
+  'captain-peace': ['split-strait-fleet', ['council harbour', 'split strait', 'shared island quay'], 'Jori the chart envoy', 'unite the waiting crews', 'rival captains', 'protect their half-charts', 'lead the united fleet', 'Each captain has half the route; the child earns trust and joins their charts.'],
+  'new-planet': ['floating-continent-planet', ['starship landing', 'continent channel', 'explorer settlement'], 'Asha the survey pilot', 'rejoin the planet explorers', 'drifting continents', 'follow the planet rhythm', 'reunite the explorers', 'Drift patterns reveal connected landings; the child replots the starship route.'],
+  'moon-orchestra': ['lunar-beacon-station', ['landing dome', 'music corridor', 'beacon observatory'], 'Leo the moon musician', 'rejoin the station crew', 'drifting beacon notes', 'follow the station airflow', 'restore the moon beacon', 'Notes travel inside the air-filled station; the child orders them by their echoes.'],
+  'mars-seeds': ['mars-garden-habitat', ['habitat dock', 'garden corridor', 'seed nursery'], 'Suri the botanist', 'grow food for the crew', 'reversed warmth code', 'repeat the winter setting', 'restore the habitat garden', 'Leaf changes expose the reversed code; the child restores the fictional garden.'],
+  'comet-mail': ['comet-rift-station', ['starship dock', 'message corridor', 'survey dome'], 'Zed the mail pilot', 'reunite the survey crew', 'repeating time message', 'hold yesterday in place', 'bring the survey crew home', 'Each loop preserves one new message; comparing them reveals the way home.'],
+  'ring-bridge': ['ringed-sky-city', ['starship quay', 'moon-bridge channel', 'sky-city plaza'], 'Rumi the pod pilot', 'reconnect the city residents', 'drifting moon bridges', 'follow the ring rhythm', 'reconnect the sky city', 'Bridge rhythms reveal sheltered pod crossings; the child coordinates their route.'],
+  'robot-garden': ['robot-mirror-planet', ['starship landing', 'mirror plain', 'robot garden'], 'Botan the garden robot', 'welcome returning explorers', 'mirror hologram', 'repeat an outdated signal', 'restore the robot route', 'The hologram repeats exactly; the child changes the signal to reveal the path.'],
+  'star-map': ['sapphire-planet-voyage', ['starship observatory', 'scout channel', 'sapphire-planet landing'], 'Vega the scout pilot', 'bring her scouts home', 'false star map', "copy yesterday's sky", 'reunite the lost scouts', 'The missing star distinguishes the real route; the child checks it at each landing.'],
+  'cloud-planet': ['cloud-citadel-planet', ['starship landing', 'cloud channel', 'explorer citadel'], 'Nia the cloud scout', 'rejoin the citadel explorers', 'hidden beacon', 'shine through moving clouds', 'reach the explorer citadel', 'Cloud gaps reveal the beacon rhythm; the child follows it by sheltered starship.'],
+  'asteroid-library': ['asteroid-archive-station', ['starship berth', 'archive corridor', 'crew library'], 'Tess the space librarian', 'reunite the archive crew', 'drifting archive symbols', 'follow the air current', 'recover the crew atlas', 'Symbols drift in a repeating order; the child uses it to reach the waiting crew.'],
+  'two-moon-fair': ['twin-moon-planet', ['fleet landing', 'rhythm valley', 'return observatory'], 'Sol the fleet pilot', 'bring the explorers home', 'twin-moon time-rift', 'repeat the wrong rhythm', 'bring the fleet home', 'The moons have different rhythms; the child matches the true pair to close the rift.'],
+  'hero-beanstalk': ['giant-beanstalk-kingdom', ['bean village', 'leaf-lift trail', 'giant sky castle'], 'Poppy the harp keeper', 'bring the lost harp home', 'echo giant', 'protect the sky music', 'recover the lost harp', 'Leaf lifts follow music; the child decodes echoes and returns the harp fairly.'],
+  'hero-round-table': ['round-table-kingdom', ['village green', 'oath path', 'Round Table court'], 'Rowan the page', 'end the kingdom frost', 'star-stone oath', 'test honest promises', 'break the kingdom frost', 'A kept promise releases the light key; the child uses it to undo the frost.'],
+  'hero-atlantis': ['atlantis-council-city', ['submarine dock', 'council canal', 'tide square'], 'Marin the council guide', 'reunite the city council', 'sea-monster illusion', 'hide the council route', 'reunite the lost council', 'The illusion follows false tides; the child compares canals to find the council.'],
+  'hero-cloud-harp': ['giant-cloud-tower', ['bean village', 'leaf-lift walkway', 'cloud-harp terrace'], 'Hana the harp pupil', 'restore the tower song', 'sleeping thunder spell', 'repeat a missing note', 'restore the cloud harp', 'Silent gestures reveal the missing note; the child carries it up the leaf lift.'],
+  'hero-knight-message': ['frost-dragon-pass', ['knight camp', 'snow-rune trail', 'pass village'], 'Edie the courier', 'deliver the village message', 'frost dragon', 'guard the pass rune', 'free the knightly pass', 'Snow-runes turn illusion shields; the child reads them along the pass.'],
+  'hero-bean-garden': ['vanished-beanstalk-kingdom', ['bean garden', 'leaf-lift grove', 'sky seed nursery'], 'Flora the seed keeper', 'restore her sky garden', 'giant gardener', 'protect the golden seeds', 'restore the sky kingdom', 'Backwards leaf patterns reveal the lift route; the child grows a willing passage.'],
+  'hero-lake-council': ['arthurian-mirror-lake', ['lake village', 'mirror-water channel', 'floating island'], 'Lark the boat guide', 'reconnect the lake villages', 'mirror dragon', 'guard the lake reflection', 'restore the floating island', 'True ripples reveal the light key; the child reflects its spell toward the island.'],
+  'hero-shell-archive': ['atlantis-shell-archive', ['city dock', 'shell canal', 'archive terrace'], 'Pearl the city historian', 'restore the city map', 'shell time-rift', 'repeat a mistaken century', 'recover the city map', 'Shell layers retain each clue; the child orders them to restore the city route.'],
+  'hero-giant-goose': ['giant-cloud-farm', ['farm landing', 'cloud-field trail', "harp keeper's meadow"], 'Goldie the willing goose', 'find her harp-keeper friend', 'false cloud maze', 'copy the farm paths', 'reunite the harp keeper', 'Real cloud fields cast matching shadows; the child and goose follow them home.'],
+  'hero-quest-council': ['round-table-volcanic-castle', ['Round Table camp', 'crater trail', 'castle courtyard'], 'Ash the young knight', 'restore the castle community', 'volcanic dragon', 'protect the castle rune', 'free the castle', 'Fire-runes are harmless light; the child redirects their pattern to undo the spell.'],
 };
-
+function freezeCohesion({ primaryWorld, route, supportingCast, causalRule }) {
+  return Object.freeze({ primaryWorld, route: Object.freeze([...route]),
+    supportingCast: Object.freeze(supportingCast.map(member => Object.freeze({ ...member }))), causalRule });
+}
+const CORE_CONTRACTS = new Map(Object.entries(WORLD_ROWS).map(([id, row]) => {
+  const [primaryWorld, route, guide, motive, opposition, oppositionMotive, goal, causalRule] = row;
+  return [id, Object.freeze({ goal, opposition, cohesion: freezeCohesion({ primaryWorld, route,
+    supportingCast: [{ role: 'guide', character: guide, motive },
+      { role: 'opposition', character: opposition, motive: oppositionMotive }], causalRule }) })];
+}));
+const CORE_IDS = new Map();
+const TWISTS = [
+  'The guide misreads an earlier clue; the child compares the route clues and corrects the plan.',
+  'The apparent shortcut circles back; the child uses an earlier observation to choose the true path.',
+  'The opposition has a useful motive; the child understands it and turns resistance into help.',
+  'The first plan fails; the child tests the world rule in reverse and earns a new approach.',
+];
 export const ADVENTURE_BLUEPRINTS = Object.freeze(ADVENTURE_CATEGORIES.flatMap(category =>
-  CORE_ADVENTURES[category].flatMap(([id, setting, coreAdventure, worldRule, loreId]) =>
-    INGREDIENTS[category].twists.flatMap((twist, twistIndex) =>
-      INGREDIENTS[category].victories.map((victory, victoryIndex) => Object.freeze({
+  CORE_ADVENTURES[category].flatMap(([id, setting, coreAdventure, worldRule, loreId]) => {
+    const contract = CORE_CONTRACTS.get(id);
+    return TWISTS.flatMap((twist, twistIndex) => [
+      `The child uses the learned rule to ${contract.goal}, earns treasure and shares the discovery.`,
+      `The child helps the companions ${contract.goal}; their choices earn treasure and a safe return.`,
+    ].map((victory, victoryIndex) => {
+      const blueprint = Object.freeze({
         seedId: `adventure-v1-${category}-${id}-t${twistIndex + 1}-v${victoryIndex + 1}`,
         category, setting, coreAdventure, worldRule, twist, victory, loreId,
-      })),
-    ),
-  ),
+      });
+      CORE_IDS.set(blueprint.seedId, id);
+      return blueprint;
+    }));
+  }),
 ));
+/** Pure authored lookup, with no parsing of personal text or vault changes. */
+export function getDreamAdventureCohesion(blueprint) {
+  return CORE_CONTRACTS.get(CORE_IDS.get(blueprint?.seedId))?.cohesion || null;
+}
 
 // The vocabulary is authored, closed, and deliberately English-only. Unknown
 // language/text is skipped rather than guessed. Aliases are input only: output
@@ -274,29 +288,77 @@ const ALIASES = TAXONOMY_ROWS.flatMap(([id, , , aliases]) =>
 const FILLERS = new Set('i me my we our want wants wanted dream dreams dreaming dreamed about of to a an the and with in on for as am is be being would like go going visit visiting explore exploring discover discovering find finding friendly kind gentle pretend imaginary story please adventure adventures new'.split(' '));
 const UNSAFE = /\b(?:kill(?:ing|ed|s)?|murder|blood|bloody|gore|cruel(?:ty)?|torture|hurt(?:ing)?|attack(?:ing|s)?|fight(?:ing|s)?|combat|war|weapon(?:s)?|gun(?:s)?|pistol(?:s)?|rifle(?:s)?|cannon(?:s)?|bomb(?:s)?|shoot(?:ing)?|stab(?:bing)?|steal(?:ing)?|death|dead|drown(?:ing)?|naked|sex(?:ual)?|suicide|abuse|hate)\b/iu;
 
-// Private genre hint only: unlike vault normalization, unknown custom words are
-// ignored. Only closed aliases vote; no raw words, tags or concept are returned
-// or persisted. Exact custom text still belongs to the parent's safety handling.
-function customCategoryFor(dream) {
-  const tokens = normalText(dream).replace(/[^a-z\s]/gu, ' ').split(/\s+/u).filter(Boolean);
-  const tags = new Set();
-  for (let position = 0; position < tokens.length;) {
-    const match = ALIASES.find(alias => alias.words.every((word, offset) => tokens[position + offset] === word));
-    if (match) {
-      tags.add(match.id);
-      position += match.words.length;
-    } else {
-      position += 1;
-    }
-  }
-  if (!tags.size) return undefined;
-  // Prefer a genre compatible with all hints; otherwise use the dominant genre
-  // with category order as a stable tie-breaker. Repeating a word gives no votes.
-  const compatible = categoriesFor([...tags]);
-  if (compatible.length) return compatible[0];
-  return ADVENTURE_CATEGORIES.map(category => ({
-    category, score: [...tags].filter(tag => TAXONOMY.get(tag).categories.includes(category)).length,
-  })).sort((a, b) => b.score - a.score)[0].category;
+// PRIVATE custom-world classification is separate from the fail-closed vault.
+// Exact whole words/phrases only. Magicians are stage performers, not wizards.
+// Unknown dreams get open, dream-derived scaffolding, NEVER a random seed plot.
+function customWorldFor(dream) {
+  const text = normalText(dream).replace(/[^a-z\s]/gu, ' ');
+  const has = phrase => new RegExp(`\\b(?:${phrase})\\b`, 'u').test(text);
+  const role = text.match(/\b(?:being|become|becoming|am)\s+(?:a|an)\s+([a-z]+)/u)?.[1];
+  if (role && !/^(?:magician|wizard|astronaut|superhero|baker|vet|veterinarian|pirate|knight|captain|dragon|unicorn|giant|hero)$/u.test(role)) return { category: HERO, kind: 'custom' };
+  if (has('magician|magicians|stage magic')) return { category: HERO, kind: 'magician' };
+  if (has('superhero|superheroes|super hero')) return { category: HERO, kind: 'superhero' };
+  if (has('driving|drive|racing|fast car|race car|cars')) return { category: HERO, kind: 'driving-fast-car' };
+  if (has('veterinarian|veterinary|vet|vets')) return { category: HERO, kind: 'vet' };
+  if (has('baker|bakers|bakery|baking')) return { category: HERO, kind: 'baker' };
+  if (has('horse|horses|pony|ponies')) return { category: HERO, kind: 'horse' };
+  if (has('pirate|pirates|blackbeard|sailing|galleon') && has('dinosaur|dinosaurs')) return { category: PIRATE, kind: 'pirate-dinosaur' };
+  if (has('space|spaceship|starship|astronaut|astronauts|rocket|planet') && has('dinosaur|dinosaurs')) return { category: SPACE, kind: 'space-dinosaur' };
+  const matches = [
+    ['wizard|wizards', MYTH, 'wizard-clock'], ['dragon|dragons', MYTH, 'dragon-bells'],
+    ['griffin|griffins|gryphon', MYTH, 'griffin-atlas'], ['phoenix|phoenixes', MYTH, 'phoenix-bridge'],
+    ['minotaur|minotaurs', MYTH, 'minotaur-garden'], ['unicorn|unicorns', MYTH, 'unicorn-lantern'],
+    ['troll|trolls', MYTH, 'troll-echo'], ['knight|knights', MYTH, 'knight-orchard'],
+    ['blackbeard', PIRATE, 'blackbeard-chart'], ['pirate|pirates|sailing|galleon', PIRATE, 'compass-islands'],
+    ['beanstalk|bean stalk', HERO, 'hero-beanstalk'], ['arthur|round table', HERO, 'hero-round-table'],
+    ['astronaut|astronauts', SPACE, 'new-planet'], ['mars', SPACE, 'mars-seeds'], ['moon|lunar', SPACE, 'moon-orchestra'],
+    ['space|spaceship|starship|rocket|planet|planets', SPACE, 'new-planet'],
+    ['atlantis', SEA, 'submarine-garden'], ['mermaid|mermaids', SEA, 'mermaid-maps'],
+    ['submarine|submarines|ocean|underwater', SEA, 'mermaid-maps'],
+    ['saber tooth|sabre tooth|smilodon', SEA, 'lost-world-cat'], ['mammoth|mammoths', SEA, 'mammoth-flowers'],
+  ];
+  for (const [words, category, coreId] of matches) if (has(words)) return { category, coreId };
+  if (has('dinosaur|dinosaurs')) return { category: SEA, kind: 'living-dinosaur' };
+  return { category: HERO, kind: 'custom' };
+}
+// Public interest is not a checklist: choose only a fitting native core, not all
+// tagged creatures. Closed concepts and their canonical labels remain unchanged.
+function worldForConcept(concept) {
+  const choices = {
+    [MYTH]: { wizard: 'wizard-clock', dragon: 'dragon-bells', griffin: 'griffin-atlas', phoenix: 'phoenix-bridge', minotaur: 'minotaur-garden', unicorn: 'unicorn-lantern', troll: 'troll-echo', knight: 'knight-orchard', 'sea-serpent': 'sea-serpent-sky', giant: 'giant-kite' },
+    [SEA]: { mermaid: 'mermaid-maps', submarine: 'mermaid-maps', atlantis: 'submarine-garden', whale: 'whale-library', 'sea-turtle': 'turtle-time', 'saber-tooth': 'lost-world-cat', mammoth: 'mammoth-flowers' },
+    [PIRATE]: { blackbeard: 'blackbeard-chart', lighthouse: 'lighthouse-stars', parrot: 'parrot-post', shipwreck: 'wreck-museum', compass: 'compass-islands' },
+    [SPACE]: { mars: 'mars-seeds', moon: 'moon-orchestra', robot: 'robot-garden', comet: 'comet-mail', asteroid: 'asteroid-library' },
+    [HERO]: { beanstalk: 'hero-beanstalk', arthur: 'hero-round-table', 'round-table': 'hero-round-table', atlantis: 'hero-atlantis', harp: 'hero-cloud-harp' },
+  };
+  if (concept.category === SEA && concept.tags.includes('dinosaur')) return { category: SEA, kind: 'living-dinosaur' };
+  const coreId = Object.entries(choices[concept.category]).find(([tag]) => concept.tags.includes(tag))?.[1]
+    || CORE_ADVENTURES[concept.category][0][0];
+  return { category: concept.category, coreId };
+}
+const CUSTOM_WORLDS = {
+  magician: ['magician-theatre-town', ['rehearsal courtyard', 'festival lane', 'open-air stage'], 'Jo the stage partner', 'help the audience enjoy the show', 'rival performer', 'win applause fairly', 'lead a travelling magic show', 'Stage tricks are pretend; listening and practice turn a failed act into a shared finale.'],
+  superhero: ['superhero-city', ['hero neighbourhood', 'city transit path', 'community plaza'], 'Nova the fellow hero', 'bring neighbours together', 'misdirected city signals', 'repeat an outdated route', 'lead a city helping mission', 'Invented noninjuring powers help neighbours; noticing each clue changes the rescue plan.'],
+  'driving-fast-car': ['pretend-racing-circuit', ['team paddock', 'practice circuit', 'finish straight'], 'Alex the team coach', 'help the child learn the course', 'rival driver', 'win a fair pretend race', 'drive a fast car in a pretend race', 'A child rides only a pretend car; reading the course and teamwork earn the finish.'],
+  horse: ['horse-trail-valley', ['stable yard', 'meadow bridleway', 'valley riding camp'], 'Fern the willing pony', 'rejoin the trail group', 'mistaken trail signs', 'repeat the old trail', 'ride with the valley trail group', 'The willing story horse follows familiar paths; noticing hoofprints reunites the group.'],
+  baker: ['bakers-market-town', ['bakery courtyard', 'market lane', 'community picnic green'], 'Lee the fellow baker', 'share the community picnic', 'mixed-up picnic orders', 'reach the wrong neighbours', 'lead a travelling bakery picnic', 'Matching neighbours to their orders lets the child change the plan and deliver together.'],
+  vet: ['animal-care-village', ['care clinic garden', 'animal meadow path', 'animal sanctuary'], 'Sam the animal carer', 'keep the animals comfortable', 'mixed-up animal records', 'send carers to the wrong place', 'help a vet reunite animal carers', 'Observing animal preferences corrects the records; qualified adults provide all real care.'],
+  'pirate-dinosaur': ['pirate-dinosaur-island-voyage', ['galleon harbour', 'lost-island lagoon', 'living dinosaur valley'], 'Nell the navigator', 'reunite the island expedition', 'rival captain', 'find the island fairly', 'sail to one living dinosaur island', 'One galleon sails to one lost island; dinosaur tracks reveal the valley beyond its lagoon.'],
+  'space-dinosaur': ['starship-dinosaur-planet', ['starship cabin', 'time-rift planet landing', 'living dinosaur plain'], 'Asha the survey pilot', 'reunite the planet expedition', 'repeating rift signal', 'hide the correct landing', 'explore one living dinosaur planet', 'One sheltered starship crosses one rift to one planet; living tracks correct the landing map.'],
+  'living-dinosaur': ['living-dinosaur-valley', ['expedition camp', 'fern river trail', 'dinosaur nesting meadow'], 'Dee the field guide', 'observe the living herd respectfully', 'mistaken herd map', "follow yesterday's tracks", 'discover a living dinosaur herd', 'Living tracks connect camp, river and meadow; the child replots while giving animals space.'],
+  custom: ['custom-dream-world', ["dream's departure place", "adjoining journey path", "dream's destination"], 'a dream-native companion', 'help achieve the exact dream', 'a dream-relevant obstacle', 'arise from the same goal', 'realise the exact primary dream', 'Invent freely from the exact dream, not a seed plot; connect its places and earn its own goal.'],
+};
+function customBlueprint(selection) {
+  const [primaryWorld, route, guide, motive, opposition, oppositionMotive, goal, causalRule] = CUSTOM_WORLDS[selection.kind];
+  const cohesion = freezeCohesion({ primaryWorld, route,
+    supportingCast: [{ role: 'guide', character: guide, motive }, { role: 'opposition', character: opposition, motive: oppositionMotive }], causalRule });
+  return { seedId: '', category: selection.category, setting: primaryWorld.replace(/-/gu, ' '),
+    coreAdventure: selection.kind === 'custom'
+      ? 'Realise the exact primary dream; derive a living journey, goal and opposition from it. Never replace it with an unrelated seed plot.'
+      : `The child will ${goal}; meet a willing companion, follow the connected route, rethink an earlier clue and earn the shared success.`,
+    worldRule: causalRule, twist: TWISTS[0],
+    victory: `The child uses an earlier discovery to ${goal}; the companions celebrate an earned, safe success.`,
+    loreId: selection.kind === 'pirate-dinosaur' ? 'blackbeard-wreck' : selection.kind === 'space-dinosaur' ? 'mars-gravity' : '', cohesion };
 }
 
 function exactRecord(value, keys) {
@@ -405,46 +467,66 @@ function chooseIndex(length, random) {
   return Math.floor(Math.min(Math.max(draw, 0), 1 - Number.EPSILON) * length);
 }
 const realmKey = realm => realm.normalize('NFKC').trim().toLowerCase();
-function proceduralBlueprint(category, used, excluded, random) {
+function proceduralBlueprint(category, used, excluded, random, compatible) {
   const prefix = `procedural-v1-${category}-`;
-  // BigInt avoids a numeric ceiling or wraparound. Each call skips every used
-  // ordinal or realm, including supplied IDs. It never resets the catalogue.
-  const base = ADVENTURE_BLUEPRINTS.filter(blueprint => blueprint.category === category);
+  const base = compatible?.length ? compatible : ADVENTURE_BLUEPRINTS.filter(item => item.category === category);
   const chosen = base[chooseIndex(base.length, random)];
+  const original = chosen.cohesion || getDreamAdventureCohesion(chosen);
   let ordinal = 0n;
-  const settingFor = value => `${chosen.setting}; fresh ${category} realm ${value}`;
-  // Finite input sets can exclude only finitely many unique IDs/settings.
+  const settingFor = value => `${chosen.setting}; connected journey ${value}`;
   while (used.has(`${prefix}${ordinal}`) || excluded.has(realmKey(settingFor(ordinal)))) ordinal += 1n;
-  const stations = INGREDIENTS[category].stations;
-  // A bijective authored-station route gives successive procedural blueprints
-  // different narrative routes, not just a fresh ID on an identical blueprint.
-  let routeNumber = ordinal + 1n;
-  const route = [];
-  while (routeNumber > 0n) {
-    routeNumber -= 1n;
-    route.push(stations[Number(routeNumber % BigInt(stations.length))]);
-    routeNumber /= BigInt(stations.length);
-  }
-  return Object.freeze({
-    ...chosen, seedId: `${prefix}${ordinal}`,
-    setting: settingFor(ordinal),
-    worldRule: `${chosen.worldRule} Follow the route: ${route.reverse().join(' then ')}.`,
-    twist: `${chosen.twist} A route marker offers a new picture puzzle.`,
-  });
+  // A new local approach belongs to the SAME authored route. No category-wide
+  // creature/station shuffle, even after every authored ID/realm is exhausted.
+  const route = [...original.route];
+  route.splice(1, 0, `${route[1]} approach ${ordinal + 1n}`);
+  return Object.freeze({ ...chosen, seedId: `${prefix}${ordinal}`, setting: settingFor(ordinal),
+    worldRule: `${chosen.worldRule} Follow connected approach ${ordinal + 1n} within this world.`,
+    cohesion: freezeCohesion({ ...original, route }) });
 }
 function guidanceFor(age, category) {
-  const calibratedAge = typeof age === 'string' && /^\d+(?:\.\d+)?$/u.test(age.trim()) ? Number(age) : age;
-  const young = typeof calibratedAge === 'number' && Number.isFinite(calibratedAge) && calibratedAge <= 4;
+  const number = typeof age === 'string' && /^\d+(?:\.\d+)?$/u.test(age.trim()) ? Number(age) : age;
+  const young = typeof number === 'number' && Number.isFinite(number) && number <= 4;
+  const older = typeof number === 'number' && Number.isFinite(number) && number >= 8;
   const challenge = young
     ? 'Ages 2-4: playful matching, choosing and helping; no combat, peril or scary pursuit. Recast all quests as play.'
-    : 'Ages 5+: bold quests, non-graphic imaginary duels. No cruelty, gore, real-weapon instructions or danger imitation.';
-  const context = category === PIRATE ? ' Pirates are fictional.' : '';
-  return `${challenge} Respect parent gentleness/neurodivergent overrides; offer seated, quiet and nonverbal choices, help and rest; end safely.${context}`;
+    : older
+      ? 'Ages 8-10+: bold, witty, complex quests; noninjuring reversals and earned victories.'
+      : 'Ages 5-7: one clear quest, helpful clues, noninjuring opposition and an earned victory.';
+  return `${challenge} Respect parent gentleness/neurodivergent overrides; seated, quiet and nonverbal choices, help and rest; end safely.${young ? '' : ' No gore, cruelty or danger imitation.'}${category === PIRATE ? ' Fictional pirates.' : ''}`;
 }
-
+function boundedText(value, limit = 80) {
+  return typeof value === 'string' ? Array.from(value.trim()).slice(0, limit).join('') : '';
+}
+function castFor(cohesion, established, requested) {
+  const cast = [];
+  // Established cast keeps its identity, but gets an introduction and a motive.
+  // At most four living roles; interests/companions are optional, never mandatory.
+  for (const member of Array.isArray(established) ? established.slice(0, 4) : []) {
+    if (!member || typeof member !== 'object') continue;
+    const character = boundedText(member.character || member.name, 60);
+    if (!character) continue;
+    cast.push({ role: boundedText(member.role, 24) || 'companion', character,
+      motive: boundedText(member.motive, 80) || 'help achieve the same journey goal' });
+  }
+  if (!cast.length && Array.isArray(requested)) {
+    for (const member of requested.slice(0, 2)) {
+      const character = boundedText(typeof member === 'string' ? member : member?.character || member?.name, 60);
+      if (character) cast.push({ role: 'companion', character, motive: 'help achieve the same journey goal' });
+    }
+  }
+  for (const member of cohesion.supportingCast) {
+    if (cast.length >= 4) break;
+    if (!cast.some(existing => existing.character === member.character || existing.role === member.role)) cast.push(member);
+  }
+  return cast;
+}
+function currentWorldName(value) {
+  return boundedText(typeof value === 'string' ? value : value?.primaryWorld, 120);
+}
 export function buildDreamAdventure({
   customDream = '', usedSeedIds = [], age = 7, random = Math.random, recycledConcepts = [],
-  recentRealms = [], visitedRealms = [], excludedRealms = [],
+  recentRealms = [], visitedRealms = [], excludedRealms = [], currentWorld = '',
+  supportingCast = [], requestedCompanions = [],
 } = {}) {
   const dream = typeof customDream === 'string' ? customDream.trim() : '';
   const used = new Set(Array.isArray(usedSeedIds) ? usedSeedIds.filter(id => typeof id === 'string') : []);
@@ -452,27 +534,50 @@ export function buildDreamAdventure({
     Array.isArray(realms) ? realms.filter(realm => typeof realm === 'string').map(realmKey) : []));
   const concepts = Array.isArray(recycledConcepts) ? recycledConcepts.map(recycledConcept)
     .filter(concept => concept && (!concept.conceptId || !used.has(`vault:${concept.conceptId}`))) : [];
-  // Custom dreams outrank both the vault and random dream ideas. A known custom
-  // theme can select its category; unknown custom text is kept exactly, not parsed
-  // into the concept vault. Parent safety/prompt handling remains responsible.
-  const customConcept = dream ? normalizeDreamConcept(dream) : null;
   const concept = !dream && concepts.length ? concepts[chooseIndex(concepts.length, random)] : null;
-  const preferredCategory = customConcept?.category || (dream ? customCategoryFor(dream) : concept?.category);
-  const available = ADVENTURE_BLUEPRINTS.filter(blueprint =>
-    !used.has(blueprint.seedId) && !excluded.has(realmKey(blueprint.setting)) &&
-    (!preferredCategory || blueprint.category === preferredCategory));
-  const category = preferredCategory || ADVENTURE_CATEGORIES[chooseIndex(ADVENTURE_CATEGORIES.length, random)];
-  const blueprint = available.length
-    ? available[chooseIndex(available.length, random)]
-    : proceduralBlueprint(category, used, excluded, random);
+  const selection = dream ? customWorldFor(dream) : concept ? worldForConcept(concept) : null;
+  const worldName = currentWorldName(currentWorld);
+  let compatible = ADVENTURE_BLUEPRINTS;
+  if (worldName) {
+    compatible = compatible.filter(item => realmKey(getDreamAdventureCohesion(item).primaryWorld) === realmKey(worldName) || realmKey(item.setting) === realmKey(worldName));
+  } else if (selection?.coreId) {
+    compatible = compatible.filter(item => CORE_IDS.get(item.seedId) === selection.coreId);
+  } else if (selection) {
+    compatible = [];
+  }
+  const category = (worldName ? compatible[0]?.category : null) || selection?.category
+    || ADVENTURE_CATEGORIES[chooseIndex(ADVENTURE_CATEGORIES.length, random)];
+  let blueprint;
+  if (compatible.length) {
+    const available = compatible.filter(item => !used.has(item.seedId) && !excluded.has(realmKey(item.setting)));
+    blueprint = available.length ? available[chooseIndex(available.length, random)]
+      : proceduralBlueprint(category, used, excluded, random, compatible.filter(item => item.category === category));
+  } else {
+    const template = selection?.coreId
+      ? ADVENTURE_BLUEPRINTS.find(item => CORE_IDS.get(item.seedId) === selection.coreId) : null;
+    const custom = template ? { ...template, cohesion: getDreamAdventureCohesion(template) }
+      : customBlueprint(selection?.kind ? selection : { category, kind: 'custom' });
+    if (worldName) {
+      const named = worldName;
+      const originalRoute = typeof currentWorld === 'object' && Array.isArray(currentWorld?.route)
+        ? currentWorld.route.filter(place => typeof place === 'string').slice(0, 4).map(place => boundedText(place, 80)) : [];
+      custom.setting = named;
+      custom.cohesion = freezeCohesion({ ...custom.cohesion, primaryWorld: named,
+        route: originalRoute.length >= 3 ? originalRoute : custom.cohesion.route,
+        causalRule: custom.cohesion.causalRule });
+      custom.worldRule = custom.cohesion.causalRule;
+    }
+    blueprint = proceduralBlueprint(category, used, excluded, random, [custom]);
+  }
   const primaryDream = dream || (concept
     ? `A dream about ${concept.tags.map(tag => TAXONOMY.get(tag).label).join(', ')}.`
     : blueprint.coreAdventure);
-  return Object.freeze({
-    ...blueprint,
+  const native = blueprint.cohesion || getDreamAdventureCohesion(blueprint);
+  const cohesion = freezeCohesion({ ...native, supportingCast: castFor(native, supportingCast, requestedCompanions),
+    causalRule: dream ? `Exact dream goal first; seed mechanics are optional. ${native.causalRule}` : native.causalRule });
+  return Object.freeze({ ...blueprint,
     seedId: concept?.conceptId ? `vault:${concept.conceptId}` : blueprint.seedId,
-    lore: LORE_BY_ID.get(blueprint.loreId),
-    primaryDream,
+    lore: LORE_BY_ID.get(blueprint.loreId), primaryDream, cohesion,
     challengeGuidance: guidanceFor(age, blueprint.category),
     ...(concept?.conceptId ? { recycledConcept: concept } : {}),
   });
@@ -489,8 +594,12 @@ export function formatDreamAdventure(adventure) {
     const characters = Array.from(typeof value === 'string' ? value : '');
     return characters.length <= max ? characters.join('') : `${characters.slice(0, Math.max(0, max - 1)).join('')}…`;
   };
-  const limits = { dream: 160, setting: 75, quest: 100, rule: 90, twist: 90, win: 90, fact: 145, challenge: 260 };
+  const limits = { dream: 90, setting: 35, quest: 65, rule: 40, twist: 45, win: 45,
+    fact: 50, challenge: 260, world: 60, place: 34, character: 24, motive: 22, causal: 65 };
   const lore = LORE_BY_ID.get(adventure.loreId);
+  const cohesion = adventure.cohesion || getDreamAdventureCohesion(adventure);
+  const route = Array.isArray(cohesion?.route) ? cohesion.route.filter(place => typeof place === 'string').slice(0, 4) : [];
+  const cast = Array.isArray(cohesion?.supportingCast) ? cohesion.supportingCast.filter(member => member && typeof member === 'object').slice(0, 2) : [];
   const render = () => JSON.stringify({
     category: ADVENTURE_CATEGORIES.includes(adventure.category) ? adventure.category : '',
     dream: clip(adventure.primaryDream, limits.dream),
@@ -499,17 +608,26 @@ export function formatDreamAdventure(adventure) {
     rule: clip(adventure.worldRule, limits.rule),
     twist: clip(adventure.twist, limits.twist),
     win: clip(adventure.victory, limits.win),
+    cohesion: cohesion ? {
+      world: clip(cohesion.primaryWorld, limits.world),
+      route: route.map(place => clip(place, limits.place)),
+      cast: cast.map(member => [clip(member.role, 12), clip(member.character, limits.character), clip(member.motive, limits.motive)]),
+      cause: clip(cohesion.causalRule, limits.causal),
+    } : null,
+    // Explicit connective directions survive clipping even under hostile escapes.
+    journey: 'ONE connected world; cast=[role,character,motive]. Introduce each. Exact goal, reversal, earned win.',
     lore: lore ? { id: lore.id, kind: lore.kind, fact: clip(lore.fact, limits.fact), sourceUrl: lore.sourceUrl } : null,
     challenge: clip(adventure.challengeGuidance, limits.challenge),
   });
   let output = render();
-  const order = ['fact', 'rule', 'twist', 'setting', 'win', 'quest', 'dream', 'challenge'];
+  const order = ['fact', 'rule', 'setting', 'quest', 'win', 'twist', 'dream', 'character', 'motive', 'causal', 'place', 'world', 'challenge'];
   while (output.length > 1100) {
-    const storyKeys = order.filter(candidate => candidate !== 'challenge' && limits[candidate] > 20);
-    const candidates = storyKeys.length ? storyKeys : order.filter(candidate => limits[candidate] > 0);
+    const minimum = { dream: 50, setting: 12, quest: 35, rule: 12, twist: 25, win: 25, fact: 12, character: 18, motive: 18, causal: 50, place: 26, world: 60 };
+    const expendable = order.filter(key => key !== 'challenge' && limits[key] > minimum[key]);
+    const candidates = expendable.length ? expendable : order.filter(key => limits[key] > 0);
     const key = candidates.sort((a, b) => limits[b] - limits[a])[0];
     if (!key) break;
-    limits[key] = Math.max(0, limits[key] - 10);
+    limits[key] = Math.max(0, limits[key] - 5);
     output = render();
   }
   return output;

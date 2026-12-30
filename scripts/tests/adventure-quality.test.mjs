@@ -69,12 +69,21 @@ for (const scenario of cases) {
     }
     assert.match(plan.contents, /ADVENTURE PROMISE/);
     assert.match(writer.config.systemInstruction, /win near the three-quarter point, then use the final quarter/);
-    assert.match(writer.config.systemInstruction, /75% vivid adventure and 25% triumphant sleepy landing/);
+    assert.match(writer.config.systemInstruction, /75% vivid adventure and an approximately 200-word calm wind-down/);
+    assert.match(writer.config.systemInstruction, /discovery BEFORE the calm wind-down/);
+    assert.match(writer.config.systemInstruction, /end with rest, not another hook/);
     assert.match(writer.config.systemInstruction, /not babyish or sugary/);
     assert.match(writer.config.systemInstruction, /non-injuring victory/);
     assert.match(writer.contents, /Mandatory adventure for Dimitrie/);
     assert.match(writer.contents, /never replace it with an unrelated repair puzzle/);
-    assert.match(writer.contents, /never add an unrequested sibling/);
+    for (const request of [plan, writer]) {
+      assert.match(request.contents, /Permitted genre-native fictional living cast:/);
+      assert.match(request.contents, /Introduce each chosen character by name, role and motive before acting/);
+      assert.match(request.contents, /Never invent an unrequested sibling, real person or rescuer/);
+      assert.match(request.contents, /Explicit solo=false overrides accompanying helpers; parent exclusions override all cast/);
+      assert.match(request.contents, /The child remains the decisive solver/);
+      assert.ok(request.contents.includes(`Requested companions: ${JSON.stringify(scenario.requestedCompanions || [])}.`));
+    }
     if (scenario.neurodivergentMode) {
       assert.match(writer.config.systemInstruction, /NEURODIVERGENT MODE/);
       assert.match(writer.config.systemInstruction, /DYSLEXIA MODE/);
@@ -136,7 +145,12 @@ test('actual critic receives engagement anchors, exact requested adventure and u
   assert.equal(requests[0].config.maxOutputTokens, 900);
   assert.match(requests[0].contents, /consequential setback/);
   assert.match(requests[0].contents, /comfort adjectives alone do not earn high/);
-  assert.match(requests[0].contents, /opponent or contest rival may speak/);
+  assert.match(requests[0].contents, /permits genre-native fictional living companions, locals and rivals/);
+  assert.match(requests[0].contents, /never authorises unrequested siblings, other real people or rescuers/);
+  assert.match(requests[0].contents, /introduced with a world-relevant role and motive before acting/);
+  assert.match(requests[0].contents, /Explicit solo removes accompanying helpers; a clearly introduced quest opponent can still speak without solving the quest/);
+  assert.match(requests[0].contents, /Requested companions must be present unless the parent explicitly excludes them/);
+  assert.match(requests[0].contents, /Any score below 7 fails; local quality still requires 8/);
   assert.match(requests[0].contents, /wizard defeats a dragon and earns gold/);
 });
 test('server pipeline forwards standalone dream and child wish to its independent critic', async () => {

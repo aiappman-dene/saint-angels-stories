@@ -1,4 +1,5 @@
-import { countContentWords, pairedSpeechSpans } from "../public/modules/story-locale.js";
+import { countContentWords, pairedSpeechSpans, isEnglishContent } from "../public/modules/story-locale.js";
+import { authorizedCohesionContract } from "./story-quality-passes.js";
 
 const COMFORT_WORDS = ["calm", "quiet", "soft", "gentle", "peaceful", "still", "warm", "glow", "moonlight"];
 const PROBLEM_WORDS = ["lost", "missing", "forgot", "couldn't", "could not", "needed", "problem", "unsure", "worried", "puzzle", "clue", "search", "blocked", "broken", "refused", "jammed", "stuck", "tangled", "locked", "cracked", "challenge", "rival", "obstacle", "contest", "guarded"];
@@ -150,7 +151,7 @@ function repeatedSentenceCount(list) {
  * regenerated, not shown to a child. Optional sections are the actual generator
  * sections; mobile paragraph spacing must never be treated as scene metadata.
  */
-export function assessNarrativeQuality(text, { childName = "", interests = [], requestedCompanions = [], sections, requireStandardLength = false, language = "en-GB" } = {}) {
+export function assessNarrativeQuality(text, { childName = "", interests = [], requestedCompanions = [], sections, requireStandardLength = false, language = "en-GB", dreamAdventure, cohesion, safetyPreferences, coreDream, customIdea, childWish, solo, explicitSolo } = {}) {
   const value = String(text || "").trim();
   const lower = value.toLowerCase().replace(/’/g, "'");
   const list = sentences(value);
@@ -162,10 +163,22 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     .map((item) => String(item).trim().toLowerCase()).filter((item) => item.length >= 3).slice(0, 8);
   const allowedCompanions = (Array.isArray(requestedCompanions) ? requestedCompanions : [requestedCompanions])
     .map((item) => String(typeof item === "string" ? item : item?.name || "").trim().toLowerCase()).filter(Boolean);
+  const activeCohesion = authorizedCohesionContract({ dreamAdventure, cohesion, safetyPreferences, coreDream, customIdea, childWish, solo, explicitSolo, requestedCompanions });
+  const fantasyCast = activeCohesion?.supportingCast || [];
 
   if (name && !hasWord(lower, name)) defects.push("the selected child must be clearly present");
   const missingCompanions = allowedCompanions.filter((companion) => !hasWord(lower, companion.replace(/’/g, "'")));
   if (missingCompanions.length) defects.push(`requested companions must be present: ${missingCompanions.join(", ")}`);
+
+  // This local vocabulary is English, not a semantic classifier for 12 locales.
+  // Translated causality/cast/momentum are independently judged by the model.
+  if (!isEnglishContent(language)) {
+    if (requireStandardLength && words < 750) defects.push(`bedtime stories require at least 750 words (received ${words})`);
+    if (requireStandardLength && words > 1050) defects.push(`bedtime stories must stay within 1050 words (received ${words})`);
+    if (requireStandardLength && !speechSpans(value, language).length) defects.push("the story must contain spoken character dialogue");
+    if (sections !== undefined && (!Array.isArray(sections) || sections.length !== 5 || sections.some(section => typeof section !== "string" || countWords(section, language) < 35))) defects.push("the story must contain five substantial sections, each with at least 35 words of developed scene detail");
+    return { passed: defects.length === 0, defects, comfortTotal: 0, namedActionSentences: 0, sentenceCount: list.length, wordCount: words, repeatedSentences: 0, interestUsed: false };
+  }
 
   if (/^(once upon a time|there was once|in a quiet|one day)/i.test(first)) {
     defects.push("generic opening; begin with a specific child-led moment");
@@ -181,9 +194,18 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
 
   const unrequestedCompanions = AUTOMATIC_COMPANIONS.filter((companion) =>
     hasWord(lower, companion) && !allowedCompanions.some((allowed) => hasWord(allowed, companion) || hasWord(companion, allowed))
+      && !fantasyCast.some(member => hasWord(`${member.role} ${member.character}`, companion) && hasWord(lower, member.character))
   );
   if (unrequestedCompanions.length) {
     defects.push(`unrequested companion introduced: ${unrequestedCompanions.join(", ")}`);
+  }
+  if (activeCohesion && /\b(?:sister|brother|sibling|mother|father|mum|dad)\b/iu.test(lower)) {
+    // A requested family speaker is valid. Otherwise only detect an actual
+    // relational actor, not a passing comparison such as a mother-of-pearl map.
+    const relations = /\b(?:his|her|their|the child'?s|[\p{L}]+['’]s)\s+(?:sister|brother|sibling|mother|father|mum|dad)\b[^.!?\n]{0,100}/giu;
+    for (const match of lower.matchAll(relations)) {
+      if (!allowedCompanions.some(allowed => hasWord(match[0], allowed))) defects.push("unrequested companion introduced: a real family member or sibling");
+    }
   }
 
   const comfortCounts = COMFORT_WORDS.map((word) => [word, countOccurrences(lower, word)]);

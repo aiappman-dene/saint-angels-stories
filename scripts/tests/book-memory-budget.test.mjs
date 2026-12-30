@@ -30,6 +30,11 @@ const canon = sharedNormalizeCoreCanon({
 });
 const label = (prefix, night) => `${prefix}-${String(night).padStart(2, "0")}`;
 const nightsThrough = night => Array.from({ length: night }, (_, index) => index + 1);
+const primaryWorld = "The Living Sky";
+const location = night => `${primaryWorld} / map room ${String(night).padStart(2, "0")}`;
+const supportingCast = [{ role: "speaking companion", character: "Nia", motive: "Help Mara map the connected star paths." }];
+const routeStep = night => `${night === 1 ? primaryWorld : location(night - 1)} → ${label("star-path", night)} → ${location(night)}`;
+const causalRule = night => `The repaired compass reveals ${label("star-path", night)}, opening the next connected map room.`;
 
 function deepFreeze(value) {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -47,26 +52,32 @@ function contextInput(thread, night) {
     recentChapters: thread.recentChapters,
     rollingSummary: thread.rollingSummary,
     recentThemes: nightsThrough(night).map(chapterNumber => ({
-      signature: label("plot", chapterNumber), setting: label("realm", chapterNumber),
+      signature: label("plot", chapterNumber), setting: location(chapterNumber),
       title: label("title", chapterNumber), chapterNumber, savedAt: 1,
     })),
     dreamKeywords: nightsThrough(night).map(chapterNumber => label("dream", chapterNumber)),
   };
 }
 
-let thread = normalizeEverlastingThread({ coreCanon: canon }, child);
+// Distinct visited locations share one stable world; a seed setting alone is
+// never evidence of travel. Fixed-width locations preserve the byte plateau.
+let thread = normalizeEverlastingThread({ coreCanon: canon, currentWorld: primaryWorld, cohesion: { primaryWorld, supportingCast } }, child);
 const fixtures = nightsThrough(35).map(night => {
   const previous = deepFreeze(thread);
   const before = structuredClone(previous);
   const result = deepFreeze({
     title: label("title", night),
-    continuitySummary: `${label("night", night)}: Mara chooses the star path, repairs the compass, and opens a new paper doorway. `.repeat(3),
-    doorwayDiscovery: `${label("doorway", night)} leads to the next unvisited sky.`,
+    continuitySummary: `${label("night", night)}: Mara chooses the star path, repairs the compass, and opens the next connected map room. `.repeat(3),
+    doorwayDiscovery: `${label("doorway", night)} marks the star path to the next map room in ${primaryWorld}.`,
     heroState: {
       powers: [label("power", night)], inventory: [label("item", night)],
-      visitedRealms: [label("realm", night)], usedSeedIds: [label("seed", night)],
+      visitedRealms: [location(night)], usedSeedIds: [label("seed", night)],
     },
-    usedSeed: { seedId: label("seed", night), setting: label("realm", night) },
+    usedSeed: { seedId: label("seed", night), setting: location(night) },
+    dreamAdventure: { cohesion: {
+      primaryWorld, supportingCast, causalRule: causalRule(night),
+      route: [{ from: previous.currentWorld, via: label("star-path", night), to: location(night) }],
+    } },
   });
   thread = updateEverlastingThreadFromResult({ previous, request: { chapterNumber: night }, result, child });
   return { night, previous, before, current: deepFreeze(thread) };
@@ -83,6 +94,13 @@ for (const { night, previous, before, current } of fixtures) {
     assert.deepEqual(context.heroState.coreCanon, canon);
     assert.deepEqual(current.coreCanon, canon);
     assert.deepEqual(current.heroState.coreCanon, canon);
+    assert.equal(previous.currentWorld, night === 1 ? primaryWorld : location(night - 1));
+    assert.equal(current.currentWorld, location(night));
+    assert.equal(current.cohesion.primaryWorld, primaryWorld);
+    assert.deepEqual(current.cohesion.route, nightsThrough(night).slice(-8).map(routeStep));
+    assert.deepEqual(current.cohesion.supportingCast, supportingCast);
+    assert.equal(current.cohesion.causalRule, causalRule(night));
+    assert.equal(current.recentChapters.at(-1).setting, location(night));
     assert.equal(context.heroState.chapterNumber, night);
     for (const power of canon.keyPowers) assert.ok(context.heroState.powers.includes(power));
     for (const item of canon.coreItems) assert.ok(context.heroState.inventory.includes(item));
@@ -105,7 +123,7 @@ for (const { night, previous, before, current } of fixtures) {
     assert.equal(context.dreamKeywords.length, Math.min(night, 12));
     assert.deepEqual(context.dreamKeywords, input.dreamKeywords.slice(-12));
     assert.deepEqual(context.recentThemes.map(theme => theme.chapterNumber), nightsThrough(night).slice(-10));
-    assert.deepEqual(context.heroState.recentRealms, nightsThrough(night).slice(-8).map(value => label("realm", value)));
+    assert.deepEqual(context.heroState.recentRealms, nightsThrough(night).slice(-8).map(location));
     assert.ok(context.heroState.powers.length <= 8);
     assert.ok(context.heroState.inventory.length <= 8);
     assert.ok(context.heroState.activeTraitsOrItems.length <= 8);
@@ -115,7 +133,7 @@ for (const { night, previous, before, current } of fixtures) {
     for (const oldNight of nightsThrough(night)) {
       assert.ok(current.heroState.powers.includes(label("power", oldNight)));
       assert.ok(current.heroState.inventory.includes(label("item", oldNight)));
-      assert.ok(current.heroState.visitedRealms.includes(label("realm", oldNight)));
+      assert.ok(current.heroState.visitedRealms.includes(location(oldNight)));
       assert.ok(current.heroState.usedSeedIds.includes(label("seed", oldNight)));
       assert.ok(current.usedSeedIds.includes(label("seed", oldNight)));
     }
@@ -240,7 +258,7 @@ test("merging a model-only delta into the full shared ledger retains old non-can
   const candidate = deepFreeze({
     powers: [...context.heroState.powers, "power-36"],
     inventory: [...context.heroState.inventory, "item-36"],
-    visitedRealms: ["realm-36"], usedSeedIds: ["seed-36"], recentRealms: ["realm-36"],
+    visitedRealms: [location(36)], usedSeedIds: ["seed-36"], recentRealms: [location(36)],
   });
   const options = { childName: child.name, age: child.age, chapterNumber: 36, coreCanon: canon };
   const merged = mergeHeroState(previous, candidate, options);
@@ -250,7 +268,7 @@ test("merging a model-only delta into the full shared ledger retains old non-can
   for (const night of nightsThrough(36)) {
     assert.ok(merged.powers.includes(label("power", night)));
     assert.ok(merged.inventory.includes(label("item", night)));
-    assert.ok(merged.visitedRealms.includes(label("realm", night)));
+    assert.ok(merged.visitedRealms.includes(location(night)));
     assert.ok(merged.usedSeedIds.includes(label("seed", night)));
   }
   assert.deepEqual(merged.coreCanon, canon);

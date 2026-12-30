@@ -23,7 +23,8 @@ const MODES = [
 ];
 
 // Original offline prose, not live generated text or a semantic-quality claim.
-// The REAL local safety/length/narrative gates run; no scores or passes mocked.
+// The REAL local safety/length/narrative gates run; their scores/passes are not mocked.
+// Only SDK transport supplies critic JSON; the real independent gate consumes it.
 function sections(family = false) {
   return [
     `Dimitrie measured the brass wheel beside the harbour door and noticed a missing tooth. The bridge had stopped halfway across the little stream, leaving the garden path blocked. He placed his map on a flat stone and compared its drawing with the mechanism. A folded corner showed a narrow route beneath the handrail, but that passage ended at the same wheel. Dimitrie chose to examine the wooden handle before trying to turn it. "The marks might show what moved," he said, tracing a line with one fingertip. The copper smelled like pennies after rain. He counted the spaces between the teeth, then checked the small pieces resting in a tray. One piece fitted the gap, although its base was thicker than the others. Instead of forcing it into place, he set it beside the drawing. That allowed him to see where the handle had rubbed a pale stripe into the wood. ${family ? 'Mum stood nearby and held the map while Dimitrie made the next measurement.' : 'The stripe curved towards a loose screw beneath the rim, showing where his investigation should continue.'}`,
@@ -91,7 +92,12 @@ async function chargedPipeline(t, f, input, id, { padToCeiling = true } = {}) {
     if (stage === 'planning' || stage === 'writer' || stage === 'polish') {
       const text = `${req.config.systemInstruction || ''}\n${req.contents}`;
       for (const rule of [/minimum quality 8\/10/, /three distinct purposeful choices/, /750–1050/, /unique.*sleep/i,
-        /The only permitted companions are exactly/, /FANTASY SAFETY/, /non-injuring victory/, /No gore, injury, cruelty/, /ADVENTURE PROMISE/]) assert.match(text, rule);
+        /Requested companions:/, /Permitted genre-native fictional living cast:/,
+        /Introduce each chosen character by name, role and motive before acting/,
+        /Never invent an unrequested sibling, real person or rescuer/,
+        /Explicit solo=false overrides accompanying helpers; parent exclusions override all cast/,
+        /The child remains the decisive solver/,
+        /FANTASY SAFETY/, /non-injuring victory/, /No gore, injury, cruelty/, /ADVENTURE PROMISE/]) assert.match(text, rule);
       if (input.everlastingStory && input.coreCanon) {
         assert.ok(text.includes(input.coreCanon.coreDream));
         assert.ok(text.includes(input.coreCanon.heroIdentity));
@@ -126,7 +132,10 @@ async function chargedPipeline(t, f, input, id, { padToCeiling = true } = {}) {
     else if (currentStage === 'critic') {
       critics++;
       const score = critics === 1 ? 8.5 : 9;
-      value = { stakes: score, pacing: score, emotionalPayoff: score, dialogue: score, originality: score, weakestScenes: [4, 5], specificCritique: 'Review the final transition and preserve the measured solution.' };
+      // The current critic schema requires semantic dimensions too. Omitting
+      // them correctly fails the real gate; it must not turn polish into repair.
+      value = { stakes: score, pacing: score, emotionalPayoff: score, dialogue: score, originality: score,
+        cohesion: score, plotMomentum: score, weakestScenes: [4, 5], specificCritique: 'Review the final transition and preserve the measured solution.' };
     } else if (currentStage === 'polish') value = { sections: sections(input.familyMagic?.enabled) };
     else value = { title: 'The Measured Bridge', storyBible: bible, beatSheet: beats, sections: sections(input.familyMagic?.enabled),
       usedSeed: { seedId: `offline-seed-${id}`, setting: `offline-realm-${id}` },
@@ -142,6 +151,9 @@ async function chargedPipeline(t, f, input, id, { padToCeiling = true } = {}) {
   const result = await pipeline.run(input, { ...input, cleanName: input.name, costBudget: budget });
   assert.ok(result.qualityScore >= 8);
   assert.equal(result.criticScores.passed, true);
+  assert.equal(result.criticScores.cohesion, 9);
+  assert.equal(result.criticScores.plotMomentum, 9);
+  assert.ok(result.criticScores.weakestScore >= 7);
   assert.equal(result.literaryPolishUsed, true);
   assert.ok(countContentWords(result.story, 'en-GB') >= 750 && countContentWords(result.story, 'en-GB') <= 1050);
   assert.deepEqual(dispatches, ['planning', 'writer', 'critic', 'polish', 'critic'].flatMap(stage => [stage, stage, stage]));

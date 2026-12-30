@@ -1828,6 +1828,14 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     interests,
     sections: options.sections,
     requestedCompanions: requestedStoryCompanions(storyInputs),
+    dreamAdventure: storyInputs.dreamAdventure,
+    cohesion: storyInputs.dreamAdventure?.cohesion,
+    safetyPreferences: storyInputs.safetyPreferences,
+    coreDream: storyInputs.coreDream,
+    customIdea: storyInputs.customIdea,
+    childWish: storyInputs.childWish,
+    solo: storyInputs.solo === true || storyInputs.soloStory === true,
+    explicitSolo: storyInputs.explicitSolo === true,
     requireStandardLength: true,
   });
   if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
@@ -3544,8 +3552,8 @@ async function runStoryPipeline(storyInputs, options = {}) {
     }
 
     const quality = isEnglishContent(storyInputs.language)
-      ? scoreFinalStoryQuality(story, { ...storyInputs, storyMemory, name: cleanName }, { mode, sections: structured.sections })
-      : scoreLocalizedStoryQuality(story, { ...storyInputs, storyMemory, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story), sections: structured.sections });
+      ? scoreFinalStoryQuality(story, { ...storyInputs, storyMemory, dreamAdventure: structured.dreamAdventure, name: cleanName }, { mode, sections: structured.sections })
+      : scoreLocalizedStoryQuality(story, { ...storyInputs, storyMemory, dreamAdventure: structured.dreamAdventure, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story), sections: structured.sections });
     bestObservedScore = Math.max(bestObservedScore, quality.score);
     diagnostics.push({ attempt: attempt + 1, score: quality.score, wordCount: finalWordCount, passed: quality.passed, reasons: quality.reasons || [] });
     logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 words=${finalWordCount} passed=${quality.passed} child=${cleanName} reasons=${JSON.stringify((quality.reasons || []).slice(0, 8)).slice(0, 1200)}`);
@@ -3562,7 +3570,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
         beatSheet: structured.beatSheet, language: storyInputs.language, signal,
         deadlineAt, providerDeadlineAt: providerDeadline,
         costBudget,
-        requestContext: { childName: cleanName, age: storyInputs.age, customIdea: storyInputs.customIdea, childWish: storyInputs.childWish, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, loreAnchor: structured.dreamAdventure?.lore, safetyPreferences: storyInputs.safetyPreferences, currentWorld: storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, mode, familyMagic: storyInputs.familyMagic, recurring_character: storyInputs.recurring_character, requestedCompanions: requestedStoryCompanions({ ...storyInputs, storyMemory }), dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
+        requestContext: { childName: cleanName, age: storyInputs.age, customIdea: storyInputs.customIdea, childWish: storyInputs.childWish, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, loreAnchor: structured.dreamAdventure?.lore, dreamAdventure: structured.dreamAdventure, cohesion: structured.dreamAdventure?.cohesion, doorwayDiscovery: structured.doorwayDiscovery, safetyPreferences: storyInputs.safetyPreferences, currentWorld: structured.usedSeed?.setting || storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, mode, familyMagic: storyInputs.familyMagic, recurring_character: storyInputs.recurring_character, requestedCompanions: requestedStoryCompanions({ ...storyInputs, storyMemory }), dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
       }), remainingBudget(45000));
       diagnostics[diagnostics.length - 1].critic = critic;
       logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} minimum=${critic.weakestScore}/10 passed=${critic.passed} scores=${JSON.stringify({ stakes: critic.stakes, pacing: critic.pacing, emotionalPayoff: critic.emotionalPayoff, dialogue: critic.dialogue, originality: critic.originality })}`);
@@ -3572,7 +3580,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
           literaryPolishUsed = true;
           qualityRepair.repairKind = "polish";
           qualityRepair.rewriteScenes = critic.weakestScenes.length ? critic.weakestScenes : [4, 5];
-          feedback = `One literary polish only. Initial critic average ${critic.overallScore}/10. Improve warmth, rhythm, sensory precision and read-aloud flow in the selected scenes. Preserve exact canon, plot, speakers, accessibility, scene length and the gradual sleepy ending. Specific critique: ${critic.specificCritique}`;
+          feedback = `One literary polish only. Initial critic average ${critic.overallScore}/10. Improve warmth, rhythm, sensory precision and read-aloud flow in the selected scenes. Preserve exact canon, one primary world, the causal journey, introduced speakers, earned victory, next-night hook, accessibility, scene length and the gradual sleepy ending. Never replace travel or heroic action with static household-object puzzles. Specific critique: ${critic.specificCritique}`;
           continue; // Full local safety/length/locale/quality AND critic recheck.
         }
         if (dreamVault && structured.dreamAdventure?.recycledConcept) await optionalVaultWork(() => dreamVault.recordReuse([structured.dreamAdventure.recycledConcept], options.jobId));

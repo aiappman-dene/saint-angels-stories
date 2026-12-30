@@ -301,7 +301,12 @@ test("both planning and prose preserve exact dream and canon companions with bou
     assert.ok(request.contents.includes("MANDATORY EXACT coreDream / CORE CANON PRIORITY"));
     assert.ok(request.contents.includes(canonFixture().coreDream));
     assert.ok(request.contents.includes("Never replace, dilute, or redirect"));
-    assert.ok(request.contents.includes('The only permitted companions are exactly ["Nia"]'));
+    assert.ok(request.contents.includes('Requested companions: ["Nia"].'));
+    assert.match(request.contents, /Permitted genre-native fictional living cast:/);
+    assert.match(request.contents, /Introduce each chosen character by name, role and motive before acting/);
+    assert.match(request.contents, /Never invent an unrequested sibling, real person or rescuer/);
+    assert.match(request.contents, /Explicit solo=false overrides accompanying helpers; parent exclusions override all cast/);
+    assert.match(request.contents, /The child remains the decisive solver/);
     assert.ok(!request.contents.includes('"power-0"'));
     assert.ok(!request.contents.includes('"item-0"'));
     assert.ok(!request.contents.includes('"realm-0"'));
@@ -324,7 +329,9 @@ test("both planning and prose preserve exact dream and canon companions with bou
   assert.ok(planning.recentRealms.length <= 8);
   assert.ok(requests[0].contents.includes('procedural-v1-'));
   assert.equal(result.storyPolicyVersion, DREAMBRAIN_POLICY_VERSION);
-  assert.ok(result.dreamAdventure.lore.sourceUrl.startsWith("https://"));
+  assert.equal(Boolean(result.dreamAdventure.lore), Boolean(result.dreamAdventure.loreId), "only compatible selected lore may supply a factual claim");
+  if (result.dreamAdventure.lore) assert.match(result.dreamAdventure.lore.sourceUrl, /^https:\/\//);
+  else assert.match(requests[0].contents, /if none is supplied or compatible, state that and never invent a factual claim/);
   assert.equal(result.heroState.chapterNumber, 9);
   assert.ok(result.heroState.powers.includes("power-0"), "normalization must still use the full authoritative input");
   assert.equal(result.heroState.usedSeedIds.length, hero.usedSeedIds.length + 1);

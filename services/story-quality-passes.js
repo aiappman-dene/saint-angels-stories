@@ -6,6 +6,10 @@ export const REQUIRED_STORY_MODEL = STORY_BUDGET_ENV.GEMINI_MODEL;
 export const STORY_GEMINI_MODEL = process.env.GEMINI_MODEL || REQUIRED_STORY_MODEL;
 export const STORY_HELPER_MODEL = process.env.GEMINI_HELPER_MODEL || STORY_BUDGET_ENV.GEMINI_HELPER_MODEL;
 
+const CAST_SCHEMA = { type: "array", maxItems: 6, items: { type: "object", properties: {
+  role: { type: "string" }, character: { type: "string" }, motive: { type: "string" },
+}, required: ["role", "character", "motive"] } };
+
 export const STORY_BIBLE_SCHEMA = {
   type: "object",
   properties: {
@@ -14,8 +18,14 @@ export const STORY_BIBLE_SCHEMA = {
     actTwoFlaw: { type: "string" },
     worldRule: { type: "string" },
     immutableTraits: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 6 },
+    primaryWorld: { type: "string" },
+    primaryGoal: { type: "string" },
+    journeyLocations: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 8 },
+    supportingCast: CAST_SCHEMA,
+    causalRule: { type: "string" },
+    loreChoice: { type: "string" },
   },
-  required: ["protagonistWant", "protagonistNeed", "actTwoFlaw", "worldRule", "immutableTraits"],
+  required: ["protagonistWant", "protagonistNeed", "actTwoFlaw", "worldRule", "immutableTraits", "primaryWorld", "primaryGoal", "journeyLocations", "supportingCast", "causalRule", "loreChoice"],
 };
 
 export const BEAT_SHEET_SCHEMA = {
@@ -29,8 +39,12 @@ export const BEAT_SHEET_SCHEMA = {
       emotionalChange: { type: "string" },
       obstacleOrReversal: { type: "string" },
       sensoryDetail: { type: "string" },
+      location: { type: "string" },
+      childAction: { type: "string" },
+      consequence: { type: "string" },
+      causedBy: { type: "integer", minimum: 0, maximum: 9 },
     },
-    required: ["scene", "emotionalChange", "obstacleOrReversal", "sensoryDetail"],
+    required: ["scene", "emotionalChange", "obstacleOrReversal", "sensoryDetail", "location", "childAction", "consequence", "causedBy"],
   },
 };
 
@@ -42,10 +56,12 @@ export const CRITIC_SCHEMA = {
     emotionalPayoff: { type: "number", minimum: 1, maximum: 10 },
     dialogue: { type: "number", minimum: 1, maximum: 10 },
     originality: { type: "number", minimum: 1, maximum: 10 },
+    cohesion: { type: "number", minimum: 1, maximum: 10 },
+    plotMomentum: { type: "number", minimum: 1, maximum: 10 },
     weakestScenes: { type: "array", items: { type: "integer" }, minItems: 0, maxItems: 3 },
     specificCritique: { type: "string" },
   },
-  required: ["stakes", "pacing", "emotionalPayoff", "dialogue", "originality", "weakestScenes", "specificCritique"],
+  required: ["stakes", "pacing", "emotionalPayoff", "dialogue", "originality", "cohesion", "plotMomentum", "weakestScenes", "specificCritique"],
 };
 
 function number(value) {
@@ -60,6 +76,17 @@ export function normalizeStoryBible(value = {}) {
     actTwoFlaw: String(value.actTwoFlaw || "").trim().slice(0, 300),
     worldRule: String(value.worldRule || "").trim().slice(0, 300),
     immutableTraits: (Array.isArray(value.immutableTraits) ? value.immutableTraits : []).map((item) => String(item).trim().slice(0, 120)).filter(Boolean).slice(0, 6),
+    ...(Object.hasOwn(value, "primaryWorld") ? {
+      primaryWorld: String(value.primaryWorld || "").trim().slice(0, 300),
+      // Exact custom dreams are not shortened into a different primary goal.
+      primaryGoal: String(value.primaryGoal || "").trim(),
+      journeyLocations: (Array.isArray(value.journeyLocations) ? value.journeyLocations : []).map(item => String(item).trim().slice(0, 300)).filter(Boolean).slice(0, 8),
+      supportingCast: (Array.isArray(value.supportingCast) ? value.supportingCast : []).slice(0, 6).map(member => ({
+        role: String(member?.role || "").trim().slice(0, 120), character: String(member?.character || "").trim().slice(0, 180), motive: String(member?.motive || "").trim().slice(0, 300),
+      })),
+      causalRule: String(value.causalRule || "").trim().slice(0, 500),
+      loreChoice: String(value.loreChoice || "").trim().slice(0, 500),
+    } : {}),
   };
 }
 
@@ -69,7 +96,82 @@ export function normalizeBeatSheet(value = []) {
     emotionalChange: String(beat?.emotionalChange || "").trim().slice(0, 240),
     obstacleOrReversal: String(beat?.obstacleOrReversal || "").trim().slice(0, 240),
     sensoryDetail: String(beat?.sensoryDetail || "").trim().slice(0, 240),
+    ...(beat && ["location", "childAction", "consequence", "causedBy"].some(key => Object.hasOwn(beat, key)) ? {
+      location: String(beat.location || "").trim().slice(0, 300),
+      childAction: String(beat.childAction || "").trim().slice(0, 400),
+      consequence: String(beat.consequence || "").trim().slice(0, 400),
+      causedBy: beat.causedBy,
+    } : {}),
   })).slice(0, 10);
+}
+
+/** Explicit request exclusions override genre-native blueprint cast. These
+ * fields are request policy, not English-only quality tests on translated prose. */
+export function hasExplicitSoloRequest(inputs = {}) {
+  const preference = inputs.safetyPreferences || {};
+  return inputs.solo === true || inputs.soloStory === true || inputs.explicitSolo === true
+    || preference.solo === true || preference.allowCompanions === false
+    || /\b(?:alone|solo|no companions|without (?:any )?(?:companions|helpers|friends))\b/iu.test(String(inputs.coreDream || inputs.customIdea || inputs.childWish || ""));
+}
+
+export function authorizedCohesionContract(inputs = {}, adventure = inputs.dreamAdventure) {
+  const contract = inputs.cohesion || adventure?.cohesion;
+  if (!contract) return null;
+  const avoidTopics = inputs.safetyPreferences?.avoidTopics || [];
+  const exclusions = (Array.isArray(avoidTopics) ? avoidTopics : []).map(value => String(value).normalize("NFKC").toLocaleLowerCase().trim()).filter(Boolean);
+  const solo = hasExplicitSoloRequest(inputs);
+  const requested = (Array.isArray(inputs.requestedCompanions) ? inputs.requestedCompanions : []).map(value => String(typeof value === "string" ? value : value?.name || "").trim());
+  const supportingCast = (Array.isArray(contract.supportingCast) ? contract.supportingCast : []).filter(member => {
+    const description = `${member?.role || ""} ${member?.character || ""} ${member?.motive || ""}`.normalize("NFKC").toLocaleLowerCase();
+    if (exclusions.some(topic => description.includes(topic))) return false;
+    if (solo && !/\b(?:rival|opponent|opposition|guardian|challenger)\b/iu.test(String(member?.role || ""))) return false;
+    if (requested.includes(member?.character)) return true;
+    // Blueprints can author fantasy locals, never unrequested real relatives.
+    if (/\b(?:sister|brother|sibling|mother|father|mum|dad|real person)\b/iu.test(description)) return false;
+    return true;
+  }).map(member => ({ role: String(member?.role || "").trim(), character: String(member?.character || "").trim(), motive: String(member?.motive || "").trim() }));
+  return { primaryWorld: String(contract.primaryWorld || "").trim(), route: Array.isArray(contract.route) ? contract.route.map(value => String(value).trim()) : [], supportingCast, causalRule: String(contract.causalRule || "").trim() };
+}
+
+/** Structural causal edges, not English connective-word counting. Old stored
+ * plans can still be repaired; their prose must pass the independent critic.
+ * New SDK output is required to contain these fields by the native schema. */
+export function validateCohesivePlan(storyBible, beatSheet, { cohesion, primaryGoal, requestedCompanions = [], explicitSolo = false } = {}) {
+  const defects = [];
+  const hasCausalFields = Object.hasOwn(storyBible, "primaryWorld") || beatSheet.some(beat => Object.hasOwn(beat, "causedBy"));
+  if (!hasCausalFields) return { passed: true, defects, legacyPlan: true };
+  const key = value => String(value || "").normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/gu, " ");
+  const locations = storyBible.journeyLocations || [];
+  if (!storyBible.primaryWorld || !storyBible.primaryGoal || !storyBible.causalRule || !storyBible.loreChoice) defects.push("the Bible must lock one world, exact goal, causal rule and a fact-informed child choice");
+  if (new Set(locations.map(key)).size < 3) defects.push("the journey requires at least three distinct physically connected locations");
+  if (primaryGoal && storyBible.primaryGoal !== primaryGoal) defects.push("the primary goal must preserve the exact child dream");
+  if (cohesion) {
+    if (storyBible.primaryWorld !== cohesion.primaryWorld) defects.push("the plan cannot replace the selected primary world");
+    if (JSON.stringify(locations) !== JSON.stringify(cohesion.route)) defects.push("the plan must preserve the selected ordered journey route");
+    if (storyBible.causalRule !== cohesion.causalRule) defects.push("the plan must preserve the selected causal rule");
+    if ((storyBible.supportingCast || []).some(member => !requestedCompanions.includes(member.character)
+      && !cohesion.supportingCast.some(allowed => JSON.stringify(member) === JSON.stringify(allowed)))) defects.push("the plan must preserve the authorised role-appropriate cast and motives");
+    if (!explicitSolo && (cohesion.supportingCast.length || requestedCompanions.length) && !storyBible.supportingCast?.length) defects.push("choose at least one authorised living character with a mission-relevant role and motive, not an empty-room prop plot");
+  }
+  if ((storyBible.supportingCast || []).some(member => !member.role || !member.character || !member.motive)) defects.push("every living supporting character needs an introduced role and motive");
+  const visited = new Set();
+  let furthestLocation = -1;
+  beatSheet.forEach((beat, index) => {
+    const locationIndex = locations.findIndex(location => key(location) === key(beat.location));
+    if (locationIndex < 0) defects.push(`beat ${index + 1} leaves the locked journey route`);
+    else {
+      visited.add(locationIndex);
+      if (locationIndex > furthestLocation + 1) defects.push(`beat ${index + 1} skips the physically connected route`);
+      furthestLocation = Math.max(furthestLocation, locationIndex);
+    }
+    if (!beat.childAction || !beat.consequence || !beat.obstacleOrReversal || !beat.emotionalChange || !beat.sensoryDetail) defects.push(`beat ${index + 1} needs a concrete child action, visible result and developed scene`);
+    if (!Number.isInteger(beat.causedBy) || beat.causedBy !== index) defects.push(`beat ${index + 1} must follow the previous beat's result (first causedBy=0)`);
+  });
+  if (visited.size < 3) defects.push("the causal beats must actually visit at least three journey locations");
+  const actions = beatSheet.map(beat => key(beat.childAction));
+  const consequences = beatSheet.map(beat => key(beat.consequence));
+  if (new Set(actions).size < 3 || new Set(consequences).size < 3) defects.push("the beats must develop distinct decisions and consequences, not a repeated prop checklist");
+  return { passed: defects.length === 0, defects, legacyPlan: false };
 }
 
 export function normalizeCritic(value = {}) {
@@ -80,10 +182,14 @@ export function normalizeCritic(value = {}) {
     dialogue: number(value.dialogue),
     originality: number(value.originality),
   };
-  const weakestScore = Math.min(...Object.values(scores));
+  // Preserve the existing five-dimension literary average and polish trigger.
+  // New semantic dimensions are additional minimum-seven gates, not a way to
+  // average a broken plot into acceptance. Legacy stored scores remain readable.
+  const cohesionScores = Object.fromEntries(["cohesion", "plotMomentum"].filter(key => Object.hasOwn(value, key)).map(key => [key, number(value[key])]));
+  const weakestScore = Math.min(...Object.values(scores), ...Object.values(cohesionScores));
   const overallScore = Object.values(scores).reduce((sum, score) => sum + score, 0) / 5;
   return {
-    ...scores,
+    ...scores, ...cohesionScores,
     passed: weakestScore >= 7,
     weakestScore,
     overallScore,
@@ -106,29 +212,35 @@ export async function criticStory({ story, sections, storyBible, beatSheet, lang
   if (!isVertexConfigured()) throw new Error("VERTEX_AI_UNAVAILABLE");
   const ai = createVertexClient();
   if (signal?.aborted) throw new Error("SERVER_TIMEOUT");
+  const cohesionContract = authorizedCohesionContract(requestContext);
+  const explicitSolo = hasExplicitSoloRequest(requestContext);
   const response = await generateContentWithRetry(ai, {
     model: STORY_HELPER_MODEL,
     contents: [
       "You are the independent Saint Angels Stories quality critic. Do not rewrite the story. Score the draft honestly and conservatively.",
       `Language: ${language}. Story Bible: ${JSON.stringify(storyBible)}. Beat Sheet: ${JSON.stringify(beatSheet)}.`,
       `Request: ${JSON.stringify(requestContext)}. Evaluate child-led causal choices, exact requested adventure and Everlasting canon fidelity, age-appropriate vocabulary and accessibility. Stakes mean a meaningful quest: bounded fantasy opposition, magical contests, dragon challenges and earned treasure are allowed without injury, cruelty, real weapons or adult danger. Interests are optional, never mandatory.`,
+      `AUTHORITATIVE COHESION CONTRACT: ${JSON.stringify(cohesionContract)}. Explicit solo: ${explicitSolo}. Score actual prose, not planning labels. ONE primary world, at least three physically connected journey locations, and each child's decision causing the next obstacle or opportunity. Judge meaning in the requested language; do not require English causal tokens, translated English place names verbatim, or arbitrary prop blacklists. An established clock, button, map or ship control is legitimate when causally necessary to the mission.`,
+      "COHESION / PLOT MOMENTUM: A bandana, wooden dinosaur bones, an empty theatre and a humming teacup do not create a pirate-dinosaur adventure. An interest checklist, whole-plot static empty-room fiddling with dials or household objects, disconnected mini-puzzles, unearned teleportation, and arbitrary plot-changing props score cohesion and plotMomentum below 7. Identify the defective scenes and tell the editor how the child's previous result must cause the next decision, location and earned victory. A coherent pirate voyage through a dinosaur island with introduced living cast and a shared causal rule is welcome; do not reject dinosaurs merely for crossing genre labels.",
       "ENGAGEMENT ANCHOR: An 8+ adventure needs a compelling goal, vivid imaginative action, a consequential setback, a child-earned climax and a specific satisfying reward or discovery. Pleasant descriptions, slot fitting, repeated repairs and comfort adjectives alone do not earn high stakes or originality. If the requested wizard, dragon challenge, treasure or knight role is replaced by an unrelated micro-puzzle, score stakes and emotional payoff below 7 and identify the exact missing promise. Do not require these examples when a different adventure was requested. Bedtime wind-down belongs after the payoff; Sleepy mode and sensory preferences lower intensity, not imagination.",
-      "DREAMBRAIN CHECK: Aim for 75% bold adventure and 25% triumphant sleepy landing; honour explicit gentleness and sensory preferences. Supplied history/science must be accurate and relevant to the child's choices, not lectures or invented facts. Clearly label Atlantis and mythic worlds as legends/fiction. Everlasting hooks should promise a specific exciting next-night discovery after resolving tonight's quest, never leave anyone in danger. Penalise babyish sparkly/cuddly filler unless requested.",
+      "DREAMBRAIN CHECK: Earn victory near the three-quarter point, reveal one meaningful safe next-night discovery immediately after that victory and BEFORE the approximately 200-word calm wind-down. For Everlasting chapters, doorwayDiscovery and heroState.activeCliffhanger must preserve that exact specific discovery, not a generic glowing door or dangling danger. The final paragraph is rest, not the hook. Honour explicit gentleness and sensory preferences. Supplied history/science must be accurate and relevant to the child's choices, not lectures or invented facts. Clearly label Atlantis and mythic worlds as legends/fiction. Penalise babyish sparkly/cuddly filler unless requested.",
       "IDENTITY CONTRACT: Preserve the exact selected childName and every authorised requestedCompanions name, including participating family and canonical companions. A missing selected child or requested companion is a stakes and emotional-payoff defect below 7 regardless of other strengths. Use the supplied mode and familyMagic context; do not infer companions from interests or demand an unrequested speaker.",
       "For Everlasting chapters, check that the opening honours the supplied current world and fulfils any previous doorway before advancing. A broken continuation, replaced core dream or erased permanent canon is a stakes and emotional-payoff defect below 7, not something to overlook because the prose is pleasant.",
-      "Solo stories must not invent accompanying helpers, siblings or rescuers. A clearly introduced quest opponent or contest rival may speak and challenge the child without becoming a companion or solving the quest. Purposeful solo speech also counts; do not demand a second speaker. With authorised companions, evaluate lively purposeful exchanges while the child remains the solver. Penalise repeated catchphrases, babyish narration and gratuitous self-talk.",
+      "CAST CHECK: The cohesion contract permits genre-native fictional living companions, locals and rivals; it never authorises unrequested siblings, other real people or rescuers. Choose at least one permitted living character when the contract allows it and explicit solo does not override; do not require every candidate to appear. Every chosen character must be named, introduced with a world-relevant role and motive before acting, and have meaningful dialogue that influences the child's decision. Missing introductions, motives or meaningful dialogue are dialogue/cohesion defects below 7. Explicit solo removes accompanying helpers; a clearly introduced quest opponent can still speak without solving the quest. Requested companions must be present unless the parent explicitly excludes them. Penalise repeated catchphrases, gratuitous self-talk or puppets/household objects standing in for a real cast.",
       `There are exactly FIVE prose scenes, numbered 1–5, distinct from the six to ten planning beats. Scene boundaries: ${JSON.stringify((sections || []).map((section, index) => ({ scene: index + 1, opening: String(section).slice(0, 100), ending: String(section).slice(-100) })))}`,
       `DRAFT:\n${String(story || "").slice(0, 18000)}`,
-      "Score Stakes, Pacing, Emotional Payoff, Dialogue, and Originality from 1 to 10. Any score below 7 fails. Identify only the weakest scene numbers and give precise rewrite instructions. Check for cliché summary morals, labelled emotion instead of physical action/subtext, flat or interchangeable dialogue, smooth sailing without reversals, and repetition. Return JSON only.",
+      "Score Stakes, Pacing, Emotional Payoff, Dialogue, Originality, Cohesion and Plot Momentum from 1 to 10. Any score below 7 fails; local quality still requires 8. Identify only the weakest scene numbers and give precise rewrite instructions. Check for cliché summary morals, labelled emotion instead of physical action/subtext, flat or interchangeable dialogue, smooth sailing without reversals, and repetition. Return JSON only.",
     ].join("\n\n"),
     config: { responseMimeType: "application/json", responseSchema: CRITIC_SCHEMA, ...storyModelConfig(STORY_HELPER_MODEL), maxOutputTokens: STORY_CALL_LIMITS.critic.maxOutputTokens, abortSignal: signal },
   }, { signal, deadlineAt, providerDeadlineAt, costBudget, stage: "critic" });
-  const result = normalizeCritic(parseBoundedJson(response.text));
+  const parsed = parseBoundedJson(response.text);
+  // A new-contract critic cannot silently omit the two semantic gates.
+  const result = normalizeCritic(cohesionContract ? { ...parsed, cohesion: parsed.cohesion, plotMomentum: parsed.plotMomentum } : parsed);
   if (!result.specificCritique || !Number.isFinite(result.weakestScore)) throw new Error("CRITIC_JSON_INVALID");
   return result;
 }
 
 export function buildTargetedRewriteFeedback(critic) {
   const scenes = critic.weakestScenes.length ? `Rewrite only these weakest scenes: ${critic.weakestScenes.join(", ")}.` : "Rewrite only the weakest scenes identified by the critique.";
-  return `INDEPENDENT CRITIC FAILED THE DRAFT. ${scenes} Keep all other scenes unchanged. Preserve the locked Story Bible, Beat Sheet, exact dream, Core Canon and current chapter. Scores — stakes ${critic.stakes}/10, pacing ${critic.pacing}/10, emotional payoff ${critic.emotionalPayoff}/10, dialogue ${critic.dialogue}/10, originality ${critic.originality}/10. Specific critique: ${critic.specificCritique}. Do not add a cliché moral; show emotion through physical action and subtext; keep speech purposeful and child-specific. An established quest opponent may speak; never invent an unrequested accompanying helper or rescuer.`;
+  return `INDEPENDENT CRITIC FAILED THE DRAFT. ${scenes} Keep all other scenes unchanged. Preserve the locked Story Bible, Beat Sheet, selected world/route/cast/causal rule, exact dream, Core Canon and current chapter. Scores — stakes ${critic.stakes}/10, pacing ${critic.pacing}/10, emotional payoff ${critic.emotionalPayoff}/10, dialogue ${critic.dialogue}/10, originality ${critic.originality}/10${critic.cohesion !== undefined ? `, cohesion ${critic.cohesion}/10, plot momentum ${critic.plotMomentum}/10` : ""}. Specific critique: ${critic.specificCritique}. Replace disconnected prop puzzles with decisions and consequences that advance the same mission through connected locations. Do not add a cliché moral; show emotion through physical action and subtext; keep speech purposeful and child-specific. Chosen authorised fantasy cast must be introduced with motives; never invent an unrequested sibling, real person or rescuer, and honour explicit solo. Preserve the safe hook before the calm landing.`;
 }

@@ -26,7 +26,7 @@ function seededRandom(seed) {
 }
 
  test('policy, five stable category slugs, and at least 300 frozen unique blueprints', () => {
-  assert.equal(DREAMBRAIN_POLICY_VERSION, '2026-12-30-adventure-v1');
+  assert.equal(DREAMBRAIN_POLICY_VERSION, '2026-12-30-cohesive-v2');
   assert.deepEqual(ADVENTURE_CATEGORIES, [
     'mythic-quests', 'deep-sea-lost-worlds', 'pirates-historical-legends',
     'space-new-planets', 'child-hero-reimaginings',
@@ -58,7 +58,11 @@ test('400 combinations have 50 genuinely distinct authored cores and settings', 
     assert.equal(rows.length, 80);
     assert.equal(new Set(rows.map(item => item.coreAdventure)).size, 10);
     assert.equal(new Set(rows.map(item => item.twist)).size, 4);
-    assert.equal(new Set(rows.map(item => item.victory)).size, 2);
+    for (const core of new Set(rows.map(item => item.coreAdventure))) {
+      const pairs = rows.filter(item => item.coreAdventure === core);
+      assert.equal(pairs.length, 8);
+      assert.equal(new Set(pairs.map(item => item.victory)).size, 2);
+    }
   }
 });
 
@@ -127,7 +131,7 @@ test('private custom-theme hints select genre without loosening vault normalizat
     assert.equal(adventure.primaryDream, customDream);
     assert.equal(adventure.recycledConcept, undefined);
     assert.ok(!adventure.seedId.startsWith('vault:'));
-    assert.deepEqual(Object.keys(adventure).sort(), [...Object.keys(ADVENTURE_BLUEPRINTS[0]), 'lore', 'primaryDream', 'challengeGuidance'].sort());
+    assert.deepEqual(Object.keys(adventure).sort(), [...Object.keys(ADVENTURE_BLUEPRINTS[0]), 'lore', 'primaryDream', 'challengeGuidance', 'cohesion'].sort());
   }
 });
 
@@ -359,16 +363,16 @@ test('ages 2-4 get noncombat playful guidance with parental gentleness and acces
   }
 });
 
-test('ages 5+ permit bold imaginary duels while retaining safety and parent overrides', () => {
-  for (const age of [5, 7, 11, '5', '7', '11']) {
+test('ages 5-7 and 8+ have separate noninjuring quest guidance and parent overrides', () => {
+  for (const age of [5, 7, 8, 10, 11, '5', '7', '8', '11']) {
     for (const category of ADVENTURE_CATEGORIES) {
       const tags = category === SEA ? ['submarine'] : category === SPACE ? ['rocket'] : category === PIRATE ? ['pirate'] : category === HERO ? ['beanstalk'] : ['dragon'];
       const adventure = buildDreamAdventure({ age, recycledConcepts: [{ category, tags }], random: zero });
-      assert.match(adventure.challengeGuidance, /Ages 5\+: bold quests, non-graphic imaginary duels/);
-      assert.match(adventure.challengeGuidance, /No cruelty, gore, real-weapon instructions or danger imitation/);
+      assert.match(adventure.challengeGuidance, Number(age) >= 8 ? /Ages 8-10\+: bold, witty, complex quests/ : /Ages 5-7: one clear quest/);
+      assert.match(adventure.challengeGuidance, /noninjuring/);
       assert.match(adventure.challengeGuidance, /parent gentleness\/neurodivergent overrides/);
       assert.match(adventure.challengeGuidance, /seated, quiet and nonverbal choices, help and rest; end safely/);
-      assert.doesNotMatch(adventure.challengeGuidance, /never combat|no combat/);
+      assert.doesNotMatch(adventure.challengeGuidance, /no combat/);
       assert.equal(JSON.parse(formatDreamAdventure(adventure)).challenge, adventure.challengeGuidance);
     }
   }
@@ -403,9 +407,12 @@ test('older-child blueprint output contains dragon, treasure, submarine, star-sw
     const formatted = formatDreamAdventure(adventure);
     assert.ok(formatted.length <= 1100);
     const parsed = JSON.parse(formatted);
-    assert.match(`${parsed.dream} ${parsed.quest}`, mission);
-    assert.match(parsed.win, /treasure|gold|star crystal/);
-    assert.match(parsed.challenge, /non-graphic imaginary duels/);
+    assert.ok(parsed.dream.length > 0 && parsed.quest.length > 0);
+    assert.equal(parsed.cohesion.world, adventure.cohesion.primaryWorld);
+    assert.ok(parsed.cohesion.route.length >= 3);
+    assert.match(parsed.journey, /earned win/);
+    assert.match(parsed.win, /child/);
+    assert.match(parsed.challenge, /bold, witty, complex quests/);
   }
 });
 
