@@ -96,10 +96,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .story-input-row input { min-width: 0; flex: 1; }
 .story-input-row button { padding: 0 16px; border: 0; border-radius: 14px; background: var(--sa-gold); color: #171225; font-weight: 900; }
 .story-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 14px; }
-.story-mode-card { min-height: 144px; padding: 16px; border: 1px solid var(--sa-line); border-radius: 20px; background: linear-gradient(145deg, rgba(42,39,98,.9), rgba(20,23,58,.92)); }
-.story-mode-card:nth-child(2) { background: linear-gradient(145deg, rgba(84,37,82,.9), rgba(35,21,63,.92)); }
-.story-mode-card:nth-child(3) { background: linear-gradient(145deg, rgba(26,63,106,.9), rgba(18,27,66,.92)); }
-.story-mode-card:nth-child(4) { background: linear-gradient(145deg, rgba(24,83,86,.9), rgba(18,36,70,.92)); }
+.story-mode-card { min-height: 144px; padding: 16px; border: 1px solid var(--sa-line); border-radius: 20px; background: linear-gradient(145deg, rgb(42,39,98), rgb(20,23,58)); }
+.story-mode-card:nth-child(2) { background: linear-gradient(145deg, rgb(84,37,82), rgb(35,21,63)); }
+.story-mode-card:nth-child(3) { background: linear-gradient(145deg, rgb(26,63,106), rgb(18,27,66)); }
+.story-mode-card:nth-child(4) { background: linear-gradient(145deg, rgb(24,83,86), rgb(18,36,70)); }
 .story-mode-header h3 { min-width: 0; overflow-wrap: anywhere; margin: 8px 0 4px; color: var(--sa-text); font-size: 1rem; }
 .story-mode-content p { color: var(--sa-muted); font-size: .78rem; }
 
