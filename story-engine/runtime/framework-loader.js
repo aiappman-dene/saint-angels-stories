@@ -51,6 +51,13 @@ const CONFIG_FILES = {
   validatorRules:  "validator-rules.json",
 };
 
+const FRAMEWORK_PATHS = Object.fromEntries(
+  Object.entries(FRAMEWORK_FILES).map(([key, filename]) => [key, path.join(FRAMEWORKS_DIR, filename)]),
+);
+const CONFIG_PATHS = Object.fromEntries(
+  Object.entries(CONFIG_FILES).map(([key, filename]) => [key, path.join(LOCKED_CONFIG_DIR, filename)]),
+);
+
 // Ordered list of frameworks to include in the Gemini system prompt
 const SYSTEM_PROMPT_ORDER = [
   "masterConstitution",
@@ -74,17 +81,17 @@ export class FrameworkLoader {
     this._loaded    = false;
   }
 
-  _readFile(dir, filename) {
+  _readFile(filePath) {
     try {
-      return fs.readFileSync(path.join(dir, filename), "utf8");
+      return fs.readFileSync(filePath, "utf8");
     } catch {
       return null;
     }
   }
 
-  _readJson(dir, filename) {
+  _readJson(filePath) {
     try {
-      return JSON.parse(fs.readFileSync(path.join(dir, filename), "utf8"));
+      return JSON.parse(fs.readFileSync(filePath, "utf8"));
     } catch {
       return null;
     }
@@ -102,21 +109,21 @@ export class FrameworkLoader {
     let missing = 0;
 
     // Load production frameworks
-    for (const [key, filename] of Object.entries(FRAMEWORK_FILES)) {
-      const content = this._readFile(FRAMEWORKS_DIR, filename);
+    for (const [key, filePath] of Object.entries(FRAMEWORK_PATHS)) {
+      const content = this._readFile(filePath);
       if (content) {
         this.frameworks[key] = this._normalizeRuntimeTerminology(content);
         loaded++;
       } else {
         this.frameworks[key] = "";
         missing++;
-        console.warn(`[FrameworkLoader] Missing production framework: ${filename}`);
+        console.warn(`[FrameworkLoader] Missing production framework: ${FRAMEWORK_FILES[key]}`);
       }
     }
 
     // Load locked config
-    for (const [key, filename] of Object.entries(CONFIG_FILES)) {
-      const data = this._readJson(LOCKED_CONFIG_DIR, filename);
+    for (const [key, filePath] of Object.entries(CONFIG_PATHS)) {
+      const data = this._readJson(filePath);
       if (data) this.config[key] = data;
     }
 
