@@ -159,6 +159,7 @@ function preserveParts(text, names) {
   const safe = [...new Set((names || []).filter((name) => typeof name === "string" && name.trim() && name.length <= 100))].sort((a, b) => b.length - a.length).slice(0, 20);
   if (!safe.length) return [{ text, name: false }];
   const escaped = safe.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join("|")})(?![\\p{L}\\p{N}])`, "gu");
   const parts = [];
   let start = 0;

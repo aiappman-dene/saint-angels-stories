@@ -199,7 +199,7 @@ export async function login() {
       return; // Exit function on success
     } catch (error) {
       lastError = error;
-      console.error(`Login attempt ${attempt + 1} failed:`, error.code || error.message);
+      console.error("Login attempt failed", { attempt: attempt + 1, code: error.code || error.message });
       
       // Only retry on network errors
       if (error.code === "auth/network-request-failed" && attempt < MAX_RETRIES) {

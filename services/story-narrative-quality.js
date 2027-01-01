@@ -30,10 +30,12 @@ function wordPattern(word) {
 }
 
 function countOccurrences(text, word) {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   return (String(text || "").toLowerCase().match(new RegExp(wordPattern(word), "gu")) || []).length;
 }
 
 function hasWord(text, word) {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   return new RegExp(wordPattern(word), "iu").test(text);
 }
 
@@ -57,6 +59,7 @@ function withoutSpeech(text) {
 
 function hasPlotSignal(text, words) {
   return words.some((word) => {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
     const pattern = new RegExp(wordPattern(word), "giu");
     for (const match of text.matchAll(pattern)) {
       // Negative statements such as "not yet repaired" are not a resolution.
@@ -84,10 +87,13 @@ export function measureChildAgency(text, childName) {
   const childPattern = wordPattern(name);
   const actionPattern = ACTION_WORDS.map(escapeRegExp).join("|");
   const predicatePattern = SUBJECT_VERBS.map(escapeRegExp).join("|");
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const childSubject = new RegExp(`${childPattern}(?:,?\\s+who)?\\s+${SUBJECT_MODIFIERS}(${actionPattern})\\b`, "giu");
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const childPredicate = new RegExp(`${childPattern}\\s+${SUBJECT_MODIFIERS}(?:${predicatePattern})\\b`, "iu");
   const pronounPredicate = new RegExp(`\\b(he|she)\\s+${SUBJECT_MODIFIERS}(${predicatePattern})\\b`, "giu");
   const otherCharacter = new RegExp(`\\b(?:${CHARACTER_NOUNS.join("|")})\\b`, "giu");
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const childRole = new RegExp(`${childPattern}\\s+(?:was|is|became)\\s+(?:an?\\s+)?(?:(?:brave|famous|celebrated|young|little|apprentice|mighty)\\s+)*(?:wizard|knight|dragon)\\b`, "giu");
   const nonNames = new Set(["He", "She", "They", "It", "The", "A", "An", "I", "We", "You"]);
   let childReference = false;
@@ -103,6 +109,7 @@ export function measureChildAgency(text, childName) {
     // An object-name mention also makes a subsequent He/She ambiguous.
     // Preserve offsets, and remove the whole child name before looking for
     // other names, including names with spaces, hyphens, or accented letters.
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
     const unnamedText = sentence.replace(new RegExp(childPattern, "giu"), (match) => " ".repeat(match.length));
     const ownRoleRanges = [...sentence.matchAll(childRole)].map(match => [match.index, match.index + match[0].length]);
     for (const match of unnamedText.matchAll(otherCharacter)) {
@@ -252,6 +259,7 @@ export function assessNarrativeQuality(text, { childName = "", interests = [], r
     defects.push("the middle needs a clear child-led turn rather than a sequence of descriptions");
   }
 
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const turnCount = TURN_WORDS.filter((word) => new RegExp(`\\b${word}\\b`, "i").test(lower)).length;
   const consequenceCount = CONSEQUENCE_WORDS.filter((word) => hasWord(lower, word)).length;
   if (words >= 300 && turnCount < 2) {

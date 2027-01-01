@@ -133,7 +133,7 @@ export class PipelineController {
       return await this.runStage("output", this.stageResults["final-polish"]);
 
     } catch (error) {
-      console.error(`[Pipeline] Error during ${this.currentStage}:`, error.message);
+      console.error("[Pipeline] Error during stage", { stage: this.currentStage, message: error.message });
       throw error;
     } finally {
       // Close the session at the story boundary regardless of success/failure.

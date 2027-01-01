@@ -116,6 +116,7 @@ function detectMixedDialectIssue(story, dialect) {
     dialect === STORY_LOCALE_EN_US ? british : american
   );
 
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const found = forbiddenWords.find((word) => new RegExp(`\\b${word}\\b`, "i").test(story));
   if (!found) return null;
 

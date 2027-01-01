@@ -3000,6 +3000,7 @@ function discoveryMentionAdvancesStory(paragraph, discovery) {
   const discoveryText = String(discovery || "").trim();
   if (!discoveryText) return false;
 
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const discoveryPattern = new RegExp(`\\b${escapeRegExp(discoveryText)}\\b`, "i");
   if (!discoveryPattern.test(text)) return false;
 
@@ -3096,6 +3097,7 @@ function detectProceduralAssemblyIssues(story, { name, discovery, goal, subj, cu
       .some((term) => normalizedStory.includes(term));
     const fidelityTerms = extractQuickWishFidelityTerms(ideaText);
     const missingFidelityTerms = fidelityTerms.filter((term) => {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
       const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`, "i");
       return !pattern.test(text);
     });

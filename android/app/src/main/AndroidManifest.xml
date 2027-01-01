@@ -13,6 +13,8 @@
         android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
 
+        <!-- Required by Android for the MAIN/LAUNCHER entry point; no exported control-plane action is declared. -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"

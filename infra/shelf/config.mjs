@@ -9,6 +9,7 @@ const fail = message => { throw new Error(`SHELF_CONFIG: ${message}`); };
 const requireMatch = (value, regex, field) => { if (typeof value !== 'string' || !regex.test(value)) fail(field); };
 const nonPlaceholder = value => typeof value === 'string' && value.trim().length >= 3 && !/example|placeholder|replace|todo|unknown|\.invalid/i.test(value);
 export function fingerprint(value, bytes) {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   requireMatch(value, new RegExp(`^(?:[0-9a-fA-F]{${bytes * 2}}|(?:[0-9a-fA-F]{2}:){${bytes - 1}}[0-9a-fA-F]{2})$`), `invalid SHA-${bytes === 20 ? '1' : '256'} certificate fingerprint`);
   const hex = value.replaceAll(':', '').toUpperCase();
   if (/^(.)\1+$/.test(hex)) fail('placeholder certificate fingerprint');
@@ -22,7 +23,9 @@ export function validateConfig(config, { complete = true } = {}) {
   requireMatch(config.region, /^[a-z]+-[a-z]+[0-9]+$/, 'region');
   if (complete) {
     requireMatch(config.approvedCommit, /^[a-f0-9]{40}$/, 'approvedCommit must be an immutable full SHA');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
     requireMatch(config.image, new RegExp(`^${config.region}-docker\\.pkg\\.dev/${config.projectId}/[a-z0-9-]+/[a-z0-9-]+@sha256:[a-f0-9]{64}$`), 'image must be an Artifact Registry immutable digest in this project/region');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
     requireMatch(config.notificationChannel, new RegExp(`^projects/${config.projectId}/notificationChannels/[0-9]+$`), 'notificationChannel');
     if (!nonPlaceholder(config.monitoringOwnerEmail) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.monitoringOwnerEmail)) fail('monitoringOwnerEmail');
   }
@@ -47,6 +50,7 @@ export function validateConfig(config, { complete = true } = {}) {
     if (c.queue !== `story-generation-${environment}`) fail('queue must match the application environment contract');
     const queues = storyQueueIds(environment, c.queueShardCount ?? 1);
     for (const account of ['runtimeServiceAccount', 'taskServiceAccount', ...(complete ? ['schedulerServiceAccount'] : [])]) {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
       requireMatch(c[account], new RegExp(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@${config.projectId}\\.iam\\.gserviceaccount\\.com$`), `${environment}.${account}`);
     }
     if (complete) {
@@ -55,6 +59,7 @@ export function validateConfig(config, { complete = true } = {}) {
       if (environment === 'production' && /staging/.test(c.apiUrl + c.workerUrl + c.runtimeServiceAccount + c.taskServiceAccount + c.schedulerServiceAccount)) fail('production cannot route through staging');
     }
     if (complete) {
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
       requireMatch(c.replayServiceAccount, new RegExp(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@${config.projectId}\\.iam\\.gserviceaccount\\.com$`), `${environment}.replayServiceAccount`);
       if ([c.schedulerServiceAccount, c.taskServiceAccount, c.runtimeServiceAccount].includes(c.replayServiceAccount)) fail('replay requires a separate owner-operated service account');
     }
@@ -69,11 +74,13 @@ export function validateConfig(config, { complete = true } = {}) {
 export function validateSecurity(config) {
   const s = config.security || {};
   if (s.androidPackage !== 'com.saintangelsstories.app') fail('wrong Android package');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   requireMatch(s.firebaseAndroidAppId, new RegExp(`^1:${config.projectNumber}:android:[a-f0-9]+$`), 'firebaseAndroidAppId');
   for (const [key, bytes] of [['playAppSigningSha1', 20], ['playAppSigningSha256', 32]]) {
     if (!Array.isArray(s[key]) || !s[key].length) fail(`${key} must contain Play app-signing fingerprints, NOT merely the upload certificate`);
     s[key].forEach(value => fingerprint(value, bytes));
   }
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   for (const key of ['androidApiKeyResource', 'webApiKeyResource']) requireMatch(s[key], new RegExp(`^projects/${config.projectNumber}/locations/global/keys/[A-Za-z0-9_-]+$`), key);
   if (s.androidApiKeyResource === s.webApiKeyResource) fail('native Android and WebView/browser require separate restricted keys');
   if (!Array.isArray(s.webAllowedReferrers) || !s.webAllowedReferrers.length || s.webAllowedReferrers.some(v => !/^https:\/\/(?:localhost|[a-z0-9.-]+)(?::[0-9]+)?(?:\/\*)?$/.test(v) || /example|\.invalid/.test(v))) fail('explicit WebView/browser HTTPS referrers required; never *');
@@ -100,8 +107,11 @@ export function validateCommerce(config) {
   requireMatch(c.companiesHouseNumber, /^(?:[0-9]{8}|[A-Z]{2}[0-9]{6})$/, 'Companies House number');
   if (!nonPlaceholder(c.supportEmail) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.supportEmail)) fail('supportEmail');
   if (JSON.stringify(c.products) !== JSON.stringify({ monthly_subscription_599: 30, starter_3_stories_099: 3 })) fail('exact Play products/credit grants required');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   requireMatch(c.rtdnTopic, new RegExp(`^projects/${config.projectId}/topics/[A-Za-z0-9._~-]+$`), 'RTDN topic');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   requireMatch(c.rtdnSubscription, new RegExp(`^projects/${config.projectId}/subscriptions/[A-Za-z0-9._~-]+$`), 'RTDN subscription');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   requireMatch(c.rtdnServiceAccount, new RegExp(`^[a-z][a-z0-9-]{4,28}[a-z0-9]@${config.projectId}\\.iam\\.gserviceaccount\\.com$`), 'RTDN service account');
   if (c.rtdnAudience !== config.environments.production.apiUrl) fail('RTDN audience must exactly equal production API origin');
   verifyProof(c.proofFile, { commit: config.approvedCommit, environment: 'commerce', checks: ['legalPublished', 'playProductsActive', 'playIntegrity', 'purchaseRenewCancelRestore', 'providerCrashRecovery', 'rtdnOidc', 'accountDeletionRetention', 'commerceOnSignedBuild'] });

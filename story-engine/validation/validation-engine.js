@@ -91,7 +91,7 @@ export class ValidationEngine {
         out.push({ ...res, executionMs: round1(ms) });
       } catch (err) {
         const ms = nowMs() - t0;
-        console.error(`[validation:${level}] ${name} threw:`, err.message);
+        console.error("[validation] validator threw", { level, validator: name, message: err.message });
         out.push({
           validator: name.replace(/Validator$/, "").toLowerCase(),
           level,

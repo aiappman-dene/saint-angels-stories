@@ -309,6 +309,7 @@ const UNSAFE = /\b(?:kill(?:ing|ed|s)?|murder|blood|bloody|gore|cruel(?:ty)?|tor
 // Unknown dreams get open, dream-derived scaffolding, NEVER a random seed plot.
 function customWorldFor(dream) {
   const text = normalText(dream).replace(/[^a-z\s]/gu, ' ');
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
   const has = phrase => new RegExp(`\\b(?:${phrase})\\b`, 'u').test(text);
   const role = text.match(/\b(?:being|become|becoming|am)\s+(?:a|an)\s+([a-z]+)/u)?.[1];
   if (role && !/^(?:magician|wizard|astronaut|superhero|baker|vet|veterinarian|horse|pirate|knight|captain|dragon|unicorn|giant|hero)$/u.test(role)) return { category: HERO, kind: 'custom', dream };
@@ -454,6 +455,7 @@ export function normalizeDreamConcept(raw, { identifiers = [] } = {}) {
       if (typeof identifier !== 'string' || !identifier.trim()) continue;
       const words = normalText(identifier);
       if (!/^[a-z]+(?: [a-z]+)*$/u.test(words)) continue;
+// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- bounded and escaped internal vocabulary/configuration; no executable user regex.
       text = text.replace(new RegExp(`(^| )${words}(?= |$)`, 'gu'), '$1');
     }
   }
