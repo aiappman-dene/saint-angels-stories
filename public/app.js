@@ -3098,10 +3098,19 @@ function applyModeUI(mode) {
 
 function dismissStoryRequestNotice() {
   document.getElementById("storyRequestNotice")?.remove();
+  document.body?.classList.remove("story-request-active");
 }
 
 function showStoryRequestNotice(error, retry) {
   dismissStoryRequestNotice();
+  for (const id of ["everlastingSetupModal", "familyMagicModal"]) {
+    const modal = document.getElementById(id);
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.setAttribute("aria-hidden", "true");
+    }
+  }
+  document.body?.classList.add("story-request-active");
   let container = document.getElementById("toastContainer");
   if (!container) {
     container = document.createElement("div");

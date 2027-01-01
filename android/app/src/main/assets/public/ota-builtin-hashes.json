@@ -17,8 +17,8 @@
       "size": 675
     },
     "app.js": {
-      "sha256": "50f9fa9e4de4b844fcbd2a2e3246073ce7b61f7d6408eeb933ba4d046e5ee82d",
-      "size": 185023
+      "sha256": "22f753015e1277c35a9dd91099788f4ef82a78b0f4393b3619e321c402e2234f",
+      "size": 185366
     },
     "assets/bedroom-hero.svg": {
       "sha256": "c6a9a1b289b4658c85e64e53d1687b05bf561d10cab30e049fd738eccb7653b1",
@@ -257,8 +257,8 @@
       "size": 71
     },
     "styles/app-rebuild.css": {
-      "sha256": "0238ae83a4c49588165637499b4b189023636c16e1f4d1cc4fb6bb0d4957487f",
-      "size": 38776
+      "sha256": "4426f232fcb4a26650097174d295c2b1c190b4090ee9fe2f9997b3e9b05eeda2",
+      "size": 39667
     },
     "styles/base.css": {
       "sha256": "1b3b5103ef2adb142764c1ff0df1c9be9fd48cc38f5e8fe06f6ab44f11f552c9",
