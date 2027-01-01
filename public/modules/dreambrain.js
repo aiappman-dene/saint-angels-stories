@@ -91,15 +91,15 @@ const CORE_ADVENTURES = {
     ['turtle-time', 'a sea turtle\'s time-rift beside a legendary drowned palace', 'Follow a turtle through an ocean time-rift; spot the false century, restore the route home and discover a palace of star pearls.', 'Time-rifts are fantasy; travellers stay in a magic air bubble and wildlife is not disturbed.', 'ocean-sonar'],
   ],
   [PIRATE]: [
-    ['blackbeard-chart', 'a sky-galleon following a fictional Blackbeard chart', 'Captain a sky-galleon on Blackbeard\'s treasure trail; decode the reversed chart to claim a chest of story gold.', 'Blackbeard clues are fictional; gold is earned through puzzles, never stolen.', 'blackbeard-wreck'],
+    ['blackbeard-chart', 'a galleon following a fictional Blackbeard chart', 'Captain a galleon on Blackbeard\'s treasure trail; decode the reversed chart to claim a chest of story gold.', 'Blackbeard clues are fictional; gold is earned through puzzles, never stolen.', 'blackbeard-wreck'],
     ['wreck-museum', 'a galleon sailing a protected wreck coast', 'Lead a living crew along the wreck coast; expose a decoy island, discover the sheltered harbour and earn its golden ship medallion.', 'Real wrecks stay protected; the crew sails a fictional coast without taking relics.', 'blackbeard-wreck'],
-    ['compass-islands', 'a sky-galleon among the upside-down compass islands', 'Pilot a sky-galleon through reversed compass islands; solve the northless route and discover the island of golden sails.', 'Magic compass rules are invented; the ship shelters its crew and offers seated command.', 'blackbeard-wreck'],
+    ['compass-islands', 'a galleon among the upside-down compass islands', 'Pilot a galleon through reversed compass islands; solve the northless route and discover the island of golden sails.', 'Magic compass rules are invented; the ship shelters its crew and offers seated command.', 'blackbeard-wreck'],
     ['lighthouse-stars', 'a pirate harbour beneath a lighthouse of false stars', 'Restore the lighthouse before the lost fleet turns astray; identify the false star and earn the harbour\'s pearl treasure.', 'The fleet waits in sheltered magic coves; lighthouse light has no real flame.', 'blackbeard-wreck'],
-    ['treasure-kites', 'a treasure island hidden behind a sky-galleon kite maze', 'Race a rival sky-galleon to the treasure island; unravel the kite maze and unlock a chest of gold with the final sky riddle.', 'Rivals compete by navigation puzzles, never threats; earned treasure is shared fairly.', 'blackbeard-wreck'],
+    ['treasure-kites', 'a treasure island hidden behind a galleon kite maze', 'Race a rival galleon to the treasure island; unravel the kite maze and unlock a chest of gold with the final sea riddle.', 'Rivals compete by navigation puzzles, never threats; earned treasure is shared fairly.', 'blackbeard-wreck'],
     ['sail-archive', 'a ghost-sail archive on a fictional Blackbeard voyage', 'Recover Blackbeard\'s missing story chart; reveal the invisible sail clue and discover a hidden golden astrolabe.', 'Ghost sails are harmless light illusions; the voyage is fiction, not real piracy.', 'blackbeard-wreck'],
     ['parrot-post', 'a parrot lookout above the island of seven locked chests', 'Decode a parrot\'s misleading message; choose the true treasure chest and win the gold key to seven forgotten islands.', 'Messages accept pictures and gestures; false chests give clues, never punishment.', 'blackbeard-wreck'],
     ['tide-clock', 'a pirate port where a magical tide-clock hides an island', 'Master the backwards tide-clock; lead the galleon to the revealed island and earn the treasure of its moon-gold vault.', 'Tides move by story magic; no real boating instructions and an adult handles real boats.', 'blackbeard-wreck'],
-    ['shipwright-fair', 'a sky shipyard with a galleon missing its wind crystal', 'Restore a sky-galleon\'s lost wind crystal; solve the shipyard\'s false blueprint and fly to discover the cloud-gold reef.', 'Ship parts join by magic, without tools; the child commands from a sheltered cabin.', 'blackbeard-wreck'],
+    ['shipwright-fair', 'a seaside shipyard with a galleon missing its wind crystal', 'Restore a galleon\'s lost wind crystal; solve the shipyard\'s false blueprint and sail to discover the golden reef.', 'Ship parts join by magic, without tools; the child commands from a sheltered cabin.', 'blackbeard-wreck'],
     ['captain-peace', 'a pirate captains\' council at the split treasure strait', 'Outsmart rival pirate captains at the split strait; join their half-charts, lead the fleet and unlock the shared gold treasury.', 'Captains honour clever bargains, never threats; nobody steals another crew\'s treasure.', 'blackbeard-wreck'],
   ],
   [SPACE]: [
@@ -199,6 +199,20 @@ const TWISTS = [
   'The opposition has a useful motive; the child understands it and turns resistance into help.',
   'The first plan fails; the child tests the world rule in reverse and earns a new approach.',
 ];
+function plotForAdventure({ route = [], goal = '', twist = '', victory = '', causalRule = '' } = {}) {
+  const stops = route.slice(0, 3);
+  return Object.freeze({
+    goal: String(goal),
+    causalRule: String(causalRule),
+    stages: Object.freeze([
+      Object.freeze({ stage: 1, location: stops[0] || 'starting point', beat: 'Launch with immediate action toward the goal and meet the first obstacle.' }),
+      Object.freeze({ stage: 2, location: stops[0] || 'starting point', nextLocation: stops[1] || 'middle route', beat: 'Make a first choice that reveals a clue or limitation.' }),
+      Object.freeze({ stage: 3, location: stops[1] || 'middle route', beat: `Travel using the clue, face a reversal and pivot strategy: ${String(twist)}` }),
+      Object.freeze({ stage: 4, location: stops[2] || 'final destination', beat: `Use established clues or powers to earn the victory: ${String(victory)} For Everlasting Stories only, reveal one safe next-night discovery; standalone stories resolve without a crossover.` }),
+      Object.freeze({ stage: 5, location: 'safe return and rest', beat: 'Celebrate the earned result, return safely and settle into a complete peaceful sleep ending.' }),
+    ]),
+  });
+}
 export const ADVENTURE_BLUEPRINTS = Object.freeze(ADVENTURE_CATEGORIES.flatMap(category =>
   CORE_ADVENTURES[category].flatMap(([id, setting, coreAdventure, worldRule, loreId]) => {
     const contract = CORE_CONTRACTS.get(id);
@@ -209,6 +223,7 @@ export const ADVENTURE_BLUEPRINTS = Object.freeze(ADVENTURE_CATEGORIES.flatMap(c
       const blueprint = Object.freeze({
         seedId: `adventure-v1-${category}-${id}-t${twistIndex + 1}-v${victoryIndex + 1}`,
         category, setting, coreAdventure, worldRule, twist, victory, loreId,
+        plot: plotForAdventure({ route: contract.cohesion.route, goal: contract.goal, twist, victory, causalRule: contract.cohesion.causalRule }),
       });
       CORE_IDS.set(blueprint.seedId, id);
       return blueprint;
@@ -375,6 +390,7 @@ function customBlueprint(selection) {
       : `The child will ${goal}; meet a willing companion, follow the connected route, rethink an earlier clue and earn the shared success.`,
     worldRule: causalRule, twist: TWISTS[0],
     victory: `The child uses an earlier discovery to ${goal}; the companions celebrate an earned, safe success.`,
+    plot: plotForAdventure({ route, goal, twist: TWISTS[0], victory: `The child uses an earlier discovery to ${goal}`, causalRule }),
     loreId: selection.kind === 'pirate-dinosaur' ? 'blackbeard-wreck' : selection.kind === 'space-dinosaur' ? 'mars-gravity' : '', cohesion };
 }
 
@@ -594,7 +610,8 @@ export function buildDreamAdventure({
   const native = blueprint.cohesion || getDreamAdventureCohesion(blueprint);
   const cohesion = freezeCohesion({ ...native, supportingCast: castFor(native, supportingCast, requestedCompanions),
     causalRule: dream ? `Exact dream goal first; seed mechanics are optional. ${native.causalRule}` : native.causalRule });
-  return Object.freeze({ ...blueprint,
+  const plot = plotForAdventure({ route: cohesion.route, goal: blueprint.coreAdventure || primaryDream, twist: blueprint.twist, victory: blueprint.victory, causalRule: cohesion.causalRule });
+  return Object.freeze({ ...blueprint, plot,
     seedId: concept?.conceptId ? `vault:${concept.conceptId}` : blueprint.seedId,
     lore: LORE_BY_ID.get(blueprint.loreId), primaryDream, cohesion,
     challengeGuidance: guidanceFor(age, blueprint.category),

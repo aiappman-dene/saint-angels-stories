@@ -17,8 +17,8 @@
       "size": 675
     },
     "app.js": {
-      "sha256": "f5ab66bd5763af6ba9cc7786f8afd8114e0fa1b3301345cc3e5b2294ec14f378",
-      "size": 183566
+      "sha256": "586abf9f58acd498f40225f9893f183fc28d882d4d3d6fafa0372c364d0c5925",
+      "size": 184153
     },
     "assets/bedroom-hero.svg": {
       "sha256": "c6a9a1b289b4658c85e64e53d1687b05bf561d10cab30e049fd738eccb7653b1",
@@ -149,8 +149,8 @@
       "size": 107231
     },
     "modules/dreambrain.js": {
-      "sha256": "4614d9a70dd6068a924036939df9e10434be043e8abc2a6bca8e721456263e66",
-      "size": 70502
+      "sha256": "ad854207cf6dc0922a3c79d3ec6f4a61663cf4bf2f47a1d41d0e05563b73ab5c",
+      "size": 72164
     },
     "modules/everlasting-engine.js": {
       "sha256": "37780a7e9fa5e50c3a8a4449e71c7fc8495d1fbce47fe150051a369f2b47e1e2",
@@ -241,8 +241,8 @@
       "size": 19440
     },
     "runtime-config.js": {
-      "sha256": "32a768a6df7db67468a5c8b86332986f3feda39806aae7dd07463aa7e0a2f5ed",
-      "size": 770
+      "sha256": "61a99429fbc4258c214df9ebafeb5f0ed209009d29b5d173d92f52da158f064d",
+      "size": 776
     },
     "static-localization.js": {
       "sha256": "4466b4b07759b1bd8b00ab3d4e2d9a9a2ba0961724a4f7655fe8483cfdc7012b",
@@ -265,8 +265,8 @@
       "size": 529
     },
     "styles/components.css": {
-      "sha256": "97dac37021b536f5c1ac9772d07285ff4bca60c9b0c3e8ff6b9d1cdb7b545e6b",
-      "size": 53269
+      "sha256": "57c513f492df8f483122cbe300e35b3cbbeaa65f6d8693545e6d11db1bf5b94b",
+      "size": 53976
     },
     "styles/tokens.css": {
       "sha256": "dc8f851c38a69de2e1705835cafbfffcf1ae34ab50fb031a5c20ab2e43e0ed6c",

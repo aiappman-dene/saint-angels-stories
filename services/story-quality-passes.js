@@ -24,8 +24,20 @@ export const STORY_BIBLE_SCHEMA = {
     supportingCast: CAST_SCHEMA,
     causalRule: { type: "string" },
     loreChoice: { type: "string" },
+    arcPlan: {
+      type: "object",
+      properties: {
+        flawTriggerBeat: { type: "integer", minimum: 1, maximum: 10 },
+        changedChoiceBeat: { type: "integer", minimum: 1, maximum: 10 },
+        victoryApplicationBeat: { type: "integer", minimum: 1, maximum: 10 },
+        flawConsequence: { type: "string" },
+        changedChoice: { type: "string" },
+        victoryApplication: { type: "string" },
+      },
+      required: ["flawTriggerBeat", "changedChoiceBeat", "victoryApplicationBeat", "flawConsequence", "changedChoice", "victoryApplication"],
+    },
   },
-  required: ["protagonistWant", "protagonistNeed", "actTwoFlaw", "worldRule", "immutableTraits", "primaryWorld", "primaryGoal", "journeyLocations", "supportingCast", "causalRule", "loreChoice"],
+  required: ["protagonistWant", "protagonistNeed", "actTwoFlaw", "worldRule", "immutableTraits", "primaryWorld", "primaryGoal", "journeyLocations", "supportingCast", "causalRule", "loreChoice", "arcPlan"],
 };
 
 export const BEAT_SHEET_SCHEMA = {
@@ -86,6 +98,14 @@ export function normalizeStoryBible(value = {}) {
       })),
       causalRule: String(value.causalRule || "").trim().slice(0, 500),
       loreChoice: String(value.loreChoice || "").trim().slice(0, 500),
+      ...(value.arcPlan && typeof value.arcPlan === "object" ? { arcPlan: {
+        flawTriggerBeat: value.arcPlan.flawTriggerBeat,
+        changedChoiceBeat: value.arcPlan.changedChoiceBeat,
+        victoryApplicationBeat: value.arcPlan.victoryApplicationBeat,
+        flawConsequence: String(value.arcPlan.flawConsequence || "").trim().slice(0, 300),
+        changedChoice: String(value.arcPlan.changedChoice || "").trim().slice(0, 300),
+        victoryApplication: String(value.arcPlan.victoryApplication || "").trim().slice(0, 300),
+      } } : {}),
     } : {}),
   };
 }
@@ -133,10 +153,32 @@ export function authorizedCohesionContract(inputs = {}, adventure = inputs.dream
   return { primaryWorld: String(contract.primaryWorld || "").trim(), route: Array.isArray(contract.route) ? contract.route.map(value => String(value).trim()) : [], supportingCast, causalRule: String(contract.causalRule || "").trim() };
 }
 
+const WORLD_CANON_RULES = Object.freeze([
+  { category: "pirates-historical-legends", forbidden: /\b(?:sky[- ]?galleon|flying ship|flying galleon|fly(?:ing)? (?:ship|galleon)|space[- ]?ship|rocket|superhero|laser|teleport|cloud[- ]?gold|wind crystal)\b/iu, label: "pirate stories must remain sea-based and cannot import flying, space or superhero mechanics" },
+  { category: "space-new-planets", forbidden: /\b(?:galleon|pirate ship|pirate harbour|pirate harbor|sailing fleet|buried treasure chest)\b/iu, label: "space stories cannot import pirate-voyage mechanics unless explicitly authored as the selected world" },
+  { category: "deep-sea-lost-worlds", forbidden: /\b(?:rocket|starship|spaceship|superhero|laser|teleport)\b/iu, label: "deep-sea stories cannot import space or superhero mechanics" },
+]);
+
+export function validateWorldCanon(storyBible, beatSheet, { worldCanon } = {}) {
+  const category = String(worldCanon?.category || "").trim().toLocaleLowerCase();
+  const rule = WORLD_CANON_RULES.find(item => item.category === category);
+  if (!rule) return [];
+  const fields = [
+    ["Story Bible", storyBible],
+    ...beatSheet.map((beat, index) => [`beat ${index + 1}`, beat]),
+  ];
+  const defects = [];
+  for (const [label, value] of fields) {
+    const text = typeof value === "string" ? value : Object.values(value || {}).flat().join(" ");
+    if (rule.forbidden.test(text)) defects.push(`WORLD_CANON_VIOLATION: ${label}; ${rule.label}`);
+  }
+  return defects;
+}
+
 /** Structural causal edges, not English connective-word counting. Old stored
  * plans can still be repaired; their prose must pass the independent critic.
  * New SDK output is required to contain these fields by the native schema. */
-export function validateCohesivePlan(storyBible, beatSheet, { cohesion, primaryGoal, requestedCompanions = [], explicitSolo = false } = {}) {
+export function validateCohesivePlan(storyBible, beatSheet, { cohesion, primaryGoal, requestedCompanions = [], explicitSolo = false, worldCanon } = {}) {
   const defects = [];
   const hasCausalFields = Object.hasOwn(storyBible, "primaryWorld") || beatSheet.some(beat => Object.hasOwn(beat, "causedBy"));
   if (!hasCausalFields) return { passed: true, defects, legacyPlan: true };
@@ -154,6 +196,18 @@ export function validateCohesivePlan(storyBible, beatSheet, { cohesion, primaryG
     if (!explicitSolo && (cohesion.supportingCast.length || requestedCompanions.length) && !storyBible.supportingCast?.length) defects.push("choose at least one authorised living character with a mission-relevant role and motive, not an empty-room prop plot");
   }
   if ((storyBible.supportingCast || []).some(member => !member.role || !member.character || !member.motive)) defects.push("every living supporting character needs an introduced role and motive");
+  if (storyBible.arcPlan) {
+    const arc = storyBible.arcPlan;
+    const beatNumber = value => Number.isInteger(value) ? value : 0;
+    const flawBeat = beatNumber(arc.flawTriggerBeat);
+    const choiceBeat = beatNumber(arc.changedChoiceBeat);
+    const victoryBeat = beatNumber(arc.victoryApplicationBeat);
+    if (!arc.flawConsequence || !arc.changedChoice || !arc.victoryApplication) defects.push("the arc plan must explain the flaw consequence, changed choice and victory application");
+    if (flawBeat < 1 || choiceBeat <= flawBeat || victoryBeat < choiceBeat || victoryBeat > beatSheet.length) defects.push("the arc plan must progress flaw trigger -> changed choice -> victory application in beat order");
+    if (flawBeat >= 1 && flawBeat <= beatSheet.length && !beatSheet[flawBeat - 1].obstacleOrReversal) defects.push("the flaw trigger beat must contain a concrete setback");
+    if (choiceBeat >= 1 && choiceBeat <= beatSheet.length && !beatSheet[choiceBeat - 1].childAction) defects.push("the changed choice beat must contain a concrete child action");
+    if (victoryBeat >= 1 && victoryBeat <= beatSheet.length && !beatSheet[victoryBeat - 1].consequence) defects.push("the victory application beat must contain a visible consequence");
+  }
   const visited = new Set();
   let furthestLocation = -1;
   beatSheet.forEach((beat, index) => {
@@ -167,10 +221,27 @@ export function validateCohesivePlan(storyBible, beatSheet, { cohesion, primaryG
     if (!beat.childAction || !beat.consequence || !beat.obstacleOrReversal || !beat.emotionalChange || !beat.sensoryDetail) defects.push(`beat ${index + 1} needs a concrete child action, visible result and developed scene`);
     if (!Number.isInteger(beat.causedBy) || beat.causedBy !== index) defects.push(`beat ${index + 1} must follow the previous beat's result (first causedBy=0)`);
   });
+  // Hardcoded Beginning -> Middle -> End guard. Planning may contain 6-10
+  // beats, but every world must still open at route[0], progress through
+  // route[1], and resolve at route[2] without travelling backward.
+  const lockedRoute = Array.isArray(cohesion?.route) ? cohesion.route : locations;
+  if (lockedRoute.length >= 3 && beatSheet.length >= 6) {
+    const routeIndexFor = beat => lockedRoute.findIndex(location => key(location) === key(beat?.location));
+    const routeIndices = beatSheet.map(routeIndexFor);
+    if (routeIndices[0] !== 0) defects.push("STAGE_ORDER_INVALID: Stage 1 must launch from route[0]");
+    if (routeIndices.at(-1) !== 2) defects.push("STAGE_ORDER_INVALID: Stage 4 must resolve at route[2] before Stage 5 rest");
+    if (!routeIndices.includes(0) || !routeIndices.includes(1) || !routeIndices.includes(2)) defects.push("INCOMPLETE_ROUTE_PROGRESSION: the five-stage plan must visit route[0], route[1] and route[2]");
+    for (let index = 1; index < routeIndices.length; index += 1) {
+      if (routeIndices[index] >= 0 && routeIndices[index - 1] >= 0 && routeIndices[index] < routeIndices[index - 1]) {
+        defects.push(`OUT_OF_ORDER_ROUTE: beat ${index + 1} moved backward from route[${routeIndices[index - 1]}] to route[${routeIndices[index]}]`);
+      }
+    }
+  }
   if (visited.size < 3) defects.push("the causal beats must actually visit at least three journey locations");
   const actions = beatSheet.map(beat => key(beat.childAction));
   const consequences = beatSheet.map(beat => key(beat.consequence));
   if (new Set(actions).size < 3 || new Set(consequences).size < 3) defects.push("the beats must develop distinct decisions and consequences, not a repeated prop checklist");
+  defects.push(...validateWorldCanon(storyBible, beatSheet, { worldCanon }));
   return { passed: defects.length === 0, defects, legacyPlan: false };
 }
 

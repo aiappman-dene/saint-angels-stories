@@ -288,6 +288,12 @@ test('successful generation enters normal reader with one local debit and clears
   assert.equal(f.notice(), null); assert.equal(f.storage.has('dt-active-story-idempotency'), false);
   const c = fixture(); await c.api.handleGenerate(custom); assert.equal(c.continuationClears, 1);
 });
+test('ordinary hero requests are not misclassified as Everlasting chapters', async () => {
+  const f = fixture(); await f.api.handleGenerate({ mode: 'hero' });
+  const payload = JSON.parse(f.posts[0].body);
+  assert.equal(payload.mode, 'hero');
+  assert.equal(payload.everlastingStory, false);
+});
 test('busy double tap cannot submit or replace a pending request key', async () => {
   let resolve; const f = fixture({ post: () => new Promise(r => { resolve = r; }) });
   const run = f.api.handleGenerate(custom);

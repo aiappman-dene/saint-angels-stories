@@ -26,8 +26,32 @@ function logEvent(message, fields = {}) {
   if (typeof jobId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) record.jobId = jobId;
   const allowedErrors = new Set(["SERVER_TIMEOUT", "QUALITY_GATE_FAILED", "CHILD_SAFETY_FAILED", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "JOB_LEASE_LOST", "ACCOUNT_DELETING", "REFUND_RETRY_REQUIRED", "STORY_QUEUE_UNAVAILABLE", "STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_FLASH_REQUIRED"]);
   if (allowedErrors.has(safeFields.errorCode)) record.errorCode = safeFields.errorCode;
+  if (Number.isInteger(safeFields.attempt) && safeFields.attempt >= 1 && safeFields.attempt <= 20) record.attempt = safeFields.attempt;
+  if (Number.isFinite(safeFields.score) && safeFields.score >= 0 && safeFields.score <= 10) record.score = Number(safeFields.score.toFixed(2));
+  if (Number.isInteger(safeFields.wordCount) && safeFields.wordCount >= 0 && safeFields.wordCount <= 10000) record.wordCount = safeFields.wordCount;
+  if (typeof safeFields.rejectionCategory === "string" && /^[A-Z0-9_]{1,48}$/.test(safeFields.rejectionCategory)) record.rejectionCategory = safeFields.rejectionCategory;
+  if (typeof safeFields.model === "string" && /^[a-z0-9._-]{1,80}$/i.test(safeFields.model)) record.model = safeFields.model;
   if (Number.isFinite(safeFields.durationMs) && safeFields.durationMs >= 0 && safeFields.durationMs <= Number.MAX_SAFE_INTEGER) record.durationMs = Math.round(safeFields.durationMs);
   console.log(JSON.stringify(record));
+}
+
+const SAFE_DIAGNOSTIC_CODES = new Set([
+  "MODEL_JSON_INVALID", "STORY_OUTPUT_INVALID", "STORY_PLAN_INVALID", "STORY_LENGTH_INVALID",
+  "CHILD_SAFETY_FAILED", "QUALITY_GATE_FAILED", "SERVER_TIMEOUT", "STORY_MEMORY_UNAVAILABLE",
+  "EVERLASTING_CHAPTER_CONFLICT", "STORY_COST_LIMIT", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT",
+]);
+function safePipelineDiagnostics(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-6).map(item => {
+    const code = String(item?.code || "");
+    const row = { code: SAFE_DIAGNOSTIC_CODES.has(code) ? code : "PIPELINE_REJECTED" };
+    if (Number.isInteger(item?.attempt) && item.attempt >= 1 && item.attempt <= 20) row.attempt = item.attempt;
+    if (Number.isInteger(item?.wordCount) && item.wordCount >= 0 && item.wordCount <= 10000) row.wordCount = item.wordCount;
+    if (Number.isFinite(item?.score) && item.score >= 0 && item.score <= 10) row.score = Number(item.score.toFixed(2));
+    if (typeof item?.passed === "boolean") row.passed = item.passed;
+    if (item?.critic && Number.isFinite(item.critic.weakestScore)) row.criticMinimum = Number(item.critic.weakestScore.toFixed(2));
+    return row;
+  });
 }
 
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -386,9 +410,12 @@ app.use(budgetGuard);
 function normalizeGenerateMode(mode) {
   switch (mode) {
     case "sleepy":
-    case "long-surprise":
     case "medium-surprise":
-      return "random";
+      return mode === "medium-surprise" ? "random" : "sleepy";
+    case "long-surprise":
+      // Keep the public legacy name accepted, but give the worker a stable
+      // semantic mode. Prompt and quality logic must not depend on a UI label.
+      return "adventure";
     case "therapeutic":
     case "custom":
       return "hero";
@@ -1158,7 +1185,9 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
           last_story_summary: cleanLastStorySummary,
           language: cleanLanguage,
           length,
-          mode: incomingMode,
+          // Store and process the canonical mode. The original UI mode is
+          // retained in the job metadata for diagnostics only.
+          mode: normalizedMode,
           storyType: storyType || null,
           customIdea: cleanIdea || null,
           therapeuticSituation: cleanTherapeuticSituation || null,
@@ -1252,7 +1281,8 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
                 storyInputs,
                 pipeline: {
                   mode: normalizedMode,
-                  rawMode: incomingMode,
+                  rawMode: normalizedMode,
+                  requestedMode: incomingMode,
                   cleanName,
                   cleanDialect,
                   cleanInterests,
@@ -2422,8 +2452,16 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
     logEvent(`[JOBS] done job=${jobId}`);
     return true;
   } catch (err) {
-    const safeBudgetFailure = new Set(["STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_FLASH_REQUIRED"]).has(err?.code) ? err.code : null;
-    logEvent("[JOBS] generation failed", { jobId, errorCode: safeBudgetFailure || err?.code });
+    const safeFailureCodes = new Set(["QUALITY_GATE_FAILED", "CHILD_SAFETY_FAILED", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "SERVER_TIMEOUT", "JOB_LEASE_LOST", "ACCOUNT_DELETING", "REFUND_RETRY_REQUIRED", "STORY_QUEUE_UNAVAILABLE", "STORY_BUDGET_INFEASIBLE", "STORY_COST_BUDGET_REQUIRED", "STORY_BUDGET_CONFIG_INVALID", "STORY_BUDGET_STATE_INVALID", "STORY_BUDGET_STATE_CONFLICT", "STORY_COST_BLOCKED", "STORY_BUDGET_CONCURRENT_CALL", "STORY_BUDGET_UNSUPPORTED_REQUEST", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT", "STORY_COST_LIMIT", "STORY_MONTHLY_COST_LIMIT", "STORY_USAGE_ENVELOPE_EXCEEDED", "STORY_PRICING_REVIEW_REQUIRED", "STORY_PRICING_REGION_UNREVIEWED", "STORY_MODEL_UNPRICED", "STORY_WRITER_FLASH_REQUIRED"]);
+    const safeFailureCode = safeFailureCodes.has(err?.code) ? err.code : null;
+    logEvent("[JOBS] generation failed", {
+      jobId,
+      errorCode: safeFailureCode || err?.code,
+      attempt: Array.isArray(err?.diagnostics) ? err.diagnostics.length : undefined,
+      score: Number.isFinite(err?.bestScore) ? err.bestScore : undefined,
+      rejectionCategory: safeFailureCode || "PIPELINE_REJECTED",
+      model: typeof STORY_GEMINI_MODEL === "string" ? STORY_GEMINI_MODEL : undefined,
+    });
     // Accepted prose/checkpoint or uncertain finalization must be replayed,
     // never regenerated or refunded after a possibly committed chapter.
     if (accepted || recoveryOnly) return false;
@@ -2434,7 +2472,22 @@ async function processFirestoreJob(jobId, db, { deadlineAt = Date.now() + RUNTIM
     catch (refundErr) { logEvent("refund.pending", { jobId, errorCode: "REFUND_RETRY_REQUIRED" });
       if (refundErr.message === "JOB_LEASE_LOST" || refundErr.message === "JOB_FINALIZATION_PENDING") return false;
     }
-    await failJob(jobId, "story_failed", db, { refunded, refundDisposition: consumed ? refundDisposition : "no_debit", expectedWorkerId: INSTANCE_ID, failureCode: safeBudgetFailure });
+    const failureDiagnosticCodes = new Set(["MODEL_JSON_INVALID", "STORY_OUTPUT_INVALID", "STORY_PLAN_INVALID", "STORY_LENGTH_INVALID", "CHILD_SAFETY_FAILED", "QUALITY_GATE_FAILED", "SERVER_TIMEOUT", "STORY_MEMORY_UNAVAILABLE", "EVERLASTING_CHAPTER_CONFLICT", "STORY_COST_LIMIT", "STORY_INPUT_TOKEN_LIMIT", "STORY_OUTPUT_TOKEN_LIMIT"]);
+    const failureDetails = Array.isArray(err?.diagnostics) ? err.diagnostics.slice(-6).map(item => ({
+      code: failureDiagnosticCodes.has(String(item?.code || "")) ? String(item.code) : "PIPELINE_REJECTED",
+      ...(Number.isInteger(item?.attempt) && item.attempt >= 1 && item.attempt <= 20 ? { attempt: item.attempt } : {}),
+      ...(Number.isInteger(item?.wordCount) && item.wordCount >= 0 && item.wordCount <= 10000 ? { wordCount: item.wordCount } : {}),
+      ...(Number.isFinite(item?.score) && item.score >= 0 && item.score <= 10 ? { score: Number(item.score.toFixed(2)) } : {}),
+      ...(typeof item?.passed === "boolean" ? { passed: item.passed } : {}),
+      ...(Number.isFinite(item?.critic?.weakestScore) ? { criticMinimum: Number(item.critic.weakestScore.toFixed(2)) } : {}),
+    })) : [];
+    await failJob(jobId, "story_failed", db, {
+      refunded,
+      refundDisposition: consumed ? refundDisposition : "no_debit",
+      expectedWorkerId: INSTANCE_ID,
+      failureCode: safeFailureCode,
+      failureDetails,
+    });
     return false;
   } finally {
     if (heartbeat) clearInterval(heartbeat);
@@ -2496,13 +2549,15 @@ async function dispatchRecoveredPendingJob(jobId, db, { deadlineAt = Date.now() 
   }
 }
 
-async function failJob(jobId, errorMsg, db, { refunded = false, refundDisposition = null, expectedWorkerId = null, failureCode = null } = {}) {
+async function failJob(jobId, errorMsg, db, { refunded = false, refundDisposition = null, expectedWorkerId = null, failureCode = null, failureDetails = [] } = {}) {
   const suppressed = refundDisposition === "suppressed";
   const noDebit = refundDisposition === "no_debit";
   const update = { status: refunded || suppressed || noDebit ? "failed" : "refundPending", error: errorMsg || null, completedAt: Date.now(), leaseUntil: null, refundLeaseUntil: null };
   // Fixed server-selected diagnostics remain private; polling keeps its existing
   // localized story_failed contract rather than exposing provider text.
   if (failureCode) update.failureCode = failureCode;
+  const safeDetails = typeof safePipelineDiagnostics === "function" ? safePipelineDiagnostics(failureDetails) : (Array.isArray(failureDetails) ? failureDetails.slice(0, 6) : []);
+  if (safeDetails.length) update.failureDetails = safeDetails;
   if (suppressed || noDebit) Object.assign(update, { refundDisposition, creditRestored: false, disposedAt: Date.now(), refundedAt: null });
   else if (refunded) update.refundedAt = Date.now();
   else update.refundAttemptAt = Date.now();
@@ -2550,6 +2605,11 @@ async function loadJob(jobId, requestingUid) {
       story: data.story || null,
       title: data.title || null,
       error: data.error || null,
+      // Safe, server-selected diagnostic only; never expose provider text or
+      // story content. The client uses this to distinguish a quality/pipeline
+      // rejection from transport or authentication failure.
+      failureCode: data.failureCode || null,
+      failureDetails: typeof safePipelineDiagnostics === "function" ? safePipelineDiagnostics(data.failureDetails) : (Array.isArray(data.failureDetails) ? data.failureDetails.slice(0, 6) : []),
       consumed: data.consumed || null,
       language: data.language || data.payload?.storyInputs?.language || null,
       childName: data.childName || null,
@@ -3547,7 +3607,13 @@ async function runStoryPipeline(storyInputs, options = {}) {
       qualityRepair.repairKind = "length";
       qualityRepair.sectionWordCounts = structured.sections.map(section => countContentWords(section, storyInputs.language));
       diagnostics.push({ attempt: attempt + 1, wordCount: finalWordCount, code: "STORY_LENGTH_INVALID" });
-      logEvent(`[QUALITY_GATE] attempt=${attempt + 1} words=${finalWordCount} code=STORY_LENGTH_INVALID`);
+      logEvent("[QUALITY_GATE] length rejected", {
+        jobId: options.jobId,
+        attempt: attempt + 1,
+        wordCount: finalWordCount,
+        rejectionCategory: "STORY_LENGTH_INVALID",
+        model: STORY_GEMINI_MODEL,
+      });
       continue;
     }
 
@@ -3556,7 +3622,14 @@ async function runStoryPipeline(storyInputs, options = {}) {
       : scoreLocalizedStoryQuality(story, { ...storyInputs, storyMemory, dreamAdventure: structured.dreamAdventure, name: cleanName }, { safe: isStoryOutputSafe(story) && !isUnsafeForChildren(story), sections: structured.sections });
     bestObservedScore = Math.max(bestObservedScore, quality.score);
     diagnostics.push({ attempt: attempt + 1, score: quality.score, wordCount: finalWordCount, passed: quality.passed, reasons: quality.reasons || [] });
-    logEvent(`[QUALITY_GATE] attempt=${attempt + 1} score=${quality.score}/10 words=${finalWordCount} passed=${quality.passed} child=${cleanName} reasons=${JSON.stringify((quality.reasons || []).slice(0, 8)).slice(0, 1200)}`);
+    logEvent("[QUALITY_GATE] scored", {
+      jobId: options.jobId,
+      attempt: attempt + 1,
+      score: quality.score,
+      wordCount: finalWordCount,
+      rejectionCategory: quality.passed ? "QUALITY_GATE_PASSED" : "QUALITY_GATE_FAILED",
+      model: STORY_GEMINI_MODEL,
+    });
     const hardEligible = isStoryOutputSafe(story)
       && !isUnsafeForChildren(story)
       && finalWordCount >= 750
@@ -3573,7 +3646,13 @@ async function runStoryPipeline(storyInputs, options = {}) {
         requestContext: { childName: cleanName, age: storyInputs.age, customIdea: storyInputs.customIdea, childWish: storyInputs.childWish, coreDream: storyInputs.coreDream, coreCanon: storyInputs.coreCanon || storyMemory?.coreCanon, loreAnchor: structured.dreamAdventure?.lore, dreamAdventure: structured.dreamAdventure, cohesion: structured.dreamAdventure?.cohesion, doorwayDiscovery: structured.doorwayDiscovery, safetyPreferences: storyInputs.safetyPreferences, currentWorld: structured.usedSeed?.setting || storyInputs.currentWorld, chapterNumber: storyInputs.chapterNumber, previousDoorway: storyInputs.heroState?.activeCliffhanger || storyMemory?.heroState?.activeCliffhanger, everlastingStory: storyInputs.everlastingStory === true, mode, familyMagic: storyInputs.familyMagic, recurring_character: storyInputs.recurring_character, requestedCompanions: requestedStoryCompanions({ ...storyInputs, storyMemory }), dyslexiaMode: storyInputs.dyslexiaMode === true, neurodivergentMode: storyInputs.neurodivergentMode === true },
       }), remainingBudget(45000));
       diagnostics[diagnostics.length - 1].critic = critic;
-      logEvent(`[QUALITY_CRITIC] attempt=${attempt + 1} minimum=${critic.weakestScore}/10 passed=${critic.passed} scores=${JSON.stringify({ stakes: critic.stakes, pacing: critic.pacing, emotionalPayoff: critic.emotionalPayoff, dialogue: critic.dialogue, originality: critic.originality })}`);
+      logEvent("[QUALITY_CRITIC] scored", {
+        jobId: options.jobId,
+        attempt: attempt + 1,
+        score: critic.weakestScore,
+        rejectionCategory: critic.passed ? "QUALITY_CRITIC_PASSED" : "QUALITY_CRITIC_FAILED",
+        model: STORY_HELPER_MODEL,
+      });
       if (critic.passed) {
         if (!Number.isFinite(critic.overallScore)) throw Object.assign(new Error("QUALITY_GATE_FAILED"), { code: "QUALITY_GATE_FAILED" });
         if (!literaryPolishUsed && critic.overallScore >= 8 && critic.overallScore < 9) {

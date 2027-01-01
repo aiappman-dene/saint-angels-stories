@@ -1983,7 +1983,12 @@ async function pollJob(jobId, maxWaitMs = 5 * 60 * 1000, ownerUid = state.curren
       const data = await res.json();
       if (data.status === "done") return data;
       if (["failed", "expired", "refundPending"].includes(data.status)) {
-        throw Object.assign(new Error("AI story generation unavailable"), { terminal: true });
+        const diagnosticCode = String(data.failureCode || data.failureDetails?.at?.(-1)?.code || "")
+          .replace(/[^A-Z0-9_:-]/gi, "").slice(0, 48) || null;
+        throw Object.assign(createStoryRequestError("STORY_REQUEST_FAILED", "REQUEST_FAILED"), {
+          terminal: true,
+          diagnosticCode,
+        });
       }
       // status === "pending" — keep polling
     } catch (err) {
@@ -3104,7 +3109,7 @@ function showStoryRequestNotice(error, retry) {
   }
   const notice = document.createElement("div");
   notice.id = "storyRequestNotice";
-  notice.className = "toast toast-error toast-visible";
+  notice.className = "toast toast-error toast-visible story-request-blocking";
   notice.style.pointerEvents = "auto";
   notice.setAttribute("role", "alert");
   notice.setAttribute("aria-live", "assertive");
@@ -3115,7 +3120,8 @@ function showStoryRequestNotice(error, retry) {
   if (reasonCode) {
     const reason = document.createElement("span");
     reason.className = "story-request-reason";
-    reason.textContent = ` [${reasonCode}]`;
+    const diagnostic = error?.diagnosticCode ? `/${error.diagnosticCode}` : "";
+    reason.textContent = ` [${reasonCode}${diagnostic}]`;
     message.appendChild(reason);
   }
   notice.appendChild(message);
@@ -3519,7 +3525,11 @@ async function handleGenerate(input, retryRequest = null) {
     && activeChildForRequest?.includeClassicTales !== false;
   if (activeChildForRequest?.id && input?.everlastingStory !== true) payload.childId = activeChildForRequest.id;
   if (input?.everlastingStory === true) payload.includeClassicTales = false;
-  payload.everlastingStory = Boolean(payload.everlastingStory || payload.seriesContext || _seriesContextOverride || mode === "hero");
+  // Only an explicit Everlasting request may enter the durable chapter
+  // pipeline.  Hero/Magic Adventure requests can carry ordinary series
+  // context, but must never be promoted to Everlasting merely because they
+  // use the hero mode or have a continuation summary.
+  payload.everlastingStory = Boolean(payload.everlastingStory || input?.everlastingStory === true);
   }
   if (!storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 

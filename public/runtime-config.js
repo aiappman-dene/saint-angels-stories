@@ -1,7 +1,7 @@
 // Generated for the production native Android build.
-window.SAINT_ANGELS_APP_VERSION = "1.0.2026123001";
+window.SAINT_ANGELS_APP_VERSION = "2026.12.29";
 window.SAINT_ANGELS_ENVIRONMENT = "production";
-window.API_BASE_URL = "https://saint-angels-stories-api-flnrvl2tnq-nw.a.run.app";
+window.API_BASE_URL = "https://saint-angels-stories-api-243378344172.europe-west2.run.app";
 window.SAINT_ANGELS_GOOGLE_PLAY_BILLING_ENABLED = false;
 window.SAINT_ANGELS_OTA_ENABLED = false;
 window.SAINT_ANGELS_OTA_MANIFEST_URL = "";

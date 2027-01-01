@@ -272,7 +272,10 @@ test('budget rejection refunds once, preserves a fixed private failure code and 
     await r.context.processFirestoreJob(jobId, db);
     assert.equal(db.records.get('users/u').starterCredits, 2);
     const client = await r.context.loadJob(jobId, 'u');
-    assert.equal(client.error, 'story_failed'); assert.equal(client.failureCode, undefined);
+    assert.equal(client.error, 'story_failed');
+    // Only fixed server-selected diagnostics are exposed; provider/private
+    // text remains absent from the authenticated polling response.
+    assert.equal(client.failureCode, code === 'PRIVATE_CHILD_TEXT' ? null : code);
   }
 });
 

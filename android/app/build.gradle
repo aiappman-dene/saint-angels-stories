@@ -134,8 +134,8 @@ android {
 // Generic/combined tasks and every release invocation ignore the environment.
 // Never put this value in defaultConfig, BuildConfig, project properties or logs.
 def isPrivateCustomerDebugBuild = !isReleaseTask && !isAdminBuild &&
-    requestedTasks.any { it.contains('customerdebug') } &&
-    requestedTasks.every { it.contains('customerdebug') || it == 'clean' || it == ':clean' }
+    requestedTasks.any { it.toLowerCase().contains('customerdebug') } &&
+    requestedTasks.every { it.toLowerCase().contains('customerdebug') || it == 'clean' || it == ':clean' }
 androidComponents {
     onVariants(selector().withBuildType('debug').withFlavor('edition', 'customer')) { variant ->
         if (isPrivateCustomerDebugBuild) {

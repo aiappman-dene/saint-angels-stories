@@ -35,15 +35,18 @@ function seededRandom(seed) {
   assert.ok(Object.isFrozen(ADVENTURE_BLUEPRINTS));
   assert.ok(ADVENTURE_BLUEPRINTS.length >= 300);
   assert.equal(new Set(allSeedIds).size, ADVENTURE_BLUEPRINTS.length);
-  const expectedKeys = ['seedId', 'category', 'setting', 'coreAdventure', 'worldRule', 'twist', 'victory', 'loreId'].sort();
+  const expectedKeys = ['seedId', 'category', 'setting', 'coreAdventure', 'worldRule', 'twist', 'victory', 'loreId', 'plot'].sort();
   for (const blueprint of ADVENTURE_BLUEPRINTS) {
     assert.ok(Object.isFrozen(blueprint));
     assert.deepEqual(Object.keys(blueprint).sort(), expectedKeys);
     assert.ok(ADVENTURE_CATEGORIES.includes(blueprint.category));
-    for (const key of expectedKeys) {
+    for (const key of expectedKeys.filter(key => key !== 'plot')) {
       assert.equal(typeof blueprint[key], 'string');
       assert.ok(blueprint[key].length > 0 && blueprint[key].length < 180);
     }
+    assert.ok(Object.isFrozen(blueprint.plot));
+    assert.equal(blueprint.plot.stages.length, 5);
+    assert.deepEqual(blueprint.plot.stages.map(stage => stage.stage), [1, 2, 3, 4, 5]);
   }
 });
 
@@ -386,7 +389,7 @@ test('older-child blueprint output contains dragon, treasure, submarine, star-sw
     [MYTH, 'unicorn-lantern', /sphinx.*riddles/, /false-dawn spell/, /star lantern treasure/],
     [SEA, 'submarine-garden', /submarine into Atlantis/, /false sonar echoes/, /crystal crown/],
     [SEA, 'abyss-lights', /Mariana Trench submarine rescue/, /lost crew.*false lights/, /star pearl/],
-    [PIRATE, 'blackbeard-chart', /sky-galleon.*Blackbeard/, /reversed chart/, /chest of story gold/],
+    [PIRATE, 'blackbeard-chart', /galleon.*Blackbeard/, /reversed chart/, /chest of story gold/],
     [SPACE, 'new-planet', /starship rescue/, /drifting continents/, /crystal ocean/],
     [SPACE, 'asteroid-library', /asteroid rescue in zero-gravity/, /drifting lock/, /first star atlas/],
     [SPACE, 'comet-mail', /starship.*time-rift loop/, /rescue the survey crew/, /comet crystal/],
