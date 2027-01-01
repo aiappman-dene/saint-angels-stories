@@ -76,7 +76,7 @@ function runtime(overrides = {}) {
     runStoryPipeline: async () => { throw Error('FORBIDDEN_NO_AI'); },
     ...overrides,
   });
-  for (const name of ['billingLedgerRef', 'billingProfileRef', 'readBillingBuckets', 'idempotencyDocId', 'stableRequestFingerprint', 'consumeStory', 'refundStory', 'createJob', 'claimFirestoreJob', 'getChildStoryMemory', 'persistStoryMemory', 'resolveJob', 'failJob', 'loadJob', 'releaseGenerationLock', 'generateWithTimeout', 'processFirestoreJob', 'normalizeGenerateMode']) vm.runInContext(`${name} = (${serverFunction(name)});`, context);
+  for (const name of ['billingLedgerRef', 'billingProfileRef', 'readBillingBuckets', 'idempotencyDocId', 'stableRequestFingerprint', 'consumeStory', 'refundStory', 'createJob', 'claimFirestoreJob', 'getChildStoryMemory', 'persistStoryMemory', 'resolveJob', 'failJob', 'loadJob', 'releaseGenerationLock', 'generateWithTimeout', 'validateSleepyStoryContract', 'processFirestoreJob', 'normalizeGenerateMode']) vm.runInContext(`${name} = (${serverFunction(name)});`, context);
   Object.assign(context, overrides);
   return { context, logs };
 }

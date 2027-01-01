@@ -2861,6 +2861,7 @@ const revealController = Object.freeze({
 
 function getRevealMode(mode) {
   if (mode === "long-surprise") return "adventure";
+  if (mode === "everlasting") return "adventure";
   return mode || "custom";
 }
 
@@ -3413,7 +3414,10 @@ async function handleGenerate(input, retryRequest = null) {
     const hotStory = getHotCachedStory(child.name, storyLength);
     const hasSensitivityPreferences = state.storySensitivity?.gentleOnly === true
       || (state.storySensitivity?.avoidTopics || []).length > 0;
-    if (hotStory && !hasSensitivityPreferences && input?.everlastingStory !== true) {
+    // Sleepy is a distinct editorial contract, not a generic medium-length
+    // story. The legacy hot cache is keyed only by child and length, so it can
+    // otherwise return a Quick/Magic story for a Sleepy request.
+    if (hotStory && mode !== "sleepy" && !hasSensitivityPreferences && input?.everlastingStory !== true) {
       clearHotCachedStory(child.name, storyLength);
       displayStory(hotStory.title, hotStory.text, { childName: child.name, mode: "random", language: requestToken.language });
       recordStoryUsed();
@@ -3668,7 +3672,18 @@ async function handleGenerate(input, retryRequest = null) {
 
     const storyChildName = payload.name;
     const storyChildObj = state.cachedChildren.find(c => c.id === payload.childId) || { id: payload.childId, name: payload.name, age: payload.age };
-    const storyMode = (mode === "create" || mode === "hero") ? "hero" : "random";
+    // Preserve the requested mode for the reader and reveal component. Losing
+    // this metadata made Sleepy stories behave like random stories and also
+    // erased Everlasting-specific continuation state in the reader context.
+    const storyMode = input?.everlastingStory === true
+      ? "everlasting"
+      : mode === "sleepy"
+        ? "sleepy"
+        : (mode === "create" || mode === "hero")
+          ? "hero"
+          : mode === "long-surprise"
+            ? "adventure"
+            : "random";
     const storyAgeBand = data?.ageBand || state.currentStoryAgeBand || "";
     displayStory(title, story, { childName: storyChildName, mode: storyMode, ageBand: storyAgeBand, language: prepared.language, sourceEntry: prepared.sourceEntry, usedSeed: data.usedSeed, _keepOneoffFlag: true });
 

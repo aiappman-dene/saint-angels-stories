@@ -201,7 +201,7 @@ test('read-only app flow preserves setup, selected-child continuation, long-surp
   assert.match(continuation, /rawThread: thread/);
   assert.match(continuation, /dreamInput: thread\.coreDream/);
   assert.match(continuation, /handleGenerate\(buildEndlessEverlastingRequest/);
-  assert.match(app, /hotStory && !hasSensitivityPreferences && input\?\.everlastingStory !== true/);
+  assert.match(app, /hotStory && mode !== "sleepy" && !hasSensitivityPreferences && input\?\.everlastingStory !== true/);
   assert.match(app, /const globalIdeas = input\?\.everlastingStory === true \? \[\]/);
   assert.match(app, /mode === "long-surprise" && input\?\.everlastingStory === true/);
   assert.match(app, /payload = buildEverlastingApiPayload\(\{ request: input/);

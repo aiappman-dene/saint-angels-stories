@@ -1819,6 +1819,27 @@ function hasImagery(text) {
   return /glow|warm|soft|sparkle|light|gentle|magic/i.test(String(text || ""));
 }
 
+function validateSleepyStoryContract(text, sections = []) {
+  const defects = [];
+  const sceneText = Array.isArray(sections) ? sections.map(section => String(section || "").trim()) : [];
+  const lower = String(text || "").toLowerCase();
+  // Sleepy remains a complete adventure: the final landing cannot replace the
+  // quest, and the reader must receive the same five-scene structure as other
+  // generated stories.
+  if (sceneText.length !== 5) defects.push("Sleepy Story must contain exactly five ordered scenes");
+  const firstFour = sceneText.slice(0, 4).join(" ");
+  if (!/\b(chose|choose|decided|ran|climbed|sailed|flew|cast|solved|opened|followed|found|faced|rescued|won)\b/i.test(firstFour)) {
+    defects.push("Sleepy Story needs a vivid child-led adventure before the wind-down");
+  }
+  if (!sceneText[4] || countWords(sceneText[4]) < 100 || !/\b(sleep|dream|bed|rest|home|pillow|blanket|breathe|breath|night)\b/i.test(sceneText[4])) {
+    defects.push("Sleepy Story needs a substantial, safe return-to-rest final scene");
+  }
+  if (/with sleepy eyes and a peaceful heart|drifted quietly into dreams|the end\.?$/i.test(lower)) {
+    defects.push("Sleepy Story must end with a unique story-specific sleeping image");
+  }
+  return { passed: defects.length === 0, defects };
+}
+
 function estimateQuality(story) {
   let score = 0;
   if (!story) return 0;
@@ -1869,6 +1890,10 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
     requireStandardLength: true,
   });
   if (!narrativeReport.passed) reasons.push(...narrativeReport.defects);
+  const sleepyReport = storyInputs.mode === "sleepy"
+    ? validateSleepyStoryContract(text, options.sections)
+    : { passed: true, defects: [] };
+  if (!sleepyReport.passed) reasons.push(...sleepyReport.defects);
 
   let score = 0;
   if (words >= bounds.min && words <= bounds.max) score += 1;
@@ -1912,7 +1937,7 @@ function scoreFinalStoryQuality(story, storyInputs = {}, options = {}) {
 
   return {
     score,
-    passed: score >= 8 && narrativeReport.passed,
+    passed: score >= 8 && narrativeReport.passed && sleepyReport.passed,
     reasons,
     analytics: qualityReport,
     premium: premiumReport,

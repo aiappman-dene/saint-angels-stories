@@ -41,7 +41,7 @@ export function createPipelineContext(overrides = {}) {
     logEvent: value => { logs.push(value); }, ...overrides,
   });
   vm.runInContext(source.slice(source.indexOf('const CHILD_SAFETY_BANNED ='), source.indexOf('// Prompt injection patterns')), context);
-  for (const name of ['normalizeLeetSpeak', 'isUnsafeForChildren', 'isStoryOutputSafe', 'countWords', 'formatStoryParagraphs', 'polishStory', 'hasRepetition', 'hasClearBeginning', 'hasClearEnding', 'readsNaturally', 'isLocalizedTitleValid', 'scoreFinalStoryQuality', 'finalizeStoryLocally', 'generateWithTimeout', 'runStoryPipeline']) {
+  for (const name of ['normalizeLeetSpeak', 'isUnsafeForChildren', 'isStoryOutputSafe', 'countWords', 'formatStoryParagraphs', 'polishStory', 'hasRepetition', 'hasClearBeginning', 'hasClearEnding', 'readsNaturally', 'isLocalizedTitleValid', 'validateSleepyStoryContract', 'scoreFinalStoryQuality', 'finalizeStoryLocally', 'generateWithTimeout', 'runStoryPipeline']) {
     vm.runInContext(`${name} = (${serverFunction(name)});`, context);
   }
   Object.assign(context, overrides);
