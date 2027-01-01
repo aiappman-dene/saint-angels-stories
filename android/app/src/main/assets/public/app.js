@@ -3449,6 +3449,7 @@ async function handleGenerate(input, retryRequest = null) {
       length: storyLength,
       mode: mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "long-surprise" : "random",
       storyType: mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "magic" : "quick",
+      storyPipeline: input?.everlastingStory === true ? "everlasting" : mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "magic" : "quick",
       language: requestToken.language, dialect: requestToken.language,
       appearance: [child.appearance, appearancePrompt(child.appearanceProfile)].filter(Boolean).join("; ") || undefined,
       globalInspiration: globalIdeas.length ? globalIdeas : undefined,

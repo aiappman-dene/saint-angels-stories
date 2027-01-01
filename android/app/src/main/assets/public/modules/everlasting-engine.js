@@ -188,7 +188,7 @@ export function buildEverlastingApiPayload({ request = {}, child = {}, language 
   const payload = {
     name:text(child.name || request.name,50), age:text(child.age || request.age || 5,10),
     interests:text(Array.isArray(child.interests)?child.interests.join(', '):child.interests || request.interests || 'wonder',200),
-    mode:'long-surprise', storyType:'magic', length:'long', language, dialect:language,
+    mode:'long-surprise', storyType:'magic', storyPipeline:'everlasting', length:'long', language, dialect:language,
     childId:text(request.childId || child.id || child.childId,80), everlastingStory:true, chapterNumber:Math.max(1,number(request.chapterNumber)),
     customIdea:text(request.customIdea || request.idea || canon.coreDream,200), coreDream:canon.coreDream, coreCanon:canon,
     currentWorld:text(request.currentWorld,120), rollingSummary:summary, recentChapters:normalizeRecentChapters(request.recentChapters),

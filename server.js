@@ -826,6 +826,7 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
       body("interests").isString().isLength({ min: 1, max: 200 }).trim(),
       body("length").isIn(["short", "medium", "long"]),
       body("mode").isIn(["random", "hero", "today", "sleepy", "long-surprise", "therapeutic", "custom", "medium-surprise", "family-magic"]),
+      body("storyPipeline").optional().isIn(["quick", "sleepy", "magic", "everlasting"]),
       body("dialect").optional().custom(isSupportedStoryLocale),
       body("customIdea").optional().isString().isLength({ max: 200 }).trim(),
       body("therapeuticSituation").optional().isString().isLength({ max: 200 }).trim(),
@@ -892,12 +893,15 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
         const everlastingValidation = validateEverlastingApiInput(req.body || {});
         if (!everlastingValidation.ok) return res.status(400).json({ error: "Please check your everlasting story context and try again." });
 
-        const { name, age, interests, length, mode, dialect, language, customIdea, therapeuticSituation, seriesContext, _seriesContextOverride: rawSeriesContextOverride, childId: rawChildId, everlastingStory, chapterNumber: rawChapterNumber, coreDream: rawCoreDream, currentWorld: rawCurrentWorld, recentRealms: rawRecentRealms, usedSeedIds: rawUsedSeedIds, heroState: rawHeroState, coreCanon: rawCoreCanon, recentChapters: rawRecentChapters, rollingSummary: rawRollingSummary, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
+        const { name, age, interests, length, mode, storyPipeline: rawStoryPipeline, dialect, language, customIdea, therapeuticSituation, seriesContext, _seriesContextOverride: rawSeriesContextOverride, childId: rawChildId, everlastingStory, chapterNumber: rawChapterNumber, coreDream: rawCoreDream, currentWorld: rawCurrentWorld, recentRealms: rawRecentRealms, usedSeedIds: rawUsedSeedIds, heroState: rawHeroState, coreCanon: rawCoreCanon, recentChapters: rawRecentChapters, rollingSummary: rawRollingSummary, childWish, appearance, dayBeats, dayMood, globalInspiration, storyType, gender, siblings, family, cultural_world, recurring_character, last_story_summary, familyMagic: rawFamilyMagic, bedtimeHour: rawBedtimeHour, previousStoryIntensity: rawPreviousIntensity, sharedThemeConsent, sharedThemeKeywords, dreamKeywords: rawDreamKeywords, safetyPreferences: rawSafetyPreferences, dyslexiaFriendly, neurodivergentFriendly, dyslexiaMode, neurodivergentMode, includeClassicTales, accessibilityPreferences: rawAccessibilityPreferences } = req.body;
         const cleanName = sanitizeInput(name);
         const cleanAge = sanitizeInput(age);
         const cleanInterests = sanitizeInput(interests);
         const incomingMode = mode;
         const normalizedMode = normalizeGenerateMode(incomingMode);
+        const storyPipeline = rawStoryPipeline || (everlastingStory === true ? "everlasting" : normalizedMode === "sleepy" ? "sleepy" : normalizedMode === "long-surprise" ? "magic" : "quick");
+        const expectedPipeline = everlastingStory === true ? "everlasting" : normalizedMode === "sleepy" ? "sleepy" : normalizedMode === "long-surprise" ? "magic" : "quick";
+        if (storyPipeline !== expectedPipeline) return res.status(400).json({ error: "Please check the story pipeline and try again.", code: "STORY_PIPELINE_MISMATCH" });
         // `language` takes priority over legacy `dialect`.
         // Resolve to a canonical code (e.g. "ja", "ar", "en-GB").
         const cleanLanguage = normalizeContentLanguage(language || dialect);
@@ -1189,6 +1193,7 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
           // retained in the job metadata for diagnostics only.
           mode: normalizedMode,
           storyType: storyType || null,
+          storyPipeline,
           customIdea: cleanIdea || null,
           therapeuticSituation: cleanTherapeuticSituation || null,
           seriesContext: cleanSeriesContext || null,
@@ -1283,6 +1288,7 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
                   mode: normalizedMode,
                   rawMode: normalizedMode,
                   requestedMode: incomingMode,
+                  storyPipeline,
                   cleanName,
                   cleanDialect,
                   cleanInterests,
@@ -1378,7 +1384,7 @@ async function refundStory(uid, consumed, db, jobId = null, { expectedWorkerId =
             const releaseGeneration = acquireGenerationSlot();
             if (!releaseGeneration) throw new Error("GENERATION_BUSY");
             try {
-              const result = await runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db, deadlineAt: requestDeadline });
+              const result = await runStoryPipeline(storyInputs, { mode: normalizedMode, rawMode: incomingMode, storyPipeline, cleanName, cleanDialect, cleanInterests, cleanIdea, cleanWish, cleanSeriesContext, cleanBeats, length, uid, db, deadlineAt: requestDeadline });
               await resolveJob(jobId, result.story, result.title, db, result);
             } finally { releaseGeneration(); }
           }
@@ -3565,6 +3571,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
   // Never forward client-supplied vault data: only revalidated backend reads.
   storyInputs = { ...storyInputs, verifiedDreamConcepts };
   const mode = options.rawMode || options.mode || "default";
+  const storyPipeline = options.storyPipeline || storyInputs.storyPipeline || (storyInputs.everlastingStory === true ? "everlasting" : mode === "sleepy" ? "sleepy" : mode === "long-surprise" ? "magic" : "quick");
   let bestObservedScore = 0;
   let feedback = "";
   let qualityRepair = null;
@@ -3577,6 +3584,7 @@ async function runStoryPipeline(storyInputs, options = {}) {
       storyInputs: {
         ...storyInputs,
         mode,
+        storyPipeline,
         length: options.length,
         storyMemory,
         qualityGateFeedback: feedback,
