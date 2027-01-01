@@ -1747,6 +1747,13 @@ function enterReadingMode() {
   if (readingMode.classList.contains("hidden")) {
     state.readerReturnPage = state.currentPage && state.currentPage !== "story" ? state.currentPage : (state.readerReturnPage || "home");
   }
+  // The reader is a full-screen presentation, not a second page layered over
+  // the current page. Hide every app page while it is open so the home screen
+  // (or a wizard/library page) can never show through behind the story.
+  for (const id of [...ALL_PAGES, "pageWelcome", "pageHero"]) {
+    const page = $(id);
+    if (page) page.classList.add("hidden");
+  }
   state.currentPage = "story";
   $("bottomNav")?.classList.add("hidden");
 
@@ -1808,6 +1815,9 @@ function exitReadingMode() {
   document.body.style.overflow = ""; // Restore scroll
   const returnPage = state.readerReturnPage || "home";
   state.readerReturnPage = null;
+  // navigateTo() is the single owner of restoring the underlying app page.
+  // Do not reveal pages here first, otherwise a back transition can briefly
+  // render two pages on slower Android WebViews.
   navigateTo(returnPage);
   window.SaintAngelsNative?.allowSleep?.();
 }

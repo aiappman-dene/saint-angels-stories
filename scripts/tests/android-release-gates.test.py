@@ -351,7 +351,13 @@ class WorkflowContractTests(unittest.TestCase):
         text = (ROOT / ".github/workflows/android-release.yml").read_text()
         self.assertIn("ALLOW_BILLABLE_CLOUD_OPERATIONS: ${{ vars.ALLOW_BILLABLE_CLOUD_OPERATIONS || 'false' }}", text)
         self.assertIn("if: env.OTA_ENABLED == 'true'\n        run: node scripts/assert-cloud-spend-authorized.mjs", text)
-        self.assertLess(text.index("run: node scripts/assert-cloud-spend-authorized.mjs"), text.index("uses: google-github-actions/auth@v2"))
+        # GitHub actions are deliberately pinned to immutable SHAs. Keep the
+        # ordering assertion independent of whether an older fixture shows a
+        # floating v2 tag or the production SHA pin.
+        spend_gate = text.index("run: node scripts/assert-cloud-spend-authorized.mjs")
+        auth_action = text.find("uses: google-github-actions/auth@")
+        self.assertNotEqual(auth_action, -1, "OTA auth action must remain present")
+        self.assertLess(spend_gate, auth_action)
         module = (ROOT / "scripts/assert-cloud-spend-authorized.mjs").as_uri()
         code = (f"import {{ assertCloudSpendingAuthorized as check }} from {json.dumps(module)}; "
                 "import assert from 'node:assert/strict'; "
