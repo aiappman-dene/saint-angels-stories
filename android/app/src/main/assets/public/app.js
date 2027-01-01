@@ -2345,10 +2345,21 @@ function navigateTo(page) {
   };
 
   const targetId = pageIdMap[page];
-  ALL_PAGES.forEach((id) => {
-    const el = $(id);
-    if (el) el.classList.toggle("hidden", id !== targetId);
-  });
+  // Treat navigation like entering a different room: first close every page
+  // surface, including any future page added to the DOM but not yet added to
+  // the legacy ALL_PAGES list, then reveal exactly one target.
+  const pageNodes = typeof document?.querySelectorAll === "function"
+    ? [...document.querySelectorAll(".page")]
+    : ALL_PAGES.map((id) => $(id)).filter(Boolean);
+  for (const el of pageNodes) {
+    el.classList.add("hidden");
+    el.setAttribute?.("aria-hidden", "true");
+  }
+  const target = targetId ? $(targetId) : null;
+  if (target) {
+    target.classList.remove("hidden");
+    target.setAttribute?.("aria-hidden", "false");
+  }
 
   // Bottom nav visibility + active state
   const nav = $("bottomNav");
