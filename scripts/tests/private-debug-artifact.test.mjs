@@ -60,7 +60,7 @@ test('missing keys and truncated artifacts fail closed', async t => {
 
 test('public Debug workflow uploads only encrypted APK and native diagnostics', () => {
   const source = fs.readFileSync(new URL('../../.github/workflows/android-debug.yml', import.meta.url), 'utf8');
-  const uploads = [...source.matchAll(/uses: actions\/upload-artifact@v4[\s\S]*?(?=\n      - name:|$)/g)].map(m => m[0]);
+  const uploads = [...source.matchAll(/uses: actions\/upload-artifact@(?:v4|[0-9a-f]{40})[\s\S]*?(?=\n      - name:|$)/g)].map(m => m[0]);
   assert.equal(uploads.length, 2);
   for (const upload of uploads) {
     const line = upload.match(/^          path: (.+)$/m)?.[1];

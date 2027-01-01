@@ -26,10 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
       - name: Local preflight (no cloud credentials or requests)
@@ -48,10 +48,10 @@ jobs:
       EXPECTED_COMMIT: ${{ inputs.expected_commit }}
       SHELF_READY_CONFIG_JSON: ${{ secrets.SHELF_READY_CONFIG_JSON }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
       - name: Enforce cloud spending lock before authentication
@@ -69,11 +69,11 @@ jobs:
           node scripts/shelf-preflight.mjs --strict --config /tmp/shelf-owner.json --expected-commit "$EXPECTED_COMMIT"
           node --input-type=module -e 'import {readConfig} from "./infra/shelf/config.mjs"; import {validateProofRunner} from "./infra/shelf/cutover.mjs"; validateProofRunner(readConfig("/tmp/shelf-owner.json"));'
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
         with:
           workload_identity_provider: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
           service_account: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f
       - name: Install reviewed pinned Firebase CLI
         run: |
           set -euo pipefail

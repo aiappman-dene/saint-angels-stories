@@ -38,7 +38,7 @@ export async function protectArtifact(mode, input, output, keyText = process.env
         fs.readSync(file, tag, 0, TAG_SIZE, stat.size - TAG_SIZE);
       } finally { fs.closeSync(file); }
       if (!header.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('Private artifact format is invalid');
-      const decipher = createDecipheriv('aes-256-gcm', key, header.subarray(MAGIC.length));
+      const decipher = createDecipheriv('aes-256-gcm', key, header.subarray(MAGIC.length), { authTagLength: TAG_SIZE });
       decipher.setAAD(header); decipher.setAuthTag(tag);
       await pipeline(fs.createReadStream(input, { start: HEADER_SIZE, end: stat.size - TAG_SIZE - 1 }), decipher,
         fs.createWriteStream(temporary, { flags: 'wx', mode: 0o600 }));

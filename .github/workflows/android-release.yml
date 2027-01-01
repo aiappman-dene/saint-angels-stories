@@ -42,7 +42,7 @@ jobs:
       run_attempt: ${{ steps.reserve.outputs.run_attempt }}
     steps:
       - name: Check out allocator
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Test Android release gates with local fixtures
         run: python3 scripts/tests/android-release-gates.test.py
       - name: Reserve shared Android versionCode
@@ -80,7 +80,7 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
 
@@ -106,14 +106,14 @@ jobs:
           test "$RESERVED_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" || { echo 'BLOCKED: Re-run all jobs to reserve a fresh versionCode; never reuse a failed-job allocation.' >&2; exit 1; }
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: "21"
           cache: gradle
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: npm
@@ -181,14 +181,14 @@ jobs:
 
       - name: Authenticate for self-hosted OTA upload
         if: env.OTA_ENABLED == 'true' && env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
         with:
           workload_identity_provider: projects/243378344172/locations/global/workloadIdentityPools/github-actions-saint-angels/providers/github
           service_account: github-actions-deploy@saint-angels-stories.iam.gserviceaccount.com
 
       - name: Set up Google Cloud CLI for self-hosted OTA upload
         if: env.OTA_ENABLED == 'true' && env.OTA_BUCKET != '' && env.OTA_PUBLIC_BASE_URL != '' && env.OTA_MANIFEST_URL != ''
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f
         with:
           project_id: saint-angels-stories
 
@@ -238,7 +238,7 @@ jobs:
         run: ./gradlew :app:bundleCustomerRelease :app:assembleCustomerRelease --no-daemon --stacktrace
 
       - name: Upload signed AAB
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: saint-angels-stories-release-aab
           # Legacy app-release.aab naming is replaced by the explicit customer artifact below.
@@ -247,7 +247,7 @@ jobs:
           retention-days: 14
 
       - name: Upload directly installable signed APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: saint-angels-stories-release-apk
           path: android/app/build/outputs/apk/customer/release/app-customer-release.apk
@@ -256,7 +256,7 @@ jobs:
 
       - name: Upload public signing evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: saint-angels-stories-release-signing-evidence
           path: release-evidence/signing-certificate.json
