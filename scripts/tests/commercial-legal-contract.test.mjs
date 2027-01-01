@@ -185,8 +185,8 @@ test('override module contains all 12 locales and introduces exactly one new leg
     for (const key of [availabilityKey, governingLawKey, starterPackKey]) assert.ok(Object.hasOwn(RUNTIME_CATALOG[locale], key), `${locale}.${key}: must remain an existing runtime key`);
   }
   const union = [...new Set(Object.values(UI_STRINGS).flatMap(Object.keys))].sort();
-  assert.equal(union.length, 944);
-  for (const key of ['story_offline_generate', 'story_sign_in_retry', 'story_integrity_retry', 'story_request_retry', 'story_retry_action', 'story_dismiss_action']) {
+  assert.equal(union.length, 945);
+  for (const key of ['story_offline_generate', 'story_sign_in_retry', 'story_integrity_retry', 'story_request_retry', 'story_quality_retry', 'story_retry_action', 'story_dismiss_action']) {
     for (const locale of locales) assert.ok(Object.hasOwn(RUNTIME_CATALOG[locale], key), `${locale}.${key}: new phone-error key`);
   }
   for (const locale of locales) assert.deepEqual(Object.keys(UI_STRINGS[locale]).sort(), union);

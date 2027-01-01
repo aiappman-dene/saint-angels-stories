@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug-only token; never included in customerRelease. Register in Firebase App Check. -->
+    <string name="firebase_app_check_debug_token" translatable="false">a963bdda-afc4-4b3f-9ff8-7fa69664e1f1</string>
+</resources>

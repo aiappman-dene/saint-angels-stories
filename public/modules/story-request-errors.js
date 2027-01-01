@@ -35,6 +35,7 @@ function reasonForInternalCode(code) {
     case 'STORY_TIMEOUT': return 'TIMEOUT';
     case 'STORY_NETWORK_ERROR': return 'NETWORK_ERROR';
     case 'STORY_REQUEST_FAILED': return 'REQUEST_FAILED';
+    case 'STORY_QUALITY_GATE_FAILED': return 'REQUEST_FAILED';
     default: return null;
   }
 }
@@ -97,6 +98,7 @@ export function storyRequestMessageKey(error) {
   if (error?.code === 'STORY_AUTH_REQUIRED' || error?.code === 'STORY_AUTH_FAILED' || error?.code === 'STORY_AUTH_EXPIRED' || error?.code === 'STORY_AUTH_TOKEN_FAILED') return 'story_sign_in_retry';
   if (error?.code === 'STORY_APP_CHECK_REQUIRED' || error?.code === 'STORY_APP_CHECK_FAILED' || error?.code === 'STORY_APP_CHECK_REJECTED' || error?.code === 'STORY_APP_CHECK_TOKEN_FAILED') return 'story_integrity_retry';
   if (error?.code === 'STORY_CREDITS_REQUIRED') return 'stories_complete';
+  if (error?.code === 'STORY_QUALITY_GATE_FAILED' || error?.diagnosticCode === 'QUALITY_GATE_FAILED') return 'story_quality_retry';
   if (error?.rateLimited) return 'story_rate_limit';
   return 'story_request_retry';
 }
