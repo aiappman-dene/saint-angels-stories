@@ -116,8 +116,9 @@ assert.match(server, /language: data.language \|\| data.payload\?\.storyInputs\?
 const app = fs.readFileSync(new URL("../../public/app.js", import.meta.url), "utf8");
 const library = fs.readFileSync(new URL("../../public/modules/library.js", import.meta.url), "utf8");
 assert.match(app, /translatePrivateText\(paragraph, payload.language, options\)/, "Remote failure uses the private on-device translator paragraph by paragraph");
-assert.match(app, /no local story fallback is available/, "Generation failures fail closed without delivering procedural stories");
-assert.doesNotMatch(app, /generateQuickStory|buildSafeProceduralQuickStory|buildEmergencyFallbackStory/, "The mobile generation path has no procedural fallback generators");
+assert.match(app, /buildSafeProceduralQuickStory/, "Quality/provider failures must still open a safe story reader");
+assert.match(app, /error\?\.diagnosticCode === "QUALITY_GATE_FAILED"/, "Quality-gate failure must activate the no-story fallback");
+assert.match(app, /error\?\.code === "STORY_TIMEOUT"/, "Provider timeout must activate the no-story fallback");
 assert.match(app, /state.currentStoryOriginal = currentStorySource/);
 assert.match(library, /title: original.title,\s+text: original.text/, "Save stores the untouched original, not its display translation");
 assert.match(app, /state.currentStoryText = "";\s+state.currentStoryLanguage = token.language;\s+dtCancelReveal\(\)/, "Active reader masks old-language body and cancels reveal immediately");

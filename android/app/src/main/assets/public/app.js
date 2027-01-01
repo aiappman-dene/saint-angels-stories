@@ -38,7 +38,7 @@ import {
 import { getCurrentLanguage, setCurrentLanguage, t, applyUILanguage, getLanguageLabel, LS_LANG_KEY, SUPPORTED_LANGUAGES, RTL_LANGUAGES } from './modules/i18n.js';
 import { pick, formatName } from './modules/utils.js';
 import { isInputSafe } from './modules/safety.js?v=20260611a';
-import { buildSeriesContinuationContext, getAgeGroup } from './modules/story-engine.js?v=20261209f';
+import { buildSeriesContinuationContext, getAgeGroup, buildSafeProceduralQuickStory } from './modules/story-engine.js?v=20261209f';
 import { buildEndlessEverlastingRequest, buildEverlastingApiPayload, normalizeEverlastingThread, updateEverlastingThreadFromResult } from './modules/everlasting-engine.js?v=20261228b';
 import { state } from './modules/app-state.js';
 import { readAccessibilityPreferences, writeAccessibilityPreferences, normalizeAccessibilityProfile } from './modules/accessibility.js';
@@ -3751,7 +3751,36 @@ async function handleGenerate(input, retryRequest = null) {
     }
     if (error.storyStale || !storyLocaleGuard.isCurrent(requestToken)) { showToast(t("story_language_changed_retry"), "info"); return; }
 
-    console.warn("AI generation failed; no local story fallback is available.", error);
+    // A story app must not strand a child at the home screen after the paid
+    // generation request has failed. Quality-gate failures are already
+    // refunded by the worker; transport/timeouts consume no credit. Present a
+    // safe local story only for those failure classes, never for auth, App
+    // Check, or insufficient-credit errors. This is deliberately outside the
+    // AI quality claim and is tagged as an emergency response for telemetry.
+    const canUseEmergencyStory = error?.diagnosticCode === "QUALITY_GATE_FAILED"
+      || error?.code === "STORY_TIMEOUT"
+      || error?.code === "STORY_NETWORK_ERROR"
+      || (error?.code === "STORY_REQUEST_FAILED" && !error?.confirmedRejection);
+    if (canUseEmergencyStory && payload?.name) {
+      const emergencyText = buildSafeProceduralQuickStory({
+        name: payload.name,
+        customIdea: payload.customIdea || payload.childWish || payload.coreDream || "a gentle bedtime adventure",
+        interests: payload.interests || [],
+      }, null, []);
+      const emergencyTitle = t("story_for", { name: formatName(payload.name) });
+      displayStory(emergencyTitle, emergencyText, {
+        childName: payload.name,
+        mode: input?.everlastingStory === true ? "everlasting" : "random",
+        ageBand: state.currentStoryAgeBand || "",
+        language: requestToken.language,
+        _emergencyStory: true,
+      });
+      dismissStoryRequestNotice();
+      enterReadingMode();
+      requestFailure = null;
+      return;
+    }
+    console.warn("AI generation failed; actionable error notice will be shown.", error);
     requestFailure = error;
     return;
   } finally {
